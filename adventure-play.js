@@ -6,7 +6,7 @@
 // 流れ: enter → battle（ask 問題を出す → settle 答えが決まる → next）→ showResult。
 //   最後の答えが決まった時に終わりの記録まで済ませるので、結果を見る前に閉じてもクリアは消えない。
 //   A.commit が null を返したら、そこで終える（やりかけも書かない。殻がホームへ移す）。
-// 端末に置くのは advcfg_howto だけ: 「あそびかた」を見た国の名前（pf など）の配列。
+// 端末に置くのは advcfg_howto だけ: 「あそびかた」を見た国の名前（pf など）の配列。記録を最初からにした時（A.onStartOver）に消す。
 (function () {
   'use strict';
 
@@ -26,10 +26,10 @@
     sim: 'これと にた いみの ことばは どれ？', opp: 'これと はんたいの いみの ことばは どれ？'
   };
   const MODES = ['stage', 'trial', 'tower', 'review', 'chest'];
-  const { BOSS_STAGE, BOSS_SHIELDS } = C.RULES;
+  const { BOSS_STAGE, BOSS_SHIELDS } = C.RULES, { stageName } = A;
   const REVIEW_MAX = 10, DIGITS_MAX = 7;
   const PF_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'q', 'w', 'e', 'r', 't'];
-  const MARKS = { horn: 2, tail: 3, spot: 5 };   // つの・しっぽ・星のもようが表す素数
+  const MARKS = Object.fromEntries(A.secrets.filter(s => s.p).map(s => [s.mark, s.p]));   // つの・しっぽ・星のもようが表す素数
   const STEP_MS_MAX = 2 * 60000;                 // 1手の間がこれより長い時は、席を外していたとみなす
   const TAP_GUARD_MS = 350;                      // 出たばかりの「つぎへ」を、前の手の続きで押させない
   const LIGHT = ['xp', 'zukan', 'kira', 'secret', 'graduate'];   // その場で見せるごほうび
@@ -40,7 +40,6 @@
   const calm = () => A.motion() === 'reduced';
   const landName = land => A.lands[land].name;
   const last = list => list[list.length - 1];
-  const stageName = stage => (stage === BOSS_STAGE ? 'ボス' : `ステージ${stage}`);
   const isBoss = run => run.mode === 'stage' && run.stage === BOSS_STAGE;
   const filled = (q, value) => q.prompt.replace('□', value);
   let recent = [];   // 続けて遊んだ時に、さっきの問題がすぐ出ないように
@@ -69,7 +68,7 @@
   }
   function whyClosed({ mode, land, stage }) {
     if (!MODES.includes(mode)) return closed('この ぼうけんは 見つからなかったよ', 'ホームから えらびなおしてね。');
-    if (mode !== 'chest' && A.summary().limitReached) return closed('きょうは ここまで。また あした', 'あつめた 物は ずかんで 見られるよ。');
+    if (mode !== 'chest' && A.summary().limitReached) return closed(A.limitText.title, A.limitText.body);
     if (mode === 'review') return dueRefs().length ? null : closed('いま できる リベンジは ないよ', 'まよった 問題は、つぎの日に もどって くるよ。');
     if (mode === 'tower') return null;
     if (!LANDS[land] || !A.state().lands[land].stages[stage]) return closed('この ぼうけんは 見つからなかったよ', 'ホームから えらびなおしてね。');
@@ -137,11 +136,10 @@
   }
 
   function lightReward(r, q) {
-    const secret = { horn: 'つのの ある 生き物は 2で われる', tail: 'しっぽの ある 生き物は 3で われる', spot: '星もようの ある 生き物は 5で われる' };
     return {
       zukan: () => (r.kind === 'prime' ? { picture: ART.shard(Number(r.key)), text: `ずかんに 素数 ${r.key}`, tone: 'star' } : { picture: ART.medal('bronze'), text: `「${r.key}」が ずかんに 入ったよ`, tone: 'star' }),
       kira: () => ({ picture: ART.creature({ n: r.p, land: 'pf', kira: true }), text: `キラの ${r.p} を 見つけた！`, tone: 'kira' }),
-      secret: () => ({ picture: ART.creature({ n: MARKS[r.mark], land: 'pf', mood: 'happy' }), text: `ひみつを 見つけた！ ${secret[r.mark]}`, tone: 'kira' }),
+      secret: () => ({ picture: ART.creature({ n: MARKS[r.mark], land: 'pf', mood: 'happy' }), text: `ひみつを 見つけた！ ${A.secrets.find(s => s.mark === r.mark).line}`, tone: 'kira' }),
       graduate: () => ({ picture: ART.medal('gold'), text: `「${answerLine(q)}」は リベンジ そつぎょう！`, tone: 'win' })
     }[r.type]();
   }
@@ -152,9 +150,11 @@
       Array.from({ length: needFirst }, (_, i) => h('i', { 'data-is': i < firstCount ? 'on' : i === firstCount ? 'next' : null })));
   }
 
+  const FOE_MIN = 50;   // 答えを画面に入れるために絵を小さくする時、これより低くなるなら出さない（px）
+
   /* ---------- あそびかた ---------- */
   const HOW_KEY = 'advcfg_howto';
-  let howNow = [];   // 端末に書けない時も、開いている間は2度出さない
+  let howNow = [];   // 端末に書けなかった分。開いている間は2度出さない
   function seenHow() {
     let kept = [];
     try {
@@ -166,13 +166,18 @@
   }
   function markHow(land) {
     const list = [...new Set(seenHow().concat(land))];
-    howNow = list;
     try {
       localStorage.setItem(HOW_KEY, JSON.stringify(list));
+      howNow = [];   // 書けたら端末の物だけを見る（ほかのまどが最初からにした後に、前の印を書きもどさない）
     } catch (e) {
       howNow = list;   // 書けない端末では、次に開いた時にもういちど出る
     }
   }
+  // 次の子にも、はじめての国でもういちど見せる
+  A.onStartOver(() => {
+    howNow = [];
+    localStorage.removeItem(HOW_KEY);
+  });
   // 1つの長方形を2つに分けた絵（かけ算を分ける・まとめて かける わざ）
   const splitBox = (a, b, c, right) => h('div', { class: 'adv-play-how-box' },
     h('div', { class: 'adv-play-how-area', 'aria-hidden': 'true' }, h('b', {}, String(a)), h('span', {}, String(b)), h('span', {}, String(c)), h('i', {}, `${a}×${b}`), h('i', {}, `${a}×${c}`)),
@@ -385,6 +390,7 @@
       panel.replaceChildren(ui.talk, ...pad.nodes);
       const known = q.land !== 'pf' && run.play.mistakes > 0;   // 再読み込みの前に出ていたヒントを、もういちど出す
       if (run.eased || known) speak('ヒント', q.hint); else speak(null, q.land === 'kj' ? KJ_ASK[q.form] : LANDS[q.land].ask);
+      foldScene();
       offKeys = A.keys(pad.keys);
       save();
       keepFocus(pad.head);
@@ -393,6 +399,19 @@
       window.scrollTo(0, 0);
       move(ui.foe, [{ transform: 'translateX(70vw) rotate(14deg)' }, { transform: 'translateX(-5%) scale(1.06,.94)', offset: 0.6 }, { transform: 'translateX(0) scale(.96,1.05)', offset: 0.8 }, { transform: 'none' }], { duration: 560 });
       if (run.kira) { A.sfx('kira'); A.after(420, () => burstAt(ui.foe, 'sparkle', { count: 30, power: 1.8 })); }
+    }
+    // ことわざの4つの答えが画面の下へ出る時だけ、絵を小さくし、足りなければたたむ。それでも入らない時（文字200%など）は、どのみち流して読むので元のまま
+    function foldScene() {
+      delete root.dataset.tight;
+      const out = () => last([...panel.querySelectorAll('.adv-play-choice')]).getBoundingClientRect().bottom + window.scrollY > window.innerHeight;
+      if (run.q.land !== 'kj' || !out()) return;
+      for (const way of ['small', 'fold']) {
+        root.dataset.tight = way;
+        if (out()) continue;
+        if (way === 'fold' && panel.parentNode.querySelector('.adv-play-foe svg').getBoundingClientRect().height < FOE_MIN) root.dataset.tight = 'fold-bare';
+        return;
+      }
+      delete root.dataset.tight;
     }
     // 押していたボタンが消えた時だけ、新しい中身の頭へ移す（h1 にいる時は動かさない）
     function keepFocus(head) {
@@ -517,6 +536,7 @@
       move(ui.foe, [{ transform: 'none' }, { transform: 'rotate(-7deg)', offset: 0.3 }, { transform: 'rotate(7deg)', offset: 0.65 }, { transform: 'none' }], { duration: 460 });
       drawPips();
       speak(first ? `おしい！ ${first}` : 'おしい！ もういちど', hint);
+      foldScene();
       A.say(`おしい！ もういちど。ヒント。${hint}`);
     }
     function answerEvent(r) {
@@ -557,6 +577,7 @@
       const solvedBy = mistakes === 0 ? 'first' : mistakes >= C.MISS_LIMIT[q.land] ? 'shown' : 'retry';
       phase = 'after';
       root.dataset.phase = 'after';
+      delete root.dataset.tight;
       root.querySelectorAll('.adv-play-fly').forEach(x => x.remove());
       offKeys();
       readyAt = performance.now() + TAP_GUARD_MS;

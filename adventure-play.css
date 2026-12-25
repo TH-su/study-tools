@@ -69,7 +69,7 @@
 .adv-play-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 2px 12px; border-radius: 99px; background: var(--adv-face); font-size: var(--adv-fs-s); font-weight: 700; line-height: 1.4; }
 .adv-play-combo { margin-right: auto; }
 .adv-play-combo b { font-size: var(--adv-fs-l); line-height: 1; }
-.adv-play-flame { display: none; width: 16px; height: 20px; border-radius: 60% 0 60% 60%; background: radial-gradient(circle at 40% 66%, var(--adv-gold) 0 32%, orangered 36%); transform: rotate(-45deg) scale(.95); animation: adv-flame .7s ease-in-out infinite; }
+.adv-play-flame { display: none; width: 16px; height: 20px; border-radius: 60% 0 60% 60%; background: radial-gradient(circle at 40% 66%, var(--adv-gold) 0 32%, var(--adv-flame) 36%); transform: rotate(-45deg) scale(.95); animation: adv-flame .7s ease-in-out infinite; }
 .adv-play-combo[data-hot="1"] .adv-play-flame { display: block; }
 @keyframes adv-flame { 50% { transform: rotate(-39deg) scale(1.12); } }
 .adv-play-pips { display: inline-flex; gap: 4px; }
@@ -314,6 +314,26 @@ html[data-keys] .adv-play-key::after { display: block; }
   [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-boss-name, [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-need + span { display: none; }
   [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-boss { margin-right: 76px; }
   [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-foe[data-size="big"] { top: 3.25rem; }
+}
+/* ことわざの長い意味が4つ並び、答えが画面の下へ出る時だけ（JS が data-tight を付ける）。
+   small は、背の低いスマホと同じに、絵を残りの高さへ合わせる。それでも出る時の fold は、余白を詰めてヒントを見出しに続けて書く。
+   残りが絵の見える高さに足りなければ fold-bare で、絵を隠して上の札だけにする */
+@media (min-height: 44.01rem) and (max-width: 899px) {
+  [data-kind="kj"][data-tight] .adv-play-scene { --adv-bar: calc(7.6rem - 37px); }
+  [data-kind="kj"][data-tight] .adv-play-body .adv-play-scene { flex: 1 1 0; min-height: 88px; padding-top: 6px; }
+  [data-kind="kj"][data-tight] .adv-play-body .adv-play-scene[data-bar] { min-height: calc(var(--adv-bar) + 104px); }
+  [data-kind="kj"][data-tight] .adv-play-body .adv-play-foe { position: absolute; inset: 30px 12px 4px; width: auto; min-width: 0; margin: 0; }
+  [data-kind="kj"][data-tight] .adv-play-body .adv-play-scene[data-bar] .adv-play-foe { top: var(--adv-bar); }
+  [data-kind="kj"][data-tight] :is(.adv-play-size, .adv-play-size .adv-art, .adv-play-size svg) { height: 100%; }
+}
+@media (max-width: 899px) {
+  [data-kind="kj"][data-tight^="fold"] .adv-play-body .adv-play-scene, [data-kind="kj"][data-tight^="fold"] .adv-play-body .adv-play-scene[data-bar] { min-height: min-content; padding-block: 4px; }
+  [data-kind="kj"][data-tight="fold-bare"] .adv-play-foe { visibility: hidden; }
+  [data-kind="kj"][data-tight^="fold"] .adv-play-words { padding-block: 3px; }
+  [data-kind="kj"][data-tight^="fold"] .adv-play-words b, [data-kind="kj"][data-tight^="fold"] .adv-play-words p { display: inline; }
+  [data-kind="kj"][data-tight^="fold"] .adv-play-words b { margin-right: .5em; }
+  [data-kind="kj"][data-tight^="fold"] .adv-play-choice { padding-block: 1px; }
+  [data-kind="kj"][data-tight^="fold"] .adv-play-panel { padding-block: 4px; }
 }
 
 @media (min-width: 900px) {

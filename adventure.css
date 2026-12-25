@@ -14,6 +14,9 @@
   --adv-gold: #ffc93c;       /* 主ボタンの地（字は --adv-gold-ink） */
   --adv-gold-deep: #c98a00;  /* 主ボタンの下のふち */
   --adv-gold-ink: #1b2440;
+  --adv-alert: #c2452d;      /* あぶない操作の主ボタン（字は --adv-on-land） */
+  --adv-alert-deep: #7d2413; /* その下のふち */
+  --adv-flame: orangered;    /* コンボの炎のふち */
   --adv-focus: #2b4a9b;
   --adv-shade: rgba(20, 27, 52, .5);
   --adv-night: #101830;      /* ごほうびの空。昼も夜も同じ */
@@ -112,6 +115,8 @@ h1:focus { outline: none; }
 }
 .adv-btn--main:hover { border-color: var(--adv-edge); }
 .adv-btn--main:active { transform: translateY(4px); }
+/* 記録が入れかわる・消える操作の、最後の1回だけに使う */
+.adv-btn--alert { background: var(--adv-alert); color: var(--adv-on-land); box-shadow: 0 5px 0 var(--adv-alert-deep); }
 .adv-btn--back { flex: none; }
 
 .adv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; width: min(100% - 32px, 1040px); margin-inline: auto; padding-block: 12px; }

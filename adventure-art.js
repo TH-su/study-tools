@@ -1,5 +1,5 @@
 // 冒険モードの絵。SVG の文字列を返すだけの純関数（画面に触らない・乱数は数から決める）。
-// creature({n, hints: false}) は、割れる数の手がかり（つの・しっぽ・星のもよう）と素数の印（後ろの光・丸い体・薄紫の色）を出さない。目は同じ。egg(ひび 0〜2) は案内のたまご。
+// creature({n, hints: false}) は、割れる数の手がかり（つの・しっぽ・星のもよう）と素数の印（後ろの光・丸い体・薄紫の色）を出さず、目の数も決まった2つにする（目の数は、ちがう素数の個数なので手がかりになる）。egg(ひび 0〜2) は案内のたまご。
 // 番号の約束: rival(1〜8)・companion(1〜6)・titleBadge(1〜11) は1始まり。
 // 素数スピードの中身と記録はライバルを0〜7で数えるので、画面は rival(i + 1) で呼ぶ（RIVALS[i] はそのまま使える）。
 // 同じ絵を何十個並べても衝突しないよう、id（グラデーション・切り抜き・フィルタ）は使わない。
@@ -273,7 +273,7 @@
   function pfCreature(n, seed, q) {
     const rnd = seeded(seed, 0);
     const primes = distinctPrimes(n);
-    const count = Math.min(4, primes.length);
+    const count = q.hints || !primes.length ? Math.min(4, primes.length) : 2;
     const isPrime = primes.length === 1 && primes[0] === n;
     const seedCount = distinctPrimes(seed).length;
     // 丸い体は、はじめから素数の生き物だけ。かげ・手がかりなしの時に使うと、形だけで素数だと分かってしまう

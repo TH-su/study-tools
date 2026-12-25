@@ -74,6 +74,16 @@ test('数の体のひみつ: 2〜3000 の目・つの・しっぽ・もよう', 
   }
 });
 
+test('手がかりなし（hints:false）: 印が無く、目はどの数でも2つ。割っていっても変わらない', () => {
+  for (let n = 2; n <= MAX; n++) {
+    const s = ART.creature({ n, land: 'pf', hints: false });
+    assert.equal(count(s, 'adv-eye'), 2, `${n} の目`);
+    for (const cls of ['adv-horn', 'adv-tail', 'adv-spot', 'adv-glow']) assert.equal(count(s, cls), 0, `${n} の ${cls}`);
+  }
+  for (const n of [210, 105, 35, 7]) for (const mood of ['idle', 'hit', 'happy', 'sad']) assert.equal(count(ART.creature({ n, seed: 210, land: 'pf', hints: false, mood }), 'adv-eye'), 2, `${n} ${mood}`);
+  assert.equal(count(ART.creature({ n: 1, seed: 210, land: 'pf', hints: false }), 'adv-eye'), 0, '割り終わった形は、とじた目のまま');
+});
+
 test('気持ちが変わっても目の数は変わらない', () => {
   for (const n of [7, 12, 30, 210]) for (const mood of ['idle', 'hit', 'happy', 'sad']) {
     assert.equal(count(ART.creature({ n, land: 'pf', mood }), 'adv-eye'), omega[n]);
@@ -128,11 +138,11 @@ test('ライバル8人・相棒6つの姿', () => {
   assert.equal(new Set(Array.from({ length: 6 }, (_, i) => ART.companion(i + 1))).size, 6);
 });
 
-test('hints:false では、割れる数の手がかり（つの・しっぽ・星のもよう）と素数の印（光・丸い体・薄紫）を出さない。目は同じ', () => {
+test('hints:false では、割れる数の手がかり（つの・しっぽ・星のもよう）と素数の印（光・丸い体・薄紫）を出さず、目は決まった2つ', () => {
   for (const n of [2, 3, 5, 6, 7, 17, 30, 47, 60, 77, 210]) for (const land of LANDS) {
     const plain = ART.creature({ n, land }), bare = ART.creature({ n, land, hints: false });
     for (const cls of ['adv-horn', 'adv-tail', 'adv-spot', 'adv-glow']) assert.equal(count(bare, cls), 0, `${land} ${n} の ${cls}`);
-    assert.equal(count(bare, 'adv-eye'), count(plain, 'adv-eye'), `${n} の目`);
+    assert.equal(count(bare, 'adv-eye'), land === 'pf' ? 2 : count(plain, 'adv-eye'), `${n} の目`);   // ほかの国の目は、もともと数と関係が無い
     assert.equal(ART.creature({ n, land, hints: true }), plain, '書かない時は今までどおり');
     checkSvg(bare, `${n} 手がかりなし`);
     // 手がかりの付く数の生き物（pf）は体を、付かない国の生き物は絵の全部を比べる
@@ -155,6 +165,8 @@ test('hints:false の時、素数と素数でない数の絵が、数字の所�
   for (const p of primes.filter(n => n * n <= MAX)) for (const seed of [p, p * p, p * 6]) for (const mood of ['idle', 'happy']) {
     assert.equal(look({ n: p, seed, mood }), look({ n: p * p, seed, mood }), `${p} と ${p * p}（seed ${seed}）`);
   }
+  // 同じ子なら、どこまで割っても数字のほかは変わらない（目がへると、残りの素数の個数が分かってしまう）
+  for (const seed of [210, 60, 2310]) for (const n of numbers.filter(n => seed % n === 0)) assert.equal(look({ n, seed }), look({ n: seed, seed }), `${seed} の子の ${n}`);
   // はじめに出た時も、素数にだけ出る色が無い
   const usual = new Set(others.flatMap(n => colorsOf(look({ n }))));
   for (const p of primes) assert.deepEqual(colorsOf(look({ n: p })).filter(c => !usual.has(c)), [], `${p} だけの色`);

@@ -34,14 +34,17 @@ const STUB_PLAY = () => {
   }, { capture: true, once: true });
 };
 
-await runChecks(async ({ open, check, checkPage, shot, inView }) => {
+// 出た後に消える物が無くなるのを待つ。時間がたっても残っていれば false
+const gone = (p, css) => p.page.waitForFunction(s => !document.querySelector(s), css, { timeout: 5000 }).then(() => true, () => false);
+
+await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   /* 見本の8場面 × 幅 × ひる・よる */
   for (const scene of SCENES) for (const width of SIZES) for (const theme of ['day', 'night']) for (const still of [true, false]) {
     if (!still && width !== 375) continue;   // 動く方は iPhone の幅だけ
     const name = `${scene} ${width} ${theme}${still ? '' : ' 動く'}`;
     const p = await open(`#demo=${scene}${still ? '&still=1' : ''}${theme === 'night' ? '&theme=night' : ''}`, { width, height: width === 1280 ? 800 : 812, dark: theme === 'night', storage: OTHER_APPS });
     const before = JSON.stringify(Object.entries(OTHER_APPS).sort());
-    if (!still) await p.page.waitForTimeout(1200);
+    if (!still) await settled(p.page, { quiet: 700 });
     await checkPage(p, name, { noTap: !still });
     check(name + ': 保存に何も書かない', await storageOf(p) === before);
     if (['levelup', 'evolve'].includes(scene)) check(name + ': 札が出ている', await p.page.locator('.adv-cel--big').count() === 1);
@@ -78,7 +81,9 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     await waitView(p, 'home');
     check('ブラウザの戻るでホームへ戻る', await viewOf(p) === 'home');
     await p.page.getByRole('button', { name: 'ぼうけんに出る' }).click();
-    await p.page.waitForTimeout(700);
+    await p.page.locator('dialog, .adv-toast').first().waitFor();   // 戦いへ移って「あそびかた」が出るか、知らせが出る
+    await gone(p, '.adv-iris');
+    await settled(p.page);
     check('まだ無い画面は知らせるだけ', await viewOf(p) === 'home' || await viewOf(p) === 'play', await viewOf(p));
     const kept = await p.page.evaluate(keys => keys.map(k => localStorage.getItem(k)), Object.keys(OTHER_APPS));
     check('ほかのアプリの鍵が前後で同じ', JSON.stringify(kept) === JSON.stringify(Object.values(OTHER_APPS)));
@@ -95,8 +100,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     await p.page.getByRole('button', { name: 'ぼうけんに出る' }).click();
     await waitView(p, 'play');
     check('主ボタンで次のステージへ', JSON.stringify(await p.page.evaluate(() => window.played)) === '[{"mode":"stage","land":"pf","stage":1}]', await p.page.evaluate(() => window.played));
-    await p.page.waitForTimeout(700);
-    check('円の切り替えが片づく', await p.page.locator('.adv-iris').count() === 0);
+    check('円の切り替えが片づく', await gone(p, '.adv-iris'));
     await p.page.evaluate(() => window.ADV_APP.session.set({ runId: 'r1', mode: 'stage', params: { land: 'pf', stage: 1 }, run: {}, seq: 0 }));
     await reload(p);
     const again = await p.page.evaluate(() => window.played[0]);
@@ -271,8 +275,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     check('保存がこわれても、今の記録を書き直せる', await p.page.evaluate(() => JSON.parse(localStorage.getItem('adv_state_v1')).v) === 1);
     await other.close();
     await p.page.evaluate(() => Promise.reject(new Error('ためし')) && undefined);
-    await p.page.waitForTimeout(100);
-    check('思わぬエラーで帯が出る', await p.page.getByRole('button', { name: 'もういちど ひらく' }).count() === 1);
+    check('思わぬエラーで帯が出る', await p.page.getByRole('button', { name: 'もういちど ひらく' }).waitFor({ timeout: 3000 }).then(() => true, () => false));
     await p.close();
   }
 
@@ -378,7 +381,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
       const one = A.depart(() => { ran += 1; }, { from: button, land: 'mul' }), two = A.depart(() => { ran += 1; });
       out.iris = document.querySelectorAll('.adv-iris').length;
       out.depart = [await one, await two, ran];
-      await wait(600);
+      for (let i = 0; i < 60 && document.querySelector('.adv-iris'); i++) await wait(50);
       out.irisLeft = document.querySelectorAll('.adv-iris').length;
       const cut = A.depart(() => { ran += 1; });
       A.go('map', { land: 'dl' });
@@ -394,6 +397,53 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     check('20節 depart: とちゅうで画面が変われば何もしない', JSON.stringify(api.departCut) === '[false,1]', api);
     check('20節 殻の口: エラー0', p.log.errors.length === 0, p.log.errors);
     await p.close();
+  }
+  {
+    const p = await open('', { init: STUB_PLAY });
+    await throughOnboard(p, 'ハル');
+    const look = async (kind, danger) => {
+      await p.page.evaluate(([k, d]) => { window.ADV_APP[k]({ title: 'たしかめ', label: '名前', ok: 'すすむ', cancel: 'やめる', ...(d ? { danger: true } : {}) }); }, [kind, danger]);
+      const main = p.page.locator('dialog .adv-btn--main'), css = await main.evaluate(b => { const c = getComputedStyle(b); return [c.backgroundColor, c.color]; });
+      const count = await main.count(), focus = await p.page.evaluate(() => document.activeElement.textContent);
+      if (shotDir && danger) { await settled(p.page); await shot(p, path.join(shotDir, `danger-${kind}.png`)); }
+      await p.page.locator('dialog').getByRole('button', { name: 'やめる' }).click();
+      return { css, count, focus };
+    };
+    const lum = rgb => rgb.match(/\d+/g).map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    for (const theme of ['day', 'night']) {
+      await p.page.evaluate(t => { window.ADV_APP.commit({ type: 'settings', patch: { sky: t } }); }, theme);
+      const plain = await look('ask', false), ask = await look('ask', true), prompt = await look('prompt', true);
+      const [a, b] = ask.css.map(lum).sort((x, y) => y - x);
+      check(`danger: 主ボタンだけが赤くなる・字との差 4.5:1（${theme}）`, same(ask.css, prompt.css) && !same(ask.css, plain.css) && ask.count === 1 && (a + 0.05) / (b + 0.05) >= 4.5, { plain, ask, prompt });
+      check(`danger: はじめのフォーカスは「やめる」（${theme}）`, ask.focus === 'やめる', ask);
+    }
+    const out = await p.page.evaluate(() => {
+      const A = window.ADV_APP, S = window.ADV_STATE, at = new Date(2026, 11, 25, 9, 5).getTime(), calls = [];
+      const stop = () => { throw new Error('ためし'); }, real = window.reportError;
+      window.reportError = () => { calls.push('知らせた'); };
+      A.onStartOver(() => { calls.push('1つ目'); }); A.onStartOver(stop); A.onStartOver(() => { calls.push('3つ目'); });
+      A.go('map', { land: 'pf' });
+      A.startOver();
+      window.reportError = real;
+      return {
+        stages: [1, 7, 8].map(A.stageName), when: [A.whenText(at), A.whenText(at, { week: true }), A.whenText(null), A.whenText(null, { week: true, unknown: 'なし' }), A.whenText(NaN)],
+        secrets: A.secrets.map(s => s.mark).join() === Object.keys(S.secrets(A.state())).join() && Object.isFrozen(A.secrets) && A.secrets.every(s => Object.isFrozen(s) && s.name && s.line && s.why && !s.line.endsWith('。')),
+        divide: A.secrets.filter(s => s.p).every(s => s.n % s.p === 0 && s.line.includes(`${s.p}で われる`)), limit: A.limitText, calls
+      };
+    });
+    check('stageName: ボスだけ名前が変わる', same(out.stages, ['ステージ1', 'ステージ7', 'ボス']), out.stages);
+    check('whenText: 曜日なし・あり・日時が無い時', same(out.when, ['12月25日 9時05分', '12月25日（金） 9時05分', 'いつの分か わからない きろく', 'なし', 'いつの分か わからない きろく']), out.when);
+    check('secrets: 記録の部品と同じ印・同じ順で、書きかえられない', out.secrets && out.divide, out);
+    check('onStartOver: 画面が変わっても外れず、1つが落ちても残りを呼ぶ', same(out.calls, ['1つ目', '知らせた', '3つ目']), out.calls);
+    await p.page.evaluate(() => { window.ADV_APP.showLimit(); });
+    check('limitText: 上限の窓と同じ文', (await p.page.locator('dialog h2').textContent()) === out.limit.title && (await p.page.locator('dialog p').first().textContent()) === out.limit.body, out.limit);
+    check('足した口: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+    // 見本の「やり直し」は、本物の印に触らない
+    const demo = await open('#demo=home-rich', { storage: { advcfg_howto: '["pf"]' } });
+    await demo.page.evaluate(() => window.ADV_APP.startOver());
+    check('startOver: 見本では何もしない', await demo.page.evaluate(() => localStorage.getItem('advcfg_howto')) === '["pf"]');
+    await demo.close();
   }
   {
     // マウスの無い端末の形。キーを押すまで、キーの印は出さない
@@ -452,9 +502,9 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
         window.ADV_STATE.summary = (...a) => { const s = real(...a); return { ...s, quests: [{ id: q.id, text: q.text || q.id, goal: 1, progress: 0, done: false }] }; };
         A.go('home');
         document.querySelector('.adv-quest').click();
-        await new Promise(r => setTimeout(r, 900));
-        window.ADV_STATE.summary = real;
         const want = q.cost.vs ? 'speed' : q.cost.tower ? 'tower' : q.cost.review ? 'play' : 'map';
+        for (let i = 0; i < 60 && document.documentElement.dataset.view !== want; i++) await new Promise(r => setTimeout(r, 50));
+        window.ADV_STATE.summary = real;
         out.push({ id: q.id, want, got: document.documentElement.dataset.view });
       }
       return out;
@@ -506,7 +556,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
   }
   for (const theme of ['day', 'night']) {
     const p = await open(`#demo=map${theme === 'night' ? '&theme=night' : ''}`, { dark: theme === 'night' });
-    await p.page.waitForTimeout(900);
+    await settled(p.page);
     const m = await p.page.evaluate(() => {
       const next = document.querySelectorAll('[data-next]'), disc = next[0].querySelector('.adv-disc'), css = getComputedStyle(disc);
       const others = [...document.querySelectorAll('.adv-square-btn:not([data-next]):not([data-boss]) .adv-disc')].map(d => d.offsetWidth);
@@ -541,11 +591,11 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
   for (const size of [{ width: 375, height: 812 }, ...SHORT]) {
     const p = await open('', size), name = `20節 案内 ${size.width}×${size.height}`;
     await waitView(p, 'onboard');
-    await p.page.waitForTimeout(400);
+    await settled(p.page);
     for (const page of [1, 2, 3]) {
       const out = await inView(p.page, ['.adv-onb-stage', '.adv-card h1', '.adv-onboard-acts button:not([hidden])', ...(page === 2 ? ['.adv-key', '.adv-prime-list'] : page === 3 ? ['#adv-main input'] : [])]);
       check(`${name} ${page}まいめ: スクロールなしで全部見える`, out.length === 0, out);
-      if (page < 3) { await p.page.getByRole('button', { name: 'つぎへ' }).click(); await p.page.waitForTimeout(500); }
+      if (page < 3) { await p.page.getByRole('button', { name: 'つぎへ' }).click(); await settled(p.page); }
     }
     await p.close();
   }
@@ -557,7 +607,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     check('20節 案内はホームと同じ空と丘', await p.page.locator('.adv-onb-sky .adv-hills').count() === 1);
     const faces = () => p.page.locator('.adv-onb-stage .adv-eye').count();
     const before = await faces();
-    await p.page.waitForTimeout(5200);
+    await p.page.waitForFunction(() => document.querySelector('.adv-onb-stage .adv-eye') && /こんにちは/.test(document.querySelector('.adv-card-hint').textContent), null, { timeout: 9000 }).catch(() => {});   // 出なければ、次の確かめが落ちる
     check('20節 待つだけで相棒が顔を出す', before === 0 && await faces() > 0 && /こんにちは/.test(await p.page.locator('.adv-card-hint').textContent()), { before, after: await faces() });
     await p.page.getByRole('button', { name: 'つぎへ' }).click();
     const words = await wordsOf(p, '.adv-onb-page');
@@ -580,7 +630,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     const hold = () => { window.addEventListener('DOMContentLoaded', e => e.stopImmediatePropagation(), true); const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms === 10000 ? 700 : ms, ...a); };
     const p = await open('', { init: hold });   // 部品は読めたのに始まらない形。10秒の時計だけ短くする
     check('20節 はじめは よみこみ中', await h1Of(p) === 'よみこみ中…' && await p.page.getByRole('link', { name: 'もう一度ひらく' }).count() === 0, await h1Of(p));
-    await p.page.waitForTimeout(900);
+    await p.page.getByRole('link', { name: 'もう一度ひらく' }).waitFor({ timeout: 5000 });
     check('20節 10秒たっても始まらない時だけ、読めない文とひらき直すボタン', await h1Of(p) === '読みこめませんでした。もう一度ひらいてください' && await p.page.getByRole('link', { name: 'もう一度ひらく' }).count() === 1);
     await p.close();
   }
@@ -673,7 +723,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     const p = await open('#demo=home-rich', { init: STUB_PLAY });
     const turn = async (width, height) => {
       await p.page.setViewportSize({ width, height });
-      await p.page.waitForTimeout(150);
+      await settled(p.page);
       return p.page.evaluate(() => ({ heard: window.heard, covered: window.ADV_APP.covered(), seen: document.querySelector('.adv-turn').checkVisibility() }));
     };
     await p.page.evaluate(() => { window.heard = []; window.ADV_APP.go('speed'); window.ADV_APP.onCover(on => { window.heard.push(on); }); });
@@ -690,7 +740,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
   }
   for (const scene of ['levelup', 'save-error']) {
     const p = await open(`#demo=${scene}`, { width: 667, height: 375, reduced: true });
-    await p.page.waitForTimeout(300);
+    await settled(p.page);
     const r = await p.page.evaluate(() => {
       const t = document.querySelector('.adv-turn'), hit = [[10, 10], [innerWidth / 2, innerHeight / 2], [innerWidth / 2, innerHeight - 30]].every(([x, y]) => t.contains(document.elementFromPoint(x, y)));
       return { hit, moves: t.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length };

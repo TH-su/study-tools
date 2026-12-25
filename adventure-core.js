@@ -35,7 +35,7 @@
 //   RATING_START ／ updateRating(r, firstTry, d) → r
 //
 // ■ ステージの進行
-//   RULES（問題数・ボス・塔の決まりの値） ／ LAND_NAMES（国の名前）
+//   RULES（問題数・ボス・塔の決まりの値。TOWER_D_MAX は塔でいちばん上の段、TOWER_SKIP は とびのぼりで のぼる階の数） ／ LAND_NAMES（国の名前）
 //   towerD(floor) → 塔の段（階だけで決まる） ／ isGuardFloor(floor) → 番人の階か（段は towerD+1・いっぱつ4問で通過）
 //   towerStartFloor(r) → 塔が開いた時の、はじめの階（r は4つの国のちからの平均）
 //   startRun({ mode:'stage'|'trial'|'tower'|'review'|'chest', land, stage, floor, rating:{pf,mul,dl,kj}, replayHalf, questions:[ref…] }) → run
@@ -46,7 +46,7 @@
 //   runAnswer(run, { solvedBy }) → run        今の問題の結果を足す（今の問題が無ければそのまま＝二度押しでも増えない）。
 //     足した1問は run.results の最後: { q, d, solvedBy, combo（今のコンボ）, xp（全部の倍率を当てた整数）, kira, eased }
 //   runSummary(run) → { done, cleared, escaped, stars, firstCount, answered, total, combo, comboMax, answersXp, bonusXp, xp, shieldsLeft, items }
-//       ほかに shownCount（解き方を見た数）, needFirst（クリアに要るいっぱつの数）, maxShown（解き方を見てよい数）, climb（塔でのぼる階 0・1・2）
+//       ほかに shownCount（解き方を見た数）, needFirst（クリアに要るいっぱつの数）, maxShown（解き方を見てよい数）, climb（塔でのぼる階 0・1・TOWER_SKIP）
 //     ステージ（ボス以外）のクリアは firstCount>=needFirst かつ shownCount<=maxShown。needFirst は塔・ちからだめしにもあり、maxShown はステージだけ。無い物は null
 //     塔で kotowaza のデータが無い時は、里の番を飛ばしてほかの3つの国を順に出す
 //     途中でも呼べる。xp＝answersXp＋bonusXp。escaped はボスがにげた（まもり3枚が割れた。割れるのは 'shown' の問題ごとに1枚で、'retry' では割れない）。shieldsLeft はボス以外 null。
@@ -615,13 +615,16 @@
   const TOWER_PASS = 3;
   const TOWER_GUARD_PASS = 4;
   const TOWER_GUARD_EVERY = 5;
+  const TOWER_D_MAX = MAX_D;
+  const TOWER_SKIP = 2;
   const RULES = Object.freeze({
-    STAGE_QUESTIONS, BOSS_STAGE, BOSS_QUESTIONS, BOSS_SHIELDS, TRIAL_QUESTIONS, TOWER_QUESTIONS, TOWER_PASS, TOWER_GUARD_PASS, TOWER_GUARD_EVERY
+    STAGE_QUESTIONS, BOSS_STAGE, BOSS_QUESTIONS, BOSS_SHIELDS, TRIAL_QUESTIONS, TOWER_QUESTIONS, TOWER_PASS, TOWER_GUARD_PASS, TOWER_GUARD_EVERY,
+    TOWER_D_MAX, TOWER_SKIP
   });
   const KIRA_RATE = 1 / 20;
 
   // 塔の段は階だけで決まる（ちからでは決めない。下がると、のぼるほど難しいと言えなくなる）
-  const towerD = floor => Math.min(MAX_D, 1 + Math.floor((floor - 1) / 4));
+  const towerD = floor => Math.min(TOWER_D_MAX, 1 + Math.floor((floor - 1) / 4));
   const isGuardFloor = floor => floor % TOWER_GUARD_EVERY === 0;
   // 塔が開いた時の、はじめの階。r は4つの国のちからの平均
   const towerStartFloor = r => clamp(4 * (Math.round(r) - 2) + 1, 1, 29);
@@ -664,7 +667,7 @@
     if (run.mode === 'tower') {
       const lands = hasKotowaza(ctx) ? LANDS : LANDS.filter(land => land !== 'kj');
       const land = lands[((run.floor - 1) * TOWER_QUESTIONS + run.results.length) % lands.length];
-      return [land, Math.min(MAX_D, towerD(run.floor) + (isGuardFloor(run.floor) ? 1 : 0))];
+      return [land, Math.min(TOWER_D_MAX, towerD(run.floor) + (isGuardFloor(run.floor) ? 1 : 0))];
     }
     if (run.mode === 'chest') return [run.land, run.stage + 2];
     const d = isBoss(run) ? intBetween(rng, BOSS_D[0], BOSS_D[1]) : run.stage;
@@ -713,10 +716,10 @@
     const { needFirst, maxShown } = clearLine(run);
     return (needFirst === null || firstCount >= needFirst) && (maxShown === null || shownCount <= maxShown);
   }
-  // 塔でのぼる階の数。ふつうの階を全部いっぱつなら2階（番人の階は飛びこせない）
+  // 塔でのぼる階の数。ふつうの階を全部いっぱつなら TOWER_SKIP 階（番人の階は飛びこせない）
   function climbOf(run, cleared, firstCount) {
     if (run.mode !== 'tower' || !cleared) return 0;
-    return firstCount === TOWER_QUESTIONS && !isGuardFloor(run.floor) && !isGuardFloor(run.floor + 1) ? 2 : 1;
+    return firstCount === TOWER_QUESTIONS && !isGuardFloor(run.floor) && !isGuardFloor(run.floor + 1) ? TOWER_SKIP : 1;
   }
   function starsOf(firstCount, total) {
     if (firstCount === total) return 3;

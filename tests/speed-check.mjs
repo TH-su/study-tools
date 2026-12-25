@@ -85,7 +85,7 @@ const noMouse = () => {
 };
 const PLAY_PARTS = ['.adv-sp-number', '.adv-sp-key', '.adv-sp-declare'];
 
-await runChecks(async ({ open, check, checkPage, shot, inView }) => {
+await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   const snap = async (p, name) => { if (shotDir) await shot(p, path.join(shotDir, name + '.png')); };
   const start = async (opts, name) => {
     const p = await open('', { init: opts && opts.lead ? `(${handClock})(); (${leadCpu})(); ${opts.lead === 'touch' ? `(${noMouse})();` : ''}` : handClock, storage: record(opts && opts.record), ...opts });
@@ -151,7 +151,8 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     await checkPage(p, `${scene} 文字200%`);
     await p.close();
     const live = await open(`#demo=${scene}`);
-    await live.page.waitForTimeout(1500);
+    if (scene !== 'speed-match') await settled(live.page, { quiet: 500 });   // 対戦は手が続いて止まらないので、始まった所をそのまま見る
+    else await live.page.waitForFunction(() => Number(document.querySelector('.adv-sp-number').textContent) > 0, null, { timeout: 8000 });
     await checkPage(live, `${scene} 動く`, { noTap: true });
     check(`${scene} 動く: 保存に何も書かない`, await live.page.evaluate(() => localStorage.length) === 0);
     await live.close();
@@ -474,7 +475,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
       await go(p, 200);
       if (!ice && await p.page.locator('[data-who="cpu"] .adv-ice').count()) { ice = true; await snap(p, 'state-cpu-ice'); }
     }
-    await go(p, 1800); await p.page.waitForTimeout(100);
+    await go(p, 1800); await settled(p.page);
     check('相手が 9こ: 文と空気', await p.page.locator('.adv-sp-match').getAttribute('data-last') === 'cpu', await score(p, 'cpu'));
     await snap(p, 'state-cpu-last');
     await go(p, 30000); await go(p, 2500); await snap(p, 'state-lose');

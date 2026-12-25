@@ -583,7 +583,7 @@ test('ステージのクリア（20節）: いっぱつが半分以上で、解�
 test('公開した決まりの値と国の名前（20節）は書き換えられない', () => {
   assert.deepEqual(CORE.RULES, {
     STAGE_QUESTIONS: { pf: 6, mul: 6, dl: 6, kj: 8 }, BOSS_STAGE: 8, BOSS_QUESTIONS: 10, BOSS_SHIELDS: 3, TRIAL_QUESTIONS: 3,
-    TOWER_QUESTIONS: 5, TOWER_PASS: 3, TOWER_GUARD_PASS: 4, TOWER_GUARD_EVERY: 5
+    TOWER_QUESTIONS: 5, TOWER_PASS: 3, TOWER_GUARD_PASS: 4, TOWER_GUARD_EVERY: 5, TOWER_D_MAX: 12, TOWER_SKIP: 2
   });
   assert.deepEqual(CORE.LAND_NAMES, { pf: '素因数の森', mul: 'かけ算の峠', dl: '分配の塔', kj: 'ことわざの里' });
   for (const o of [CORE.RULES, CORE.RULES.STAGE_QUESTIONS, CORE.LAND_NAMES]) assert.ok(Object.isFrozen(o));
@@ -594,6 +594,7 @@ test('塔（20節）: 教科を順ぐり・段は階だけで決まる・番人�
   const tower = (floor, outs, rating) => play({ mode: 'tower', floor, rating }, outs, rng);
   assert.deepEqual([1, 4, 5, 8, 9, 44, 45, 500].map(CORE.towerD), [1, 1, 2, 2, 3, 11, 12, 12]);
   for (let floor = 2; floor <= 300; floor++) assert.ok(CORE.towerD(floor) >= CORE.towerD(floor - 1));
+  assert.equal(CORE.towerD(Infinity), CORE.RULES.TOWER_D_MAX);
   assert.deepEqual([1, 5, 9, 10].map(CORE.isGuardFloor), [false, true, false, true]);
   assert.deepEqual([1, 2.4, 2.5, 3, 4, 9, 12].map(CORE.towerStartFloor), [1, 1, 5, 5, 9, 29, 29]);
   for (const rating of [RATING, { pf: 12, mul: 12, dl: 12, kj: 12 }, undefined]) {   // ちからが違っても同じ
@@ -605,6 +606,7 @@ test('塔（20節）: 教科を順ぐり・段は階だけで決まる・番人�
   assert.deepEqual(end(1, [F, R, F, S, F]), [true, 1]);
   assert.deepEqual(end(1, [F, R, F, S, R]), [false, 0]);
   assert.deepEqual(end(1, times(5, F)), [true, 2]);
+  assert.equal(CORE.RULES.TOWER_SKIP, 2, '公開した数と、とびのぼりで のぼる階が同じ');
   assert.deepEqual(end(4, times(5, F)), [true, 1], '番人の階は飛びこせない');
   assert.deepEqual([end(5, [F, F, F, F, S]), end(5, [F, F, F, R, R]), end(5, times(5, F))], [[true, 1], [false, 0], [true, 1]]);
   assert.equal(CORE.runSummary(play({ mode: 'stage', land: 'pf', stage: 2 }, times(6, F), rng)).climb, 0);

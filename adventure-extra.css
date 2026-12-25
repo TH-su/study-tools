@@ -1,5 +1,6 @@
 /* 図鑑・むげんの塔の入口・せってい・おうちの方への見た目。色と字は adventure.css の変数だけを使う。
-   赤い字（やり直し・読めない時の文）は、峠の国の色（data-land="mul"）を借りる。 */
+   赤い字（やり直し・読めない時の文）は、峠の国の色（data-land="mul"）を借りる。
+   最後の確かめの赤い主ボタンは殻の adv-btn--alert（A.ask・A.prompt の danger:true）。 */
 
 /* ---------- 選ぶ並び（せってい・おうちの方へ） ---------- */
 .adv-pick { min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -69,7 +70,8 @@
 
 /* ---------- 図鑑 ---------- */
 /* 件数の札と NEW は、文字を大きくしても 15px のまま1行で出す（大きくすると、字や数字にかぶる） */
-.adv-tabs { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 14px 8px; padding: 14px max(16px, calc(50vw - 520px)) 8px; background: var(--adv-paper); }
+.adv-tabs { position: sticky; top: 0; z-index: 5; background: var(--adv-paper); }
+.adv-tab-row { display: flex; flex-wrap: wrap; gap: 14px 8px; padding: 14px max(16px, calc(50vw - 520px)) 8px; }
 .adv-tab {
   position: relative; flex: 1 0 auto; min-height: 48px; min-width: 44px; padding: 13px 4px 7px; border: 0; border-radius: var(--adv-r); background: var(--adv-soft);
   font-weight: 700; line-height: 1.3; white-space: nowrap;
@@ -79,6 +81,12 @@
 .adv-new { position: absolute; z-index: 1; top: -13px; left: -5px; padding: 0 6px; border: 2px solid var(--adv-edge); border-radius: 99px; background: var(--adv-gold); color: var(--adv-gold-ink); font-size: min(var(--adv-fs-s), 15px); font-weight: 700; line-height: 1.3; white-space: nowrap; transform: rotate(-6deg); }
 .adv-tab { -webkit-text-stroke: .032em currentColor; }
 @media (max-width: 359px) { .adv-tab { padding-inline: 10px; } }
+/* 文字を大きくして幅が19文字ぶんに足りない時は、段を重ねずに1段で横へ流す（重ねると画面の4割がタブになる）。
+   @container の無い古い端末では、今までどおり折り返す */
+@supports (container-type: inline-size) {
+  .adv-tabs { container-type: inline-size; }
+  @container (max-width: 19rem) { .adv-tab-row { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; } }
+}
 .adv-zukan { padding: 14px 0 72px; }
 .adv-tally { display: flex; flex-wrap: wrap; align-items: end; column-gap: 16px; }
 .adv-tally p { font-weight: 700; }

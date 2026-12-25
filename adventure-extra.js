@@ -10,7 +10,7 @@
 
   const LANDS = Object.keys(A.lands);
   const landName = land => A.lands[land].name;
-  const topStep = () => root.ADV_CORE.towerD(Infinity);   // いちばん上の段
+  const topStep = () => root.ADV_CORE.RULES.TOWER_D_MAX;   // いちばん上の段
   const hasKotowaza = () => typeof KOTOWAZA !== 'undefined';
   const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const percent = (part, all) => Math.round((part / all) * 100);
@@ -89,10 +89,6 @@
         choices({
           legend: 'ふりがな', note: rt('れい  素因数の森・分配の塔'), options: [[true, 'つける'], [false, 'つけない']], value: now.furigana,
           pick: v => { if (setOne('furigana', v)) redoFurigana(box); }
-        }),
-        choices({
-          legend: 'あいての つよさ', note: rt('素数スピードで きょうそうする あいての はやさ。'), options: [['easy', 'やさしめ'], ['normal', 'ふつう'], ['hard', 'つよめ']], value: now.cpu,
-          pick: v => setOne('cpu', v)
         }),
         h('section', { class: 'adv-set-more' },
           h('h2', { class: 'adv-h2' }, 'おうちの 人と いっしょに'),
@@ -187,18 +183,15 @@
 
   // 残っている控えの見出しと要点。どれも同じレベルに見える時があるので、いつ・何の時の控えかを添える
   const copyKind = source => ({ bak: '最後に保存する、1つ前の記録', day: 'その日に遊び始める前の記録' }[source] || '入れかえる前の記録');
-  function copyWhen(at) {
-    if (at === null) return '日時の分からない控え';
-    const d = new Date(at);
-    return `${dayText(root.ADV_STATE.dayKey(at))} ${d.getHours()}時${String(d.getMinutes()).padStart(2, '0')}分`;
-  }
+  const copyWhen = at => A.whenText(at, { week: true, unknown: '日時の分からない控え' });
   const copyDigest = c => `${c.name || '名前なし'}・レベル${c.level}・経験値${c.xp}`;
 
-  // 記録を入れかえる。できなければ理由を返し、できたら画面を開き直す（設定は殻が当て直す）
-  function swap(replace, doneText) {
+  // 記録を入れかえる。できなければ理由を返し、できたら画面を開き直す（設定は殻が当て直す）。fresh は、最初からにする時だけ true
+  function swap(replace, doneText, fresh) {
     const before = A.state(), result = replace();
     if (A.state() === before) return `${REPLACE_ERRORS[result.problem]}${KEPT}`;
     rememberAll();
+    if (fresh) A.startOver();
     A.go(A.state().onboarded ? 'parent' : 'onboard');
     A.toast(doneText);
     return '';
@@ -254,11 +247,11 @@
       tell('');
       const before = A.state();
       if (!await A.ask({
-        title: 'この記録に入れかえますか？', cancel: 'やめる', ok: check.lessXp ? 'つぎへ' : '入れかえる',
+        title: 'この記録に入れかえますか？', cancel: 'やめる', ok: check.lessXp ? 'つぎへ' : '入れかえる', danger: !check.lessXp,
         body: h('span', { class: 'adv-swap' }, h('span', {}, h('b', {}, '読み込む記録'), digest(check.state)), h('span', {}, h('b', {}, 'いまの記録'), digest(before)))
       }) || !box.isConnected) return;
       if (check.lessXp && (!await A.ask({
-        title: '経験値が少ない記録です', cancel: 'やめる', ok: '少ない方に入れかえる',
+        title: '経験値が少ない記録です', cancel: 'やめる', ok: '少ない方に入れかえる', danger: true,
         body: `いまの経験値 ${before.xp} が ${check.state.xp} に減ります。古い控えを選んでいないか、もう一度確かめてください。`
       }) || !box.isConnected)) return;
       tell(swap(() => STORE.replace(check.state, A.clock(), 'import'), '記録を読み込みました'));
@@ -290,7 +283,7 @@
       const copy = STORE.backups().find(c => c.source === source);   // 並べた後に中身が変わっていても、押した時の物を見せて戻す
       if (!copy) { tell(REPLACE_ERRORS.none + KEPT); return; }
       if (!await A.ask({
-        title: 'この記録に戻しますか？', ok: '戻す', cancel: 'やめる',
+        title: 'この記録に戻しますか？', ok: '戻す', cancel: 'やめる', danger: true,
         body: h('span', { class: 'adv-swap' }, h('span', {}, h('b', {}, `戻す記録（${copyWhen(copy.at)}）`), copyDigest(copy)), h('span', {}, h('b', {}, 'いまの記録'), digest(A.state())))
       }) || !box.isConnected) return;
       tell(swap(() => STORE.restoreFrom(source, A.clock()), '選んだ記録に戻しました'));
@@ -308,12 +301,12 @@
     async function confirmStartOver() {
       const WORDS = ['やり直す', 'やりなおす'];
       const word = await A.prompt({
-        title: 'ほんとうに やり直しますか？', body: digest(A.state()), label: '下の欄に「やり直す」と入力してください。', ok: 'さいしょから やり直す', cancel: 'やめる',
+        title: 'ほんとうに やり直しますか？', body: digest(A.state()), label: '下の欄に「やり直す」と入力してください。', ok: 'さいしょから やり直す', cancel: 'やめる', danger: true,
         check: text => (WORDS.includes(text) ? '' : '「やり直す」と入力してください。')
       });
       if (word === null || !box.isConnected) return;
       const now = A.clock(), fresh = { ...root.ADV_STATE.newState(now, 'reset'), settings: { ...A.state().settings } };
-      tell(swap(() => STORE.replace(fresh, now, 'reset'), 'さいしょからに しました。前の記録は「おうちの方へ」から戻せます'));
+      tell(swap(() => STORE.replace(fresh, now, 'reset'), 'さいしょからに しました。前の記録は「おうちの方へ」から戻せます', true));
     }
 
     return h('section', {},
@@ -350,7 +343,7 @@
         h('li', {}, 'レベルは経験値で上がります。問題の段（難しさ）が上がるほど、1問の経験値も多くなります。'),
         h('li', {}, `ステージは、番号が大きいほど難しくなります（${RULES.BOSS_STAGE}がボスです）。`),
         h('li', {}, 'むげんの塔は、上の階ほど難しくなります。'),
-        h('li', {}, '素数スピードの相手は、後に出てくるほど強くなります。')),
+        h('li', {}, '素数スピードの相手は、後に出てくるほど強くなります。同じ相手でも、対戦の前に「やさしめ・ふつう・つよめ」から強さを選べます。')),
       h('h3', {}, 'クリアの決まり'),
       h('ul', { class: 'adv-dots-list' },
         h('li', {}, `ステージは、「いっぱつ」が半分以上でクリアです（${total}問なら${needFirst}問）。解き方を見た問題が${maxShown}問を超えた時も、クリアになりません。`),
@@ -577,26 +570,20 @@
   }
 
   /* ---------- 図鑑: 数の体のひみつ ---------- */
-  // 開き方の決まりは ADV_STATE.secrets。ここは文と、見本に出す生き物の数だけ。並びの番号は「見た」の印に使うので変えない
-  const MARKS = [
-    { mark: 'horn', n: 2, name: 'つの', line: 'つのの ある 生き物は、2で われる。', why: 'いちの位が 0・2・4・6・8 の 数だよ。' },
-    { mark: 'tail', n: 3, name: 'しっぽ', line: 'しっぽの ある 生き物は、3で われる。', why: 'ぜんぶの 位を たした数も、3で われるよ。' },
-    { mark: 'spot', n: 5, name: '星の もよう', line: '星の もようの ある 生き物は、5で われる。', why: 'いちの位が 0か 5の 数だよ。' },
-    { mark: 'eyes', n: 30, name: '目の数', line: '目の数は、ちがう 素数が いくつ かくれているか。', why: '30＝2×3×5 だから 目は 3つ。わると 目も へっていくよ。' }
-  ];
-  const secretsOpen = s => { const all = root.ADV_STATE.secrets(s); return MARKS.map(m => all[m.mark].open); };
+  // 開き方の決まりは ADV_STATE.secrets、文と見本の数は殻の A.secrets。並びの番号を「見た」の印に使う
+  const secretsOpen = s => { const all = root.ADV_STATE.secrets(s); return A.secrets.map(m => all[m.mark].open); };
   function drawSecrets(panel, fresh) {
     const all = root.ADV_STATE.secrets(A.state()), ART = root.ADV_ART;
     const closed = (mark, { count, need }) => (mark === 'eyes'
       ? h('p', {}, `ほかの ひみつを あと ${need - count}つ 見つけると わかるよ`)
       : [h('p', {}, `あと ${need - count}たい`), h('span', { class: 'adv-pips', 'aria-hidden': 'true' }, Array.from({ length: need }, (_, k) => h('i', { 'data-on': k < count ? '1' : null })))]);
-    panel.append(tally(MARKS.filter(m => all[m.mark].open).length, MARKS.length, 'つ', ''),
+    panel.append(tally(A.secrets.filter(m => all[m.mark].open).length, A.secrets.length, 'つ', ''),
       h('p', { class: 'adv-aim' }, h('b', {}, 'けんきゅうノート'), `同じ しるしの 生き物を ${all.horn.need}たい たおすと、ひみつに 気づけるよ。`),
-      h('ol', { class: 'adv-notebook' }, MARKS.map((m, i) => {
+      h('ol', { class: 'adv-notebook' }, A.secrets.map((m, i) => {
         const { open } = all[m.mark];
         return h('li', { 'data-open': open ? '1' : null },
           h('div', { class: 'adv-notebook-art' }, art(ART.creature({ n: m.n, land: 'pf', mood: open ? 'happy' : 'idle', shadow: !open, showNumber: open })), open ? isNew(fresh, i) : null),
-          h('div', {}, h('h2', {}, open ? m.name : '？？？'), open ? [h('p', {}, rt(m.line)), h('p', { class: 'adv-note' }, m.why)] : closed(m.mark, all[m.mark])));
+          h('div', {}, h('h2', {}, open ? m.name : '？？？'), open ? [h('p', {}, rt(`${m.line}。`)), h('p', { class: 'adv-note' }, m.why)] : closed(m.mark, all[m.mark])));
       })));
   }
 
@@ -679,9 +666,11 @@
         return h('button', { class: 'adv-tab', role: 'tab', id: 'adv-tab-' + kind, 'aria-controls': 'adv-zukan-panel', onclick: () => { if (kind !== desk.tab) { A.sfx('tap'); show(kind); } } },
           KINDS[kind].label, count ? h('span', { class: 'adv-tab-new' }, h('span', { class: 'adv-hide' }, 'あたらしい物 '), count > 99 ? '99+' : String(count)) : null);
       });
+      const row = h('div', { class: 'adv-tab-row', role: 'tablist', 'aria-label': 'ずかんの しゅるい', onkeydown: e => move(e) }, tabs);
       function show(kind) {
         const fresh = unseen(kind), tab = tabs[names.indexOf(kind)];
         tabs.forEach(t => { t.setAttribute('aria-selected', t === tab); t.tabIndex = t === tab ? 0 : -1; });
+        row.scrollLeft = tab.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2;   // 1段で横へ流れる時だけ動く。選んだ物を真ん中へ
         panel.setAttribute('aria-labelledby', tab.id);
         panel.replaceChildren();
         KINDS[kind].draw(panel, fresh);
@@ -702,7 +691,7 @@
         tabs[next].focus();
         show(names[next]);
       };
-      box.append(pageHead('ずかん'), h('div', { class: 'adv-tabs', role: 'tablist', 'aria-label': 'ずかんの しゅるい', onkeydown: move }, tabs), panel);
+      box.append(pageHead('ずかん'), h('div', { class: 'adv-tabs' }, row), panel);
       show(desk.tab);
       A.keys({ Escape: () => A.go('home') });
     }
@@ -760,7 +749,7 @@
               h('li', {}, `1つの 階は ${total}問。${lands.length}つの 国の 問題が まざるよ。`),
               h('li', {}, '上の 階ほど、むずかしく なるよ。'),
               h('li', {}, `${RULES.TOWER_PASS}問 いっぱつで とけたら、つぎの 階へ。たりない時は、同じ 階に なんどでも。`),
-              h('li', {}, rt(`${total}問とも いっぱつなら 2かい のぼれるよ。番人の 階は とびこせないよ。`)),
+              h('li', {}, rt(`${total}問とも いっぱつなら ${RULES.TOWER_SKIP}かい のぼれるよ。番人の 階は とびこせないよ。`)),
               h('li', {}, rt(`${RULES.TOWER_GUARD_EVERY}階ごとに 番人が いて、すこし むずかしいよ。${RULES.TOWER_GUARD_PASS}問 いっぱつで かてるよ。`)))),
           h('section', {},
             h('h2', {}, 'きみの ちから'),

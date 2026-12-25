@@ -41,6 +41,7 @@
 //     （省くと、いまフォーカスのある所）、land は円の色（省くと 'dl'）。動きを控える時は円を出さない。円が出ている間の2度目は false
 // enterPlay(params, from) → Promise<bool>      円の切り替えで play へ。1日の上限なら円を出さずに「きょうは ここまで」を出す
 // showLimit()                                  「きょうは ここまで。また あした」の窓。「ずかんを 見る」なら図鑑へ移る
+// limitText → {title, body}                    その窓の文。同じ事を画面の中で知らせる時に使う
 // commit(ev) → rewards の配列 か null          保存へ渡す。eid を省くと殻が付ける（answer・runEnd など2度入っては困る物は自分で付ける）。
 //     null が返ったら、記録は当たっていない。その場で return して、session.set も次の画面も出さない（殻が知らせを出してホームへ移す）。
 //     null になるのは3つ: ほかのまどで記録が入れかわった（conflict）／ほかのまどが同じ eid を先に入れていた（同じやりかけを
@@ -58,14 +59,22 @@
 // sfx(name, arg)                               音を1つ
 // say(文)                                      画面に出さずに読み上げだけ（正誤など）
 // toast(文)                                    下に数秒出る知らせ（読み上げもされる）
-// ask({title, body, ok, cancel}) → Promise<bool>   確かめの窓。画面が変わると false で終わる。cancel:null なら ok だけの1ボタン。
-//     body は文字か、h() で作った要素（p の中に入る）
-// prompt({title, body, label, ok, cancel, check}) → Promise<文字|null>   入力欄つきの窓。前後の空白を取った文字を返す。やめた時は null。
+// ask({title, body, ok, cancel, danger}) → Promise<bool>   確かめの窓。画面が変わると false で終わる。cancel:null なら ok だけの1ボタン。
+//     body は文字か、h() で作った要素（p の中に入る）。danger:true は、記録が入れかわる・消える操作の最後の確かめ（主ボタンが赤くなる）
+// prompt({title, body, label, ok, cancel, check, danger}) → Promise<文字|null>   入力欄つきの窓。前後の空白を取った文字を返す。やめた時は null。
 //     check(文字) が文を返すと、それを欄の下に出して閉じない（よい時は '' か null を返す）
 // rt(文) → 要素                                決まった語（素数・分配・峠 など）にふりがなを付けた span。設定 furigana が false なら付けない。
 //     国の名前・見出し・主なボタンに使う。読みは CSS が描くので、textContent と読み上げの名前は元の文のまま
 // lands.pf・mul・dl・kj → {name, about, place, color}   国の名前・ひとこと・景色の絵（art に渡す svg）・色（粒の colors 用）。
 //     画面の色は今までどおり data-land を付けて CSS の変数で
+// stageName(stage) → 'ステージ3' ／ 'ボス'     ステージの名前（国の名前は付かない）
+// secrets → [{mark, p, n, name, line, why}…]    「数の体の ひみつ」4つの文と印の持ち主。並びは変えない（図鑑が番号で覚えている）。
+//     mark は ADV_STATE.secrets の名前（horn・tail・spot・eyes）、p は印が表す素数（目の数だけ null）、n は見本に出す生き物の数。
+//     line は1文で、終わりの「。」は付けていない。開いているかどうかは ADV_STATE.secrets(state()) が答える
+// whenText(at, {week, unknown}) → '12月25日 9時05分'   控えの日時の文。week:true なら「12月25日（金） 9時05分」。日時が無い時は unknown の文
+// onStartOver(fn)                              記録を最初からにした時に呼ぶ物の登録（画面のファイルが読まれた時に1回だけ）。画面が変わっても外れない。
+//     記録の外に置いた「もう見た」の印（あそびかた など）を、持ち主が自分で消すために使う
+// startOver()                                  登録した物を全部呼ぶ。記録を最初からにできた後に呼ぶ（見本では何もしない）
 // clock()                                      今の時刻（ms）。見本では決まった日時から進む。Date.now() の代わりに使う（経過の時間は performance.now()）
 // onCover(fn)                                  「たてに してね」の案内が画面をおおった時に fn(true)、消えた時に fn(false) を呼ぶ。画面が変わると外れる。
 //     登録した時には呼ばないので、始める前に covered() も見る（はじめから横向きの時）
@@ -326,17 +335,17 @@
       box.showModal();
     });
   }
-  const dialogActs = (cancel, ok, onCancel, onOk) => h('div', { class: 'adv-dialog-acts' },
+  const dialogActs = ({ cancel, ok, danger }, onCancel, onOk) => h('div', { class: 'adv-dialog-acts' },
     cancel === null ? null : h('button', { class: 'adv-btn', onclick: onCancel }, cancel || 'やめる'),
-    h('button', { class: 'adv-btn adv-btn--main', onclick: onOk }, ok || 'はい'));
-  function ask({ title, body, ok, cancel }) {
+    h('button', { class: `adv-btn adv-btn--main${danger ? ' adv-btn--alert' : ''}`, onclick: onOk }, ok || 'はい'));
+  function ask({ title, body, ok, cancel, danger }) {
     return openDialog('adv-dialog--ask', close => [
       h('h2', { id: 'adv-dialog-title' }, title),
       body ? h('p', {}, body) : null,
-      dialogActs(cancel, ok, () => close(false), () => close(true))
+      dialogActs({ cancel, ok, danger }, () => close(false), () => close(true))
     ].filter(Boolean)).then(Boolean);
   }
-  function prompt({ title, body, label, ok, cancel, check }) {
+  function prompt({ title, body, label, ok, cancel, check, danger }) {
     return openDialog('adv-dialog--ask', close => {
       const wrong = h('p', { class: 'adv-dialog-wrong', id: 'adv-dialog-wrong', 'data-land': 'mul', role: 'alert', hidden: true });
       const field = h('input', {
@@ -355,7 +364,7 @@
         h('h2', { id: 'adv-dialog-title' }, title),
         body ? h('p', {}, body) : null,
         h('div', { class: 'adv-field' }, h('label', { for: 'adv-dialog-input' }, label), field, wrong),
-        dialogActs(cancel, ok, () => close(null), finish)
+        dialogActs({ cancel, ok, danger }, () => close(null), finish)
       ].filter(Boolean);
     });
   }
@@ -490,11 +499,9 @@
     show(to, p);
     return true;
   }
+  const LIMIT_TEXT = Object.freeze({ title: 'きょうは ここまで。また あした', body: 'きょうの ぼうけんは おしまい。あつめた物は ずかんで 見られるよ。' });
   async function showLimit() {
-    const see = await ask({
-      title: 'きょうは ここまで。また あした', body: 'きょうの ぼうけんは おしまい。あつめた物は ずかんで 見られるよ。',
-      ok: 'ずかんを 見る', cancel: 'とじる'
-    });
+    const see = await ask({ ...LIMIT_TEXT, ok: 'ずかんを 見る', cancel: 'とじる' });
     if (see) go('zukan');
   }
   // play の、はじめから入っている確かめ。やりかけが無ければ聞かない
@@ -907,7 +914,7 @@
     return openDialog('adv-dialog--stage', close => {
       // 窓はいちばん前の層に出るので、先に閉じてから円を広げる
       const begin = (e, params) => { const from = centerOf(e.currentTarget); close(null); enterPlay(params, from); };
-      const title = boss ? `${LANDS[land].name}の ボス` : `ステージ${stage}`;
+      const title = boss ? `${LANDS[land].name}の ボス` : stageName(stage);
       const parts = [h('h2', { id: 'adv-dialog-title' }, rt(title))];
       if (locked) {
         parts.push(h('p', {}, line), h('p', {}, canTry
@@ -931,7 +938,7 @@
   function mapSquare(land, stage, { here, next, practice, form }) {
     const info = state().lands[land], mine = info.stages[stage], locked = stage > info.open, boss = stage === BOSS;
     const hereText = practice ? 'れんしゅう' : 'いまここ';
-    const words = [here ? `${hereText} ${boss ? 'ボス' : stage}` : '', boss ? 'ボス' : `ステージ${stage}`, locked ? 'まだ とじている' : mine.clears ? `クリア ほし${mine.stars}こ` : 'まだ クリアしていない',
+    const words = [here ? `${hereText} ${boss ? 'ボス' : stage}` : '', stageName(stage), locked ? 'まだ とじている' : mine.clears ? `クリア ほし${mine.stars}こ` : 'まだ クリアしていない',
       mine.chest === 'ready' ? 'たからばこ あり' : ''].filter(Boolean);
     return h('li', { class: 'adv-square', 'data-stage': stage }, h('button', {
       class: 'adv-square-btn', 'aria-label': words.join('、'), 'data-state': locked ? 'locked' : mine.clears ? 'done' : 'open', 'data-boss': boss ? '1' : null, 'data-next': next ? '1' : null,
@@ -1129,10 +1136,23 @@
     toast({ none: 'つかえる 控えが 見つからなかったよ', newer: 'もっと 新しい 版の きろくだよ', full: 'ほぞんする 場所が いっぱいみたい' }[r.problem] || 'この きろくは つかえなかったよ');
     return false;
   }
-  function whenText(at) {
-    const d = new Date(at);
-    if (!at || Number.isNaN(d.getTime())) return 'いつの分か わからない きろく';
-    return `${d.getMonth() + 1}月${d.getDate()}日 ${d.getHours()}時${String(d.getMinutes()).padStart(2, '0')}分`;
+  function whenText(at, options) {
+    const d = new Date(at), { week, unknown } = options || {};
+    if (!at || Number.isNaN(d.getTime())) return unknown || 'いつの分か わからない きろく';
+    return `${d.getMonth() + 1}月${d.getDate()}日${week ? `（${'日月火水木金土'[d.getDay()]}）` : ''} ${d.getHours()}時${String(d.getMinutes()).padStart(2, '0')}分`;
+  }
+  /* ---------- 記録を最初からにした時 ---------- */
+  const starters = [];
+  const onStartOver = fn => { starters.push(fn); };
+  function startOver() {
+    if (demo) return;   // 見本の「やり直し」で、本物の印を消さない
+    for (const fn of starters) {
+      try {
+        fn();
+      } catch (e) {
+        reportError(e);   // 1つが落ちても、残りは呼ぶ
+      }
+    }
   }
   function drawCorrupt(box) {
     // 残っている控えを新しい順に全部見せて、選んだ物へ戻す
@@ -1272,11 +1292,12 @@
     tower: () => ({ name: 'むげんの塔', line: '4つの国の 問題が まざった、おわりの ない塔だよ', picture: ART.boss('dl', 'happy') }),
     rival: r => ({ name: ART.RIVALS[r.rival].name, line: `${ART.RIVALS[r.rival].tagline}と きょうそう できるよ`, picture: rivalArt(r.rival, 'happy') })
   };
-  const SECRETS = {
-    horn: { n: 2, line: 'つのの ある 生き物は、2で われる' },
-    tail: { n: 3, line: 'しっぽの ある 生き物は、3で われる' },
-    spot: { n: 5, line: '星の もようの ある 生き物は、5で われる' }
-  };
+  const SECRETS = Object.freeze([
+    { mark: 'horn', p: 2, n: 2, name: 'つの', line: 'つのの ある 生き物は、2で われる', why: 'いちの位が 0・2・4・6・8 の 数だよ。' },
+    { mark: 'tail', p: 3, n: 3, name: 'しっぽ', line: 'しっぽの ある 生き物は、3で われる', why: 'ぜんぶの 位を たした数も、3で われるよ。' },
+    { mark: 'spot', p: 5, n: 5, name: '星の もよう', line: '星の もようの ある 生き物は、5で われる', why: 'いちの位が 0か 5の 数だよ。' },
+    { mark: 'eyes', p: null, n: 30, name: '目の数', line: '目の数は、ちがう 素数が いくつ かくれているか', why: '30＝2×3×5 だから 目は 3つ。わると 目も へっていくよ。' }
+  ].map(Object.freeze));
 
   // 画面いっぱいの札。答えは {words: 読み上げる文, nodes: 並べる物, play(tl): 動き}
   const BIG = {
@@ -1489,7 +1510,7 @@
     },
 
     secret({ mark }) {
-      const { n, line } = SECRETS[mark], who = art(ART.creature({ n, land: 'pf', mood: 'happy', showNumber: true }), 'adv-cel-buddy'), text = letters('ひみつを 見つけた！'), words = h('p', { class: 'adv-cel-line' }, line), glow = rays();
+      const { n, line } = SECRETS.find(s => s.mark === mark), who = art(ART.creature({ n, land: 'pf', mood: 'happy', showNumber: true }), 'adv-cel-buddy'), text = letters('ひみつを 見つけた！'), words = h('p', { class: 'adv-cel-line' }, line), glow = rays();
       return {
         words: `ひみつを 見つけた！ ${line}`,
         nodes: [glow, h('h2', {}, text), who, words],
@@ -1783,7 +1804,7 @@
 
   root.ADV_APP = {
     view, go, state, summary, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, keyHints, onCover, covered,
-    nextStop, guardLeave, leave, depart, enterPlay, showLimit, lands: LANDS, clock, demo, demoScene, demoState, motion, celebrate
+    nextStop, guardLeave, leave, depart, enterPlay, showLimit, limitText: LIMIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, clock, demo, demoScene, demoState, motion, celebrate
   };
   // ほかの画面のファイルが全部読まれてから始める
   if (doc.readyState === 'complete') boot();

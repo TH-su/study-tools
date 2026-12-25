@@ -33,7 +33,7 @@ node tests/e2e.mjs
 | `speed-check.mjs` | 素数スピード（相手えらび・対戦・結果・ひとり） |
 | `extra-check.mjs` | 図鑑・むげんの塔の入口・せってい・おうちの方へ |
 | `entry-check.mjs` | 今あるアプリ（`index.html`・`prime-factorization.html`・`distributive-law.html`）から冒険モードへ入るリンクと、今までの動きが変わっていない事 |
-| `lib.mjs` | 共通の道具（Chrome の始めと片づけ・横のはみ出しと押す所の大きさの測り・合否の数え）。使い方はファイルの頭 |
+| `lib.mjs` | 共通の道具（Chrome の始めと片づけ・横のはみ出しと押す所の大きさの測り・合否の数え・動きが終わるのを待つ `settled`）。使い方はファイルの頭 |
 | `serve.mjs` | 試験用の配信。127.0.0.1 の空いている番号で配る。`node tests/serve.mjs` で URL を1行出し、Ctrl-C で止まる |
 
 - 要る物: Google Chrome、`~/Claude/Repos/care-tools/check` に入っている playwright（借りるだけ。ここには入れない）、`~/.claude/scripts/lib/chrome-temp.mjs`。

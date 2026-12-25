@@ -30,7 +30,8 @@
 //     経験値はここで決める。solo も1日の回数と連続日数に数える（クエストの「1回 かとう」は vs だけ）
 //     strength（'easy'|'normal'|'hard'）は、勝った中でいちばん強い物を speed.rivals[i].beat に残す（ADV_SPEED.suggestStrength が読む。省いてもよい）
 //   {type:'chest', eid, land, stage, solved}      ready のたからばこだけ開く。おまけ（core の CHEST_BONUS）はここで足すので、chest では runEnd を送らない
-//   {type:'settings', eid, patch}                 決まった値だけ通す
+//   {type:'settings', eid, patch}                 決まった値だけ通す。cpu（あいての強さ）は今は使っていない: 強さは対戦の前に相手ごとに選ぶ。
+//     前の記録をそのまま読めるように、形だけ残してある
 //   {type:'profile', eid, name, onboarded}        どちらか片方でもよい。name は NAME_MAX（12）文字まで（前の上限の20文字までの名前は、切らずに読む）
 //
 // rewards（起きた順。1つの出来事で増えた経験値 ＝ xp.n ＋ quest.xp の合計 ＋ questAll.xp）

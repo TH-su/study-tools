@@ -34,17 +34,11 @@ const go = (p, name) => p.page.evaluate(n => window.ADV_APP.go(n), name);
 const stateOf = p => p.page.evaluate(() => JSON.parse(localStorage.getItem('adv_state_v1')));
 const reload = async p => { await p.page.reload(); await p.page.waitForLoadState('load'); };
 const button = (p, name) => p.page.getByRole('button', { name, exact: true });
+const isAlert = p => p.page.locator('dialog[open] .adv-btn--main').evaluate(b => b.classList.contains('adv-btn--alert'));
 const inDialog = (p, name) => p.page.locator('dialog[open]').getByRole('button', { name, exact: true });
-// 1回きりの登場の動きが終わった所で測る（くり返す動きは待たない）
-const settled = async p => {
-  await p.page.waitForTimeout(80);
-  await p.page.evaluate(() => Promise.race([
-    Promise.allSettled(document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity).map(a => a.finished)),
-    new Promise(r => setTimeout(r, 3000))]));
-};
 const bytes = text => Buffer.from(text);
 
-await runChecks(async ({ open, check, checkPage, inView }) => {
+await runChecks(async ({ open, check, checkPage, inView, settled }) => {
   const start = (state, more) => open('', { storage: saved(state), init: STUB, block, ...more });
   const othersSame = async (p, name) => {
     const kept = await p.page.evaluate(keys => keys.map(k => localStorage.getItem(k)), Object.keys(OTHER_APPS));
@@ -60,7 +54,7 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
       await p.page.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true; }));
       for (const label of ['文字で写す', '文字から読み込む']) await button(p, label).click();
     }
-    await settled(p);
+    await settled(p.page);
     await checkPage(p, name);
     const small = await p.page.evaluate(() => [...document.querySelectorAll('.adv-view *')].filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) && !e.closest('svg, .adv-hide') && parseFloat(getComputedStyle(e).fontSize) < 15).map(e => e.className));
     check(name + ': 字15px以上', small.length === 0, small);
@@ -108,7 +102,7 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
     check('しゅるいで絞れる', new RegExp(`${kinds}まい中`).test(await p.page.locator('.adv-find-result').textContent()));
     await p.page.getByLabel('テーマ', { exact: true }).selectOption('自然・季節');
     const both = KOTOWAZA.filter(c => c.k === '慣用句' && c.tags.includes('自然・季節')).length;
-    await settled(p);
+    await settled(p.page);
     check('2つで絞れる', await p.page.locator('.adv-fudas li').count() === both, both);
     check('0まいでも文が出る', /まい|ないよ/.test(await p.page.locator('.adv-find-result').textContent()));
     await p.page.locator('#adv-tab-secret').click();
@@ -158,7 +152,7 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
     process.stdout.write(`全部持っている記録: 素数 ${Math.round(ms.prime)}ms・札 ${Math.round(ms.card)}ms（はじめに並べた札 ${ms.laid}枚）\n`);
     check('全部あっても1秒以内に使える', ms.prime < 1000 && ms.card < 1000, ms);
     check('はじめから309枚を作らない', ms.laid < 309, ms);
-    for (let i = 0; i < 60 && await p.page.locator('.adv-fuda-more').isVisible(); i++) { await p.page.mouse.wheel(0, 4000); await p.page.evaluate(() => scrollTo(0, document.body.scrollHeight)); await settled(p); }
+    for (let i = 0; i < 60 && await p.page.locator('.adv-fuda-more').isVisible(); i++) { await p.page.mouse.wheel(0, 4000); await p.page.evaluate(() => scrollTo(0, document.body.scrollHeight)); await settled(p.page); }
     const shown = await p.page.evaluate(() => new Set([...document.querySelectorAll('.adv-fuda-text')].map(e => e.textContent)).size);
     check('スクロールで309枚ぜんぶ見られる', shown === 309, shown);
     check('全部持っている記録: エラー0', p.log.errors.length === 0, p.log.errors);
@@ -203,19 +197,19 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
   for (const [floor, best, step, guard, said] of [[1, 0, 1, 5, '1階に ちょうせん'], [7, 6, 2, 10, '7階に ちょうせん'], [16, 15, 4, 20, '16階に ちょうせん'], [20, 19, 6, 20, '番人の 階'], [17, 0, 5, 20, 'きみの ちからなら 17階から！'], [100, 99, 12, 100, '番人の 階']]) {
     const p = await start(record({ tower: { floor, best } })), name = `20節 塔 ${floor}階（最高${best}）`;
     await go(p, 'tower');
-    check(name + ': 段', step === Math.min(12, CORE.towerD(floor) + (CORE.isGuardFloor(floor) ? 1 : 0)) && await p.page.locator('.adv-tower-now .adv-power-step').textContent() === `${step}/12` && await p.page.locator('.adv-tower-now i[data-on]').count() === step);
+    check(name + ': 段', step === Math.min(12, CORE.towerD(floor) + (CORE.isGuardFloor(floor) ? 1 : 0)) && await p.page.locator('.adv-tower-now .adv-power-step').textContent() === `${step}/${CORE.RULES.TOWER_D_MAX}` && await p.page.locator('.adv-tower-now i[data-on]').count() === step);
     const now = await p.page.locator('.adv-tower-now').textContent(), note = await p.page.locator('#adv-climb-note').textContent();
     check(name + ': 次の番人', guard === floor ? now.includes(`${CORE.RULES.TOWER_GUARD_PASS}問 いっぱつで、番人に かてるよ`) : now.includes(`番人は ${guard}階（あと ${guard - floor}階）`), now);
     check(name + ': ひとこと', note.includes(said), note);
     check(name + ': 明かりは のぼった階だけ', await p.page.locator('.adv-floor[data-done]').count() === Array.from({ length: 9 }, (_, i) => floor + 5 - i).filter(n => n >= 1 && n <= best).length);
     const rules = await p.page.locator('.adv-tower-rules').textContent(), R = CORE.RULES;
-    check(name + ': のぼりかた', [`${R.TOWER_QUESTIONS}問とも いっぱつなら 2かい のぼれる`, '番人の 階は とびこせない', `${R.TOWER_PASS}問 いっぱつ`, `${R.TOWER_GUARD_EVERY}階ごと`, `${R.TOWER_GUARD_PASS}問 いっぱつ`].every(t => rules.includes(t)), rules);
+    check(name + ': のぼりかた', [`${R.TOWER_QUESTIONS}問とも いっぱつなら ${R.TOWER_SKIP}かい のぼれる`, '番人の 階は とびこせない', `${R.TOWER_PASS}問 いっぱつ`, `${R.TOWER_GUARD_EVERY}階ごと`, `${R.TOWER_GUARD_PASS}問 いっぱつ`].every(t => rules.includes(t)), rules);
     await p.close();
   }
   for (const size of SHORT) for (const over of [{ floor: 16, best: 15 }, { floor: 1, best: 0 }]) {
     const p = await start(record({ tower: over }), size), name = `20節 塔 ${over.floor}階 ${size.width}×${size.height}`;
     await go(p, 'tower');
-    await settled(p);
+    await settled(p.page);
     const out = await inView(p.page, ['.adv-climb', '.adv-floor-me']);
     check(name + ': 「のぼる」と相棒がスクロールなしで見える', out.length === 0, out);
     await p.close();
@@ -234,7 +228,7 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
     await go(p, 'parent');
     const text = await p.page.locator('.adv-parent').textContent();
     const run = CORE.runSummary(CORE.startRun({ mode: 'stage', land: 'pf', stage: 1 }));
-    const says = ['問題の段（難しさ）が上がるほど、1問の経験値も多く', '番号が大きいほど難しく', '上の階ほど難しく', '後に出てくるほど強く', `${run.total}問なら${run.needFirst}問`, `見た問題が${run.maxShown}問を超えた時も`, `${CORE.RULES.BOSS_SHIELDS}枚のまもり`, `${SPEED.FREEZE_MS / 1000}秒休み`, '自分のかけら1こが相手に'];
+    const says = ['問題の段（難しさ）が上がるほど、1問の経験値も多く', '番号が大きいほど難しく', '上の階ほど難しく', '後に出てくるほど強く', '対戦の前に「やさしめ・ふつう・つよめ」から強さを選べ', `${run.total}問なら${run.needFirst}問`, `見た問題が${run.maxShown}問を超えた時も`, `${CORE.RULES.BOSS_SHIELDS}枚のまもり`, `${SPEED.FREEZE_MS / 1000}秒休み`, '自分のかけら1こが相手に'];
     check('20節 おうちの方へ: 4つの結び付き・クリア・おてつき', SPEED.MISS_GIFT_EVERY === 1 && says.every(t => text.includes(t)), says.filter(t => !text.includes(t)));
     check('20節 おうちの方へ: 前の説明が残っていない', !/先へ進むほど/.test(text));
     await p.close();
@@ -242,7 +236,7 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
 
   /* せってい: すぐ効く・残る・名前 */
   {
-    const p = await start(record());
+    const p = await start(record({ settings: { ...record().settings, cpu: 'hard' } }));   // cpu は、前の版で選んだ値
     const html = key => p.page.evaluate(k => document.documentElement.dataset[k], key);
     await go(p, 'settings');
     await p.page.getByRole('radio', { name: 'よる' }).check();
@@ -250,7 +244,7 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
     await p.page.getByRole('radio', { name: 'ひかえめ' }).check();
     check('うごき: すぐ ひかえめになる', await html('motion') === 'reduced');
     await p.page.getByRole('radio', { name: '小' }).check();
-    await p.page.getByRole('radio', { name: 'つよめ' }).check();
+    check('「あいての つよさ」は出さない（対戦の前に、相手ごとに選ぶ）', await p.page.getByRole('radio', { name: 'つよめ' }).count() === 0 && !/つよさ/.test(await p.page.locator('.adv-set').textContent()));
     const field = p.page.getByLabel('なまえ', { exact: true });
     await field.fill('<img src=x onerror=alert(1)>');
     await go(p, 'home');
@@ -263,8 +257,9 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
     await field.press('Tab');
     await reload(p);
     const s = (await stateOf(p)).settings;
-    check('再読み込みしても残る', await html('theme') === 'night' && await html('motion') === 'reduced' && s.sound === 'low' && s.cpu === 'hard' && await field.inputValue() === 'アキ', s);
-    check('選んだ印も残る', await p.page.getByRole('radio', { name: 'よる' }).isChecked() && await p.page.getByRole('radio', { name: 'つよめ' }).isChecked());
+    check('前の版で選んだ強さも、記録から消さずに読める', s.cpu === 'hard', s);
+    check('再読み込みしても残る', await html('theme') === 'night' && await html('motion') === 'reduced' && s.sound === 'low' && await field.inputValue() === 'アキ', s);
+    check('選んだ印も残る', await p.page.getByRole('radio', { name: 'よる' }).isChecked() && await p.page.getByRole('radio', { name: '小' }).isChecked());
     const links = await p.page.evaluate(async () => Promise.all([...document.querySelectorAll('.adv-set a')].map(async a => [a.getAttribute('href'), (await fetch(a.href)).status])));
     check('もとのアプリへのリンク先がある', links.length === 3 && links.every(l => l[1] === 200), links);
     await button(p, 'おうちの方へ').click();
@@ -345,6 +340,30 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
     await p.close();
   }
 
+  /* 図鑑のタブ: 文字を大きくした時は1段で横へ流し、画面をふさがない */
+  for (const [width, height, fontScale] of [[320, 568, 2], [375, 667, 2], [375, 667, 1.5], [320, 568, 1.3], [320, 568, 1]]) {
+    const p = await open('#demo=zukan&still=1', { width, height, fontScale, block }), name = `図鑑のタブ ${width}×${height} 文字${fontScale * 100}%`;
+    const look2 = () => p.page.evaluate(() => {
+      const bar = document.querySelector('.adv-tabs').getBoundingClientRect(), on = document.querySelector('.adv-tab[aria-selected="true"]').getBoundingClientRect(), row = document.querySelector('.adv-tab-row');
+      return { high: bar.height / innerHeight, rows: new Set([...document.querySelectorAll('.adv-tab')].map(t => Math.round(t.getBoundingClientRect().top))).size, seen: on.left >= -1 && on.right <= innerWidth + 1, slides: row.scrollWidth > row.clientWidth, scrollY, badges: [...document.querySelectorAll('.adv-tab-new')].every(b => b.getBoundingClientRect().top >= bar.top - 1) };
+    });
+    const m = await look2();
+    check(`${name}: 画面の1/4までの高さ・大きい字では1段・件数の札が切れない`, m.high <= 0.25 && m.rows === (fontScale === 1 ? 2 : 1) && m.badges, m);
+    await p.page.locator('#adv-tab-prime').focus();
+    for (const tab of [...TABS.slice(1), TABS[0]]) {
+      await p.page.keyboard.press('ArrowRight');
+      const on = await look2();
+      check(`${name}: 矢印で選んだ ${tab} が見える所へ来る・ページは動かない`, await p.page.locator('#adv-tab-' + tab).getAttribute('aria-selected') === 'true' && on.seen && on.scrollY === 0, on);
+    }
+    await p.close();
+  }
+  {
+    const p = await start(record(), { width: 320, height: 568, storage: { ...saved(record()), advcfg_view: 'zukan', advcfg_zukan: '{"tab":"walk","seen":{}}' }, init: `(${STUB})(); document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = '200%'; }, { capture: true, once: true });` });
+    const r = await p.page.locator('#adv-tab-walk').boundingBox();
+    check('図鑑のタブ 文字200%: 開き直した時も、選んでいた物が見える', r.x >= -1 && r.x + r.width <= 321, r);
+    await p.close();
+  }
+
   /* キーボードだけ */
   {
     const p = await start(record());
@@ -378,10 +397,13 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
     check('文字を写す欄に全部入る', await p.page.locator('#adv-out').inputValue() === text);
     const raw = () => p.page.evaluate(() => localStorage.getItem('adv_state_v1'));
     const before = await raw();
+    await p.page.evaluate(() => { window.fresh = 0; window.ADV_APP.onStartOver(() => { window.fresh += 1; }); });
     await button(p, 'やり直しに進む').click();
+    const first = await isAlert(p);
     await inDialog(p, 'やめる').click();
     await button(p, 'やり直しに進む').click();
     await inDialog(p, 'つぎへ').click();
+    check('やり直し: 赤いのは最後の確かめだけ', !first && await isAlert(p));
     await inDialog(p, 'さいしょから やり直す').click();
     check('打たないと進まない', await raw() === before && await p.page.locator('dialog .adv-dialog-wrong').isVisible());   // A-1: 殻の A.prompt の断りの文
     await p.page.locator('#adv-dialog-input').fill('やり直す');
@@ -389,6 +411,7 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
     await waitView(p, 'onboard');
     const fresh = await stateOf(p);
     check('やり直し: 記録は最初から・設定は残る', fresh.xp === 0 && fresh.name === '' && Object.keys(fresh.primes).length === 0 && fresh.settings.sky === 'night', fresh);
+    check('やり直し: 「最初からにした」を1回だけ知らせる', await p.page.evaluate(() => window.fresh) === 1, await p.page.evaluate(() => window.fresh));
     await othersSame(p, 'やり直し');
 
     await go(p, 'parent');
@@ -397,6 +420,7 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
     await p.page.locator('#adv-in-file').setInputFiles({ name: 'k.json', mimeType: 'application/json', buffer: bytes(text) });
     await p.page.locator('dialog[open]').waitFor();
     check('読み込み: レベルと日付の要点を見せる', /レベル12/.test(await p.page.locator('dialog').textContent()) && /遊/.test(await p.page.locator('dialog').textContent()));
+    check('読み込み: 1回で入れかわる時は、その確かめが赤い', await isAlert(p));
     await inDialog(p, 'やめる').click();
     check('やめると変わらない', (await stateOf(p)).xp === 0);
     await button(p, '文字から読み込む').click();
@@ -411,9 +435,10 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
     check('読み込んだだけでは NEW にしない', await p.page.locator('.adv-new, .adv-tab-new').count() === 0);
     await go(p, 'parent');
     await p.page.locator('.adv-past [data-source^="prev:"]').first().click();
+    check('記録を戻す: 確かめが赤い', await isAlert(p));
     await inDialog(p, '戻す').click();
     await waitView(p, 'onboard');
-    check('ひとつ前へ戻せる', (await stateOf(p)).xp === 0);
+    check('ひとつ前へ戻せる・読み込みと戻しでは「最初からにした」を知らせない', (await stateOf(p)).xp === 0 && await p.page.evaluate(() => window.fresh) === 1);
     await othersSame(p, '読み込みと戻し');
     check('控え: エラー0', p.log.errors.length === 0, p.log.errors);
     await p.close();
@@ -467,8 +492,9 @@ await runChecks(async ({ open, check, checkPage, inView }) => {
     const less = record({ xp: 3, name: '<b>だれか</b>' });
     await give(JSON.stringify(less));
     check('読み込む名前は文字のまま', /<b>だれか<\/b>/.test(await p.page.locator('dialog[open]').textContent()));
+    const mild = await isAlert(p);
     await inDialog(p, 'つぎへ').click();
-    check('経験値が少ない: 強い確かめ', /経験値が少ない/.test(await p.page.locator('dialog[open] h2').textContent()));
+    check('経験値が少ない: 強い確かめ（赤いのは2つ目だけ）', /経験値が少ない/.test(await p.page.locator('dialog[open] h2').textContent()) && !mild && await isAlert(p));
     await inDialog(p, 'やめる').click();
     check('強い確かめで やめると同じ', await p.page.evaluate(() => localStorage.getItem('adv_state_v1')) === before);
     await give(JSON.stringify(less));

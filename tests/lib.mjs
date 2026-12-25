@@ -30,6 +30,11 @@
 // ■ inView(page, 部品の配列)   スクロールしていない今の画面に、全部が丸ごと入っているか。入っていない物だけを文で返す（[] なら合格）
 //       部品は CSS の書き方。当たる物が無い・見えない時も「無い」として返す
 //       check('答える物が画面の中', (await inView(p.page, ['.adv-answer', '.adv-keys'])).length === 0)
+// ■ settled(page, opts)   1回きりの動きが終わるのを待つ。位置や見た目は、決まった時間を置いてからでなく、これを待ってから測る
+//       くり返す動きは待たない。opts.in（CSS の書き方）を渡すと、その部品の中の動きだけを見る。
+//       opts.quiet（ms・既定 120）は、動きの無い間がこれだけ続いたら終わりとする長さ。前の動きが終わってから次が始まる演出では長くする。
+//       opts.limit（ms・既定 10000）たっても終わらなければ、残っている物の名前つきで落ちる
+//       時間がたってから出る物は、先にその物を待つ（await p.page.locator('.adv-play-gain').waitFor()）
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -83,6 +88,23 @@ export async function inView(page, selectors) {
     }
     return out;
   }, selectors);
+}
+
+// 時計は描画のコマの時刻だけを使う（setTimeout と performance.now は、試験が差し替えている画面がある）
+export async function settled(page, opts) {
+  const o = { in: null, quiet: 120, limit: 10000, ...opts };
+  const left = await page.evaluate(async ({ css, quiet, limit }) => {
+    const frame = () => new Promise(r => requestAnimationFrame(r));
+    const moving = () => document.getAnimations().filter(a => a.playState === 'running' && a.effect && a.effect.getComputedTiming().endTime !== Infinity && (!css || (a.effect.target && a.effect.target.closest(css))));
+    const from = await frame();
+    for (let still = from; ;) {
+      const now = await frame(), list = moving();
+      if (list.length) still = now;
+      if (now - still >= quiet) return [];
+      if (now - from >= limit) return list.length ? list.map(a => a.effect.target ? a.effect.target.className || a.effect.target.tagName : '?') : ['動きが とぎれずに続いた'];
+    }
+  }, { css: o.in, quiet: o.quiet, limit: o.limit });
+  if (left.length) throw new Error(`動きが終わらない: ${left.slice(0, 5).join('・')}`);
 }
 
 export async function shot(p, file) {
@@ -151,7 +173,7 @@ export async function runChecks(fn) {
       headless: true, channel: 'chrome', args: profile.args.filter(a => !a.startsWith('--user-data-dir')),
       hasTouch: true
     });
-    await fn({ url: server.url, open, check, checkPage, shot, measure, inView });
+    await fn({ url: server.url, open, check, checkPage, shot, measure, inView, settled });
   } catch (e) {
     check('最後まで動いた', false, e.stack || String(e));
   } finally {

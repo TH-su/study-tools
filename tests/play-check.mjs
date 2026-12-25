@@ -116,7 +116,10 @@ async function calmData() {
   return { KOTOWAZA: vm.runInNewContext(fs.readFileSync(new URL('../kotowaza-data.js', import.meta.url), 'utf8') + ';KOTOWAZA') };
 }
 
-await runChecks(async ({ open, check, checkPage, shot, inView }) => {
+// 円・飛ぶかけらなど、出た後に消える物が無くなるのを待つ。時間がたっても残っていれば false
+const gone = (p, css) => p.page.waitForFunction(s => !document.querySelector(s), css, { timeout: 5000 }).then(() => true, () => false);
+
+await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled }) => {
   const calm = (storage, more) => open('', { reduced: true, storage, ...more });
   const noError = (p, name) => check(name + ': エラー0', p.log.errors.length === 0 && p.log.outside.length === 0, p.log);
 
@@ -127,11 +130,16 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     if (!still && width !== 375) continue;
     const name = `${scene} ${width} ${theme}${still ? '' : ' 動く'}`;
     const p = await open(`#demo=${scene}${still ? '&still=1' : ''}${theme === 'night' ? '&theme=night' : ''}`, { width, height: width === 1280 ? 800 : 812, dark: theme === 'night', storage: { pf_x: '1' } });
-    if (!still) await p.page.waitForTimeout(2600);
+    if (!still) {   // 経験値の数がのび終わり、出てくる動きが止まった所で測る
+      const xpEnd = { result: '＋268', chest: '＋72' }[scene];
+      if (xpEnd) await p.page.waitForFunction(t => document.querySelector('.adv-play-xp b').textContent === t, xpEnd, { timeout: 8000 });
+      await settled(p.page, { quiet: 500 });
+    }
     await checkPage(p, name);
     if (scene.startsWith('battle') && !still) {
       await solve(p);
-      await p.page.waitForTimeout(500);
+      await p.page.locator('.adv-play-gain').waitFor({ timeout: 4000 });
+      await settled(p.page, { quiet: 500 });
       check(name + ': 取れた経験値が浮く', /＋[1-9]/.test(await p.page.locator('.adv-play-gain').innerText()));
       await checkPage(p, name + ' 答えた後');
     }
@@ -150,6 +158,8 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
   const { KOTOWAZA } = await calmData();
   const sizeOf = q => q.choices.reduce((n, c) => n + Math.ceil(c.length / 15), 0) + Math.ceil(q.prompt.length / 12);
   const rngK = CORE.makeRng(1), proverbs = Array.from({ length: 6000 }, (_, i) => CORE.genQuestion('kj', 1 + i % 12, rngK, { kotowaza: KOTOWAZA, recent: [] }));
+  // ヒントまで入れた、おおよその行の数（低い画面の確かめで、いちばん場所をとる問題から順に見るため）
+  const tallness = q => q.choices.reduce((n, c) => n + Math.ceil(c.length / 15), 0) + Math.ceil(q.prompt.length / 14) + Math.ceil(q.hint.length / 17);
   const longest = proverbs.reduce((a, b) => (sizeOf(b) > sizeOf(a) ? b : a));
   const longBoss = proverbs.filter(q => q.d >= 6 && q.d <= 8).reduce((a, b) => (sizeOf(b) > sizeOf(a) ? b : a));
   for (const size of [...SHORT, { width: 375, height: 812 }]) {
@@ -175,6 +185,24 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
       await place(p, spec);
       await fits(p, `20節 ${what} ${at}: 答える物が画面の中`, ANSWERS[land]);
       if (shotDir) await shot(p, path.join(shotDir, `${size.width}x${size.height}-worst-${what}.png`));
+    }
+    // 1回まちがえてヒントが出た後も、4つの答えが画面の中。問いの長い物から順に、どれをまちがえても
+    for (const [what, params, pool] of [['ことわざ', stage('kj', 1), proverbs], ['ボスの ことわざ', stage('kj', 8), proverbs.filter(q => q.d >= 6 && q.d <= 8)], ['番人の ことわざ', { mode: 'tower', floor: 15 }, proverbs]]) {
+      const worst = [...pool].sort((a, b) => tallness(b) - tallness(a)).slice(0, 12);
+      for (const q of worst) for (const bad of [0, 1, 2, 3].filter(i => i !== q.answerIndex)) {
+        await place(p, { params, q });
+        const before = await inView(p.page, ANSWERS.kj);
+        await p.page.locator('.adv-play-choice').nth(bad).click();
+        const after = await inView(p.page, ANSWERS.kj), hint = await p.page.locator('.adv-play-talk').innerText();
+        check(`20節 ${what} ${at}: ヒントの前も後も、4つの答えが画面の中（${q.t}・${bad + 1}）`, before.length === 0 && after.length === 0 && hint.includes(q.hint), { before, after, hint });
+        const foe = await p.page.locator('.adv-play-foe').evaluate(f => (getComputedStyle(f).visibility === 'hidden' ? null : f.querySelector('svg').getBoundingClientRect().height));
+        check(`20節 ${what} ${at}: ヒントの後の絵は、見える大きさか、出さないか（${q.t}・${bad + 1}）`, foe === null || foe >= 50, foe);
+        const small = await measure(p.page);
+        check(`20節 ${what} ${at}: ヒントの後も押す所44px・間8px（${q.t}・${bad + 1}）`, small.small.length === 0 && small.close.length === 0 && small.over === 0, small);
+      }
+      if (shotDir) await shot(p, path.join(shotDir, `${size.width}x${size.height}-hint-${what}.png`));
+      await p.page.locator('.adv-play-choice').nth((await session(p)).run.q.answerIndex).click();
+      check(`20節 ${what} ${at}: 答えた後は、たたんだ絵が戻る`, await p.page.evaluate(() => !document.querySelector('.adv-view').hasAttribute('data-tight')));
     }
     noError(p, `低い画面 ${at}`);
     await p.close();
@@ -395,8 +423,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     const p = await open('', { storage: saved() });
     await p.page.getByRole('button', { name: 'ぼうけんに出る' }).click();
     await waitPhase(p, 'ask');
-    await p.page.waitForTimeout(700);
-    check('円の切り替えが片づく', await p.page.locator('.adv-iris').count() === 0);
+    check('円の切り替えが片づく', await gone(p, '.adv-iris'));
     await p.page.goBack();
     await p.page.locator('dialog').waitFor();
     await press(p, 'つづける');
@@ -498,12 +525,12 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     const p = await open('', { storage: high });
     await go(p, { mode: 'tower', floor: TOWER_GUARD_EVERY });
     check('20節 番人: 登場の演出と決まり', (await p.page.locator('.adv-play-intro').innerText()).includes(`${TOWER_QUESTIONS}問中 ${TOWER_GUARD_PASS}問 いっぱつで とおれる`), await text(p));
-    await p.page.waitForTimeout(1800);
+    await settled(p.page, { in: '.adv-play-intro' });
     if (shotDir) await shot(p, path.join(shotDir, 'guard-intro.png'));
     check('20節 番人: 要る数の丸が出ている', await p.page.locator('.adv-play-boss .adv-play-need i').count() === TOWER_GUARD_PASS);
     await finish(p, i => (i < 2 ? 'slip' : 'solve'));
     check('20節 番人: いっぱつ3問では とおれない', (await record(p)).tower.floor === TOWER_GUARD_EVERY && (await text(p)).includes('いっぱつ あと 1問'), await text(p));
-    if (shotDir) { await p.page.waitForTimeout(2200); await shot(p, path.join(shotDir, 'guard-again.png')); }
+    if (shotDir) { await settled(p.page, { quiet: 500 }); await shot(p, path.join(shotDir, 'guard-again.png')); }
     await party(p);
     await press(p, 'もういちど ちょうせん');
     await p.page.locator('.adv-play-intro').waitFor();
@@ -520,7 +547,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     const words = await text(p), to = (await record(p)).tower.floor;
     check(`20節 とびのぼり ${size.width}: 2かい とびこえた`, words.includes('2かい とびこえた！') && to === from + 2 && await p.page.locator('.adv-play-stair').count() === 3, { words, from, to });
     if (shotDir) { await p.page.waitForTimeout(1000); await shot(p, path.join(shotDir, `climb-${size.width}-mid.png`)); }
-    await p.page.waitForTimeout(900);
+    await settled(p.page, { in: '.adv-play-stairs' });   // とびのぼって、着くまで
     const box = await p.page.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(), a = r('.adv-play-stairs .adv-play-hero'), b = r('.adv-play-stair:nth-child(3)'), c = r('.adv-play-scene'); return { side: Math.abs(a.left + a.width / 2 - b.left - b.width / 2), foot: a.bottom - b.top, head: a.top - c.top }; });
     check(`20節 とびのぼり ${size.width}: 相棒が着いた段の上に立つ`, box.side < 12 && box.foot > -4 && box.foot < 14 && box.head >= 0, box);
     if (shotDir) await shot(p, path.join(shotDir, `climb-${size.width}.png`));
@@ -539,7 +566,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
       const words = await box.innerText();
       check(`20節 あそびかた ${land}: 1問目の前に出る`, words.includes(CORE.LAND_NAMES[land].slice(0, 2)) && words.includes(`チャンスは ${CORE.MISS_LIMIT[land]}回`) && (await session(p)).run.results.length === 0, words);
       if (land === 'pf') check('20節 あそびかた pf: 素数の意味', words.includes('1と じぶんでしか われない数') && words.includes('もう われなければ「素数だ！」') && await box.locator('ruby').count() >= 3, words);
-      await p.page.waitForTimeout(2300);
+      await settled(p.page, { in: 'dialog' });
       await fits(p, `20節 あそびかた ${land}: 低い画面でも ボタンまで見える`, ['dialog', 'dialog h2', 'dialog li', 'dialog .adv-btn--main']);
       const over = await box.evaluate(x => x.scrollHeight - x.clientHeight);
       check(`20節 あそびかた ${land}: 窓の中でスクロールしない`, over <= 0, over);
@@ -571,6 +598,29 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     check('20節 あそびかた: 読めない・書けない端末でも、開いている間は1回だけ', await n.page.locator('dialog').count() === 0);
     noError(n, 'あそびかた（書けない）');
     await n.close();
+  }
+  // おうちの方へ の「やり直し」の後は、次の子にも はじめての国で もういちど出る
+  {
+    const p = await calm(saved(xp(300))), how = () => p.page.evaluate(() => localStorage.getItem('advcfg_howto')), box = p.page.locator('dialog');
+    await go(p, { mode: 'stage', land: 'mul', stage: 1 });
+    await solve(p); await onward(p); await solve(p);
+    check('20節 やり直しの前: 見た国では出ない', await box.count() === 0 && await how() === JSON.stringify(CORE.LANDS));
+    await p.page.evaluate(() => { window.ADV_APP.session.clear(); window.ADV_APP.go('parent'); });
+    await press(p, 'やり直しに進む');
+    await box.getByRole('button', { name: 'つぎへ' }).click();
+    await p.page.locator('#adv-dialog-input').fill('やり直す');
+    await box.getByRole('button', { name: 'さいしょから やり直す' }).click();
+    await waitView(p, 'onboard');
+    check('20節 やり直し: 「あそびかた」を見た印が消える', await how() === null, await how());
+    await p.page.evaluate(() => { window.ADV_APP.commit({ type: 'profile', name: 'アキ', onboarded: true }); });
+    await go(p, { mode: 'stage', land: 'pf', stage: 1 });
+    await box.waitFor({ timeout: 4000 });
+    check('20節 やり直しの後: はじめての国で、あそびかたが また出る', (await box.innerText()).includes('1と じぶんでしか われない数'));
+    await press(p, 'わかった');
+    await p.page.waitForFunction(() => localStorage.getItem('advcfg_howto') !== null, null, { timeout: 3000 });
+    check('20節 やり直しの後: 新しく見た国だけを覚える', await how() === '["pf"]', await how());
+    noError(p, 'やり直しの後');
+    await p.close();
   }
 
   /* 新しい見た目を、幅320・文字200%・よるでも */
