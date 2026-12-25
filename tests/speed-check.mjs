@@ -7,16 +7,18 @@ import { createRequire } from 'node:module';
 import { runChecks, SIZES, SHORT, TINY } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
-const STORE = require('../adventure-store.js');
+const STORE = require('../adventure-store.js'), CORE = require('../adventure-core.js'), SPEED = require('../adventure-speed.js');
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
-const SCENES = ['speed-select', 'speed-match', 'speed-result'];
+const SCENES = ['speed-select', 'speed-lock', 'speed-match', 'speed-pause', 'speed-result', 'speed-lose'];
+const { PAUSE_COST, RESUME_COUNT_MS } = SPEED;
+const SOLO_XP = CORE.totalForLevel(CORE.UNLOCK_LEVEL.solo);   // ひとりで タイムアタックが 開く経験値
 
-// 遊んだ時と同じ出来事を当てて作った記録。wins は勝っておく相手の番号
+// 遊んだ時と同じ出来事を当てて作った記録。wins は勝っておく相手の番号。経験値は、クリアした回の終わりだけで入る（21節 21-1）
 function record({ xp = 60, wins = [], stars = 1, settings } = {}) {
   const box = STORE.memoryStorage(), now = Date.now(), store = STORE.create();
   store.open({ storage: box, now });
   store.commit({ type: 'profile', eid: 't:p', name: 'ハル', onboarded: true }, now);
-  if (xp) store.commit({ type: 'answer', eid: 't:1', mode: 'stage', land: 'mul', d: 1, solvedBy: 'first', xp, combo: 1, q: { land: 'mul', d: 1, a: 12, b: 3, prompt: '12×3', answer: 36 }, primes: [], kira: false, marks: {}, card: null }, now);
+  if (xp) store.commit({ type: 'runEnd', eid: 't:1', mode: 'stage', land: 'mul', stage: 1, cleared: true, stars: 1, xp: { first: xp, retry: 0, bonus: 0, total: xp }, firstCount: 0, comboMax: 0, ms: 60000 }, now);
   wins.forEach(i => store.commit({ type: 'speedEnd', eid: 't:w' + i, mode: 'vs', rival: i, shards: 10, won: true, stars, ms: 50000 }, now));
   if (settings) store.commit({ type: 'settings', eid: 't:s', patch: settings }, now);
   return { adv_state_v1: box.getItem('adv_state_v1'), advcfg_view: 'speed' };
@@ -68,12 +70,15 @@ const hide = (p, on) => p.page.evaluate(x => {
 }, on);
 const reload = async p => { await p.page.reload(); await p.page.waitForLoadState('load'); };
 
-// 相手の手を試験が決める。window.cpuDoes が 'wait'（打たない）・'miss'（0.5秒後に おてつき）・'take'（0.5秒後に取る）
+// 相手の手を試験が決める（途中で変えても 0.1秒で効く）。window.cpuDoes が 'wait'（打たない）・'miss'（0.5秒後に おてつき）・'take'（0.5秒後に取る）
+// 21節: 前は「とめる→つづける」で考え直させていたが、数が変わり こ数も動くようになったので、この形にした
 function leadCpu() {
   document.addEventListener('DOMContentLoaded', () => {
     window.cpuDoes = 'wait';
     window.ADV_SPEED.speedCpuPlan = s => {
-      if (s.mode !== 'vs' || s.phase !== 'play' || window.cpuDoes === 'wait') return null;
+      if (s.mode !== 'vs' || s.phase !== 'play') return null;
+      // 無いキーの手は、何も起こさずに次の手番になる。「とめる」で考え直させると、数が変わり相手に こ数が入る（21節 21-9）
+      if (window.cpuDoes === 'wait') return { delay: 100, action: { type: 'tap', p: 0 }, step: s.step };
       const right = s.keys.find(p => s.rem % p === 0), wrong = s.keys.find(p => s.rem % p !== 0);
       const action = window.cpuDoes === 'miss' ? (wrong ? { type: 'tap', p: wrong } : { type: 'declare' }) : right ? { type: 'tap', p: right } : { type: 'declare' };
       return { delay: Math.max(350, s.cpuFrom - s.t + 500), action, step: s.step };
@@ -88,6 +93,7 @@ const PLAY_PARTS = ['.adv-sp-number', '.adv-sp-key', '.adv-sp-declare'];
 
 await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   const snap = async (p, name) => { if (shotDir) await shot(p, path.join(shotDir, name + '.png')); };
+  const snapAfter = async (p, ms, name) => { if (shotDir) { await p.page.waitForTimeout(ms); await snap(p, name); } };   // 動きの途中の絵のためだけの待ち
   const start = async (opts, name) => {
     const p = await open('', { init: opts && opts.lead ? `(${handClock})(); (${leadCpu})(); ${opts.lead === 'touch' ? `(${noMouse})();` : ''}` : handClock, storage: record(opts && opts.record), ...opts });
     await button(p, name || 'もちたと たいけつ').click();
@@ -113,8 +119,15 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     for (let i = 0; i < 200; i++) { const n = await numberOf(p); if (n && want(n)) return n; await go(p, 100); }
     return 0;
   };
+  const goOn = async p => { await button(p, 'つづける').click(); await go(p, RESUME_COUNT_MS + 100); };   // 21節: 戻ると、秒読みの後に新しい数
   const cpuDoes = (p, what) => p.page.evaluate(x => { window.cpuDoes = x; }, what);
   const wrongKey = n => [2, 3, 5, 7].findIndex(q => n % q !== 0);
+  // 飛んだ かけらを、消えた後でも数えられるように書きとめる。[丸ごとの数, われた片側の数]
+  const watchLoot = p => p.page.evaluate(() => {
+    window.loot = [0, 0];
+    new MutationObserver(list => list.forEach(m => m.addedNodes.forEach(x => { if (x.classList && x.classList.contains('adv-sp-loot')) window.loot[x.dataset.half ? 1 : 0] += 1; }))).observe(document.querySelector('.adv-sp-match'), { childList: true });
+  });
+  const lootSeen = p => p.page.evaluate(() => { const seen = window.loot.join(); window.loot = [0, 0]; return seen; });
   const spoken = p => text(p, '#adv-say');
   const closeParty = async p => {
     for (let i = 0; i < 40; i++) {
@@ -144,6 +157,9 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
       const box = await p.page.locator('.adv-sp-declare').boundingBox();
       check(name + ': キーまで1画面に入る', box.y + box.height <= (width === 1280 ? 800 : 812), box);
     }
+    if (scene === 'speed-lock') check(name + ': 21節 ひとりは鍵つき', await text(p, '.adv-sp-solo') === `ひとりで タイムアタックレベル${CORE.UNLOCK_LEVEL.solo}で ひらくよ` && await p.page.locator('.adv-sp-solo[aria-disabled="true"] svg').count() === 1, await text(p, '.adv-sp-solo'));
+    if (scene === 'speed-pause') check(name + ': 21節 動いた数と、つぎの事', await text(p, '.adv-sp-cover-paid') === `かけらが ${PAUSE_COST}こ カタリンに わたったよ。いま 4たい${3 + PAUSE_COST}` && await text(p, '.adv-sp-cover-next') === `つぎに とめると、あいてに ${PAUSE_COST}こ わたるよ`, await text(p, '.adv-sp-cover-words'));
+    if (scene === 'speed-lose') check(name + ': 21節 経験値の行が無く、助言と もういちど', await p.page.locator('.adv-sp-gain').count() === 0 && await p.page.locator('.adv-sp-end-tip').count() === 1 && await text(p, '.adv-btn--main') === 'やさしめで もういちど');
     if (scene === 'speed-result') check(name + ': 次の相手が主ボタン', await text(p, '.adv-btn--main') === 'つぎの あいて はねすけ');
     await p.close();
   }
@@ -201,6 +217,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     const want = gap <= 2 ? `おしい！ あと ${gap}こ` : gap <= 5 ? 'いい しょうぶ！' : 'ここから つよく なろう！';
     check('20節 負け: 見出しは点の差で変わる（大差で「おしい」と言わない）', await text(p, 'h1') === want, [gap, await text(p, 'h1')]);
     const s = await saved(p);
+    check('21節 負け: 経験値の行が無い・経験値も増えない', await p.page.locator('.adv-sp-gain').count() === 0 && !(await text(p, '.adv-sp-end')).includes('けいけんち') && s.xp === JSON.parse(record().adv_state_v1).xp, s.xp);
     check('負け: 記録', s.speed.rivals[0].losses === 1 && s.speed.rivals[0].wins === 0, s.speed.rivals);
     check('負け: 「まけ」「ざんねん」を大きく出さない', !/まけ|ざんねん/.test(await text(p, '.adv-sp-end')));
     check('負け: 主ボタンは もういちど（やさしめの時は、もう下げない）', await text(p, '.adv-btn--main') === 'もういちど');
@@ -310,9 +327,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await go(p, 1200);
     for (let i = 0; i < 20 && await score(p, 'me') < 9; i++) await hit(p, byKeyboard(p));
     await untilNumber(p);
-    // 相手の考え直しは、自分のおてつき（数は変わらない）では起きないので、続きから考えさせる
     await cpuDoes(p, 'miss');
-    await p.page.keyboard.press('Escape'); await p.page.keyboard.press('Escape');
     for (let i = 0; i < 40 && await p.page.locator('.adv-sp-match[data-over]').count() === 0; i++) await go(p, 50);
     check('20節 相手の おてつきで 10こ: そこで勝ち', await score(p, 'me') === 10 && await text(p, '.adv-sp-count') === 'やった！', await score(p, 'me'));
     check('20節 決着の後に氷が残らない', await p.page.locator('.adv-ice').count() === 0 && !await frozen(p));
@@ -339,7 +354,6 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
         continue;
       }
       await cpuDoes(p, 'take');
-      await p.page.keyboard.press('Escape'); await p.page.keyboard.press('Escape');
       const cpu = await score(p, 'cpu');
       for (let k = 0; k < 60 && await score(p, 'cpu') === cpu; k++) await go(p, 20);
       await cpuDoes(p, 'wait');
@@ -374,7 +388,13 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     check('つづける にフォーカスがある', await p.page.evaluate(() => document.activeElement.textContent) === 'つづける');
     await checkPage(p, '止めた時');
     await button(p, 'つづける').click();
-    check('同じ数から続く', await numberOf(p) === n && Math.abs(await seconds(p) - sec) <= 1);
+    const ready = [await text(p, '.adv-sp-count'), await p.page.locator('.adv-sp-count').isVisible(), await text(p, '.adv-sp-number'), await seconds(p)].join();
+    check('21節 つづける: 数を出さずに秒読み・時計は止まったまま', ready === `${Math.ceil(RESUME_COUNT_MS / 1000)},true,,${sec}`, ready);
+    await go(p, RESUME_COUNT_MS - 100);
+    check('21節 つづける: 秒読みの間は出ない', await text(p, '.adv-sp-number') === '' && await seconds(p) === sec);
+    await go(p, 200);
+    check('21節 つづける: 前と違う、新しい数', await numberOf(p) > 0 && await numberOf(p) !== n && Math.abs(await seconds(p) - sec) <= 1, [n, await numberOf(p)]);
+    check('21節 1回目の「とめる」: 相手の こ数は変わらない', await score(p, 'cpu') === cpu);
     await go(p, 20000);
     check('続きは相手も動く', await score(p, 'cpu') > cpu);
     await p.page.keyboard.press('Escape');
@@ -403,7 +423,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await p.page.goBack();
     await button(p, 'つづける').waitFor();
     check('20節 対戦中の戻る: 離れずに「とめる」', await view() === 'speed' && await text(p, '.adv-sp-number') === '');
-    await button(p, 'つづける').click();
+    await goOn(p);
     check('20節 対戦中の戻る: つづけられる', await numberOf(p) > 0);
     await p.page.goBack();
     await button(p, 'つづける').waitFor();
@@ -434,7 +454,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
 
   /* ひとりで タイムアタック */
   {
-    const p = await open('', { init: handClock, storage: record(), reduced: true });
+    const p = await open('', { init: handClock, storage: record({ xp: SOLO_XP }), reduced: true });
     await p.page.getByRole('button', { name: /タイムアタック/ }).click();
     await go(p, 3050);
     for (let i = 0; i < 6;) if (await hit(p, byKeyboard(p))) i += 1;
@@ -445,12 +465,141 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await snap(p, 'state-solo-end');
     check('ひとり: 結果', await text(p, 'h1') === '6こ とれた！' && await text(p, '.adv-sp-end-best') === 'はじめての きろく！', await text(p, '.adv-sp-end'));
     const s = await saved(p);
-    check('ひとり: 自己ベストと経験値', s.speed.soloBest[1] === 6 && s.xp >= 72, s.speed);
+    check('ひとり: 自己ベストと経験値（21節: レベル7の記録から）', s.speed.soloBest[1] === 6 && s.xp >= SOLO_XP + 12, s.speed);
     check('ひとり: 60秒で終わる', Math.abs(await p.page.evaluate(() => window.sent[0].ms) - 60000) <= 100);
     await closeParty(p);
     await button(p, 'あいてえらびへ').click();
     check('ひとり: えらぶ画面に自己ベスト', (await text(p, '.adv-sp-solo')).includes('じこベスト 6こ'));
     check('ひとり: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+
+  /* 21節 21-6: ひとりの おてつきは、取った1こが くだける。動きを出したまま（飛ぶ絵の道で例外が出ない事も見る） */
+  {
+    const p = await open('', { init: handClock, storage: record({ xp: SOLO_XP }) });
+    await p.page.getByRole('button', { name: /タイムアタック/ }).click();
+    await go(p, 3050);
+    const wrong = async () => { const n = await untilNumber(p); await go(p, 300); await p.page.keyboard.press('1234'[wrongKey(n)]); await go(p, 100); };
+    await watchLoot(p);
+    await wrong();
+    check('21節 ひとりの おてつき: 0この時は減らず、印も出ない', await score(p, 'me') === 0 && await text(p, '.adv-sp-ice') === 'おてつき' && await p.page.locator('.adv-sp-change:visible').count() === 0 && await lootSeen(p) === '0,0', await text(p, '.adv-sp-ice'));
+    await go(p, 1500);
+    for (let i = 0; i < 3;) if (await hit(p, byKeyboard(p))) i += 1;
+    await wrong();
+    check('21節 ひとりの おてつき: 1こ減る', await score(p, 'me') === 2 && await p.page.locator('[data-who="me"] .adv-sp-change').textContent() === '−1' && await text(p, '.adv-sp-ice') === 'おてつき1こ くだけた', [await score(p, 'me'), await text(p, '.adv-sp-ice')]);
+    check('21節 ひとりの おてつき: 読み上げ', /^おてつき。.*。かけらが 1こ くだけた。2こ$/.test(await spoken(p)), await spoken(p));
+    await snapAfter(p, 150, 'solo-miss-1');
+    await p.page.locator('.adv-sp-loot[data-half]').first().waitFor();
+    await snapAfter(p, 150, 'solo-miss-2');
+    const broke = await lootSeen(p);
+    check('21節 ひとりの おてつき: かけら1こが 2つに われる', broke === '1,2', broke);
+    await go(p, 1500);
+    // ひとりの「とめる」。1回目は ただ・2回目は へる
+    await p.page.keyboard.press('Escape');
+    check('21節 ひとりの「とめる」1回目: 減らない・つぎを知らせる', await p.page.locator('.adv-sp-cover-paid').isHidden() && await text(p, '.adv-sp-cover-next') === `つぎに とめると、${PAUSE_COST}こ へるよ`, await text(p, '.adv-sp-cover-words'));
+    await goOn(p);
+    check('21節 ひとりの「とめる」1回目: こ数は同じ', await score(p, 'me') === 2);
+    for (let i = 0; i < 2;) if (await hit(p, byKeyboard(p))) i += 1;
+    await p.page.keyboard.press('Escape');
+    check('21節 ひとりの「とめる」2回目: へった数を言う', await text(p, '.adv-sp-cover-paid') === `かけらが ${PAUSE_COST}こ くだけたよ。いま ${4 - PAUSE_COST}こ`, await text(p, '.adv-sp-cover-words'));
+    await snapAfter(p, 200, 'solo-stop');
+    await settled(p.page);
+    const gone2 = await lootSeen(p);
+    check('21節 ひとりの「とめる」2回目: へった数だけ くだける', gone2 === [PAUSE_COST, PAUSE_COST * 2].join(), gone2);
+    check('21節 ひとり: 飛んだ絵が残らない', await p.page.locator('.adv-sp-loot').count() === 0);
+    await goOn(p);
+    check('21節 ひとりの「とめる」2回目: こ数が減る', await score(p, 'me') === 4 - PAUSE_COST);
+    for (let i = 0; i < 3; i++) { await p.page.keyboard.press('Escape'); await goOn(p); }
+    check('21節 ひとりの「とめる」: 0より下がらない', await score(p, 'me') === 0);
+    check('21節 ひとり: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+
+  /* 21節 21-9 (7)(10): 「とめる」は1回目だけ ただ。2回目からは、止めるたびに相手に入る。タブが隠れた時も同じ */
+  for (const reduced of [false, true]) {
+    const p = await start({ reduced, lead: true }), name = `21節 とめる${reduced ? '（動きなし）' : ''}`;
+    await p.page.keyboard.press('Escape');
+    check(`${name}: はじめの秒読みの間は数えない`, await p.page.locator('.adv-sp-cover-next').isHidden() && await p.page.locator('.adv-sp-cover-paid').isHidden());
+    await button(p, 'つづける').click();
+    await go(p, 3050);
+    await p.page.keyboard.press('Escape');
+    check(`${name} 1回目: こ数は動かず、つぎを知らせる`, await p.page.locator('.adv-sp-cover-paid').isHidden() && await text(p, '.adv-sp-cover-next') === `つぎに とめると、あいてに ${PAUSE_COST}こ わたるよ`, await text(p, '.adv-sp-cover-words'));
+    const before = await p.page.evaluate(() => document.activeElement.textContent);
+    await goOn(p);
+    check(`${name} 1回目: 相手は 0このまま`, before === 'つづける' && await score(p, 'cpu') === 0);
+    await watchLoot(p);
+    await hide(p, true);
+    await hide(p, false);
+    if (!reduced) { await snapAfter(p, 330, 'stop-fly'); }
+    check(`${name} 2回目（画面を隠した）: 相手に ${PAUSE_COST}こ・文で言う`, await text(p, '.adv-sp-cover-paid') === `かけらが ${PAUSE_COST}こ もちたに わたったよ。いま 0たい${PAUSE_COST}`, await text(p, '.adv-sp-cover-words'));
+    const flew = await lootSeen(p);
+    check(`${name} 2回目: かけらが ${reduced ? 'とばない' : '相手へ とぶ'}`, flew === (reduced ? '0,0' : `${PAUSE_COST},0`), flew);
+    if (!reduced) {
+      await go(p, 900);
+      await settled(p.page, { in: '.adv-sp-loot' });
+      await snapAfter(p, 200, 'stop-paid');
+      check(`${name}: 飛んだ絵が残らない`, await p.page.locator('.adv-sp-loot').count() === 0);
+    }
+    await checkPage(p, `${name} 2回目の画面`);
+    await button(p, 'つづける').click();
+    check(`${name} つづけると、枠と印に出る`, await score(p, 'cpu') === PAUSE_COST && await p.page.locator('[data-who="cpu"] .adv-sp-slots i[data-on]').count() === PAUSE_COST && await p.page.locator('[data-who="cpu"] .adv-sp-change').textContent() === `＋${PAUSE_COST}`);
+    await snap(p, `stop-back${reduced ? '-calm' : ''}`);
+    await go(p, RESUME_COUNT_MS + 100);
+    // 止め続けると相手が 10こになり、止まらずに決着する
+    let warned = '';
+    for (let i = 0; i < 9 && await p.page.locator('.adv-sp-match[data-over]').count() === 0; i++) {
+      await p.page.keyboard.press('Escape');
+      if (await p.page.locator('.adv-sp-match[data-over]').count()) break;
+      warned = await text(p, '.adv-sp-cover-next');
+      await goOn(p);
+    }
+    check(`${name} 決着の前: つぎで決まると言う`, warned === 'つぎに とめると、もちたの かちに なるよ', warned);
+    check(`${name} 相手が10こ: おおいを出さずに決着`, await score(p, 'cpu') === SPEED.GOAL && await p.page.locator('.adv-sp-cover').isHidden() && await text(p, '.adv-sp-line') === 'とめたので もちたの かち', await text(p, '.adv-sp-line'));
+    if (!reduced) { await snapAfter(p, 500, 'stop-end'); }
+    await go(p, 2100);
+    check(`${name} 決着の後: 結果へ・記録は負け1つ`, await p.page.locator('.adv-sp-end').count() === 1 && (await saved(p)).speed.rivals[0].losses === 1);
+    check(`${name}: エラー0`, p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  /* 21節: 延長の間の「とめる」。ただの回は知らせだけ・次はその場で決まる */
+  {
+    const p = await start({ reduced: true, lead: true });
+    await go(p, 94000);
+    await p.page.keyboard.press('Escape');
+    check('21節 延長: つぎで決まると言う', await text(p, '.adv-sp-cover-next') === 'つぎに とめると、もちたの かちに なるよ');
+    await goOn(p);
+    await p.page.keyboard.press('Escape');
+    check('21節 延長: 2回目の「とめる」で決着', await p.page.locator('.adv-sp-match[data-over]').count() === 1 && await p.page.locator('.adv-sp-cover').isHidden());
+    await go(p, 2100);
+    check('21節 延長: 結果へ・エラー0', await p.page.locator('.adv-sp-end').count() === 1 && p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  /* 21節: 画面が知らない出来事が来ても止まらない */
+  {
+    const p = await start({ reduced: true, lead: true });
+    await p.page.evaluate(() => { const S = window.ADV_SPEED, step = S.speedStep; S.speedStep = (...a) => { const r = step(...a); return { ...r, fx: [{ type: 'mada-nai' }, ...r.fx] }; }; });
+    await go(p, 3050);
+    while (!await hit(p, byKeyboard(p)));
+    check('21節 知らない出来事: 対戦が続く・エラー0', await score(p, 'me') === 1 && p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  /* 21節 21-5: ひとりで タイムアタックの鍵。開くレベルの1つ手前と、ちょうど */
+  for (const [xp, open1] of [[SOLO_XP - 40, false], [SOLO_XP, true]]) {
+    const p = await open('', { init: handClock, storage: record({ xp }), reduced: true }), name = `21節 ひとりの鍵 経験値${xp}`;
+    await p.page.locator('.adv-sp-solo').click({ force: true });   // aria-disabled でも押せる（知らせが出る）
+    check(`${name}: ${open1 ? '始まる' : '始まらずに知らせる'}`, await p.page.locator('.adv-sp-match').count() === (open1 ? 1 : 0) && (open1 || await p.page.locator('.adv-toast').textContent() === `ひとりで タイムアタックは レベル${CORE.UNLOCK_LEVEL.solo}で ひらくよ`));
+    await p.close();
+  }
+  /* 21節 あそびかたの窓: 決まりの数が中身の口と同じ・スクロールなしで「わかった」まで */
+  for (const size of [{ width: 375, height: 812 }, ...SHORT, TINY]) {
+    const p = await open('', { ...size, storage: record(), reduced: true }), name = `21節 あそびかた ${size.width}×${size.height}`;
+    await button(p, 'あそびかた').click();
+    const words = await text(p, 'dialog');
+    check(`${name}: おてつき・とめる・負けた時`, [`${SPEED.PAUSE_FREE}回までは ただ`, `つぎからは ${PAUSE_COST}こ あいてへ`, `ひとりなら ${PAUSE_COST}こ へる`, 'ひとりなら 1こ くだける', 'かった時だけ もらえる'].every(w => words.includes(w)), words);
+    check(`${name}: スクロールなしで全部`, await p.page.locator('dialog').evaluate(e => e.scrollHeight - e.clientHeight) <= 1 && (await inView(p.page, ['dialog .adv-btn--main'])).length === 0, await p.page.locator('dialog').evaluate(e => e.scrollHeight - e.clientHeight));
+    await checkPage(p, name);
+    await snap(p, `how-${size.width}x${size.height}`);
+    await button(p, 'わかった').click();
     await p.close();
   }
 
@@ -512,16 +661,15 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await go(p, 3050);
     for (let i = 0; i < 60 && await score(p, 'me') < mine; i++) await hit(p, byKeyboard(p));
     await cpuDoes(p, 'take');
-    await p.page.keyboard.press('Escape'); await p.page.keyboard.press('Escape');
     for (let i = 0; i < 300 && await p.page.locator('.adv-sp-match').count(); i++) await go(p, 300);
     check(`20節 負け: ${mine}対10 は「${want}」`, await text(p, 'h1') === want, await text(p, 'h1'));
     check(`20節 負け: ${mine}対10 の ひとこと`, await p.page.locator('.adv-sp-end-tip').count() === (mine <= 6 ? 1 : 0) && await text(p, '.adv-btn--main') === 'もういちど');
     if (mine === 8) await snap(p, 'state-lose-close');
     await p.close();
   }
-  /* 20節 体の印: 3人目から出さない。ひとりは同じ段の相手と同じ */
+  /* 20節 体の印: 3人目から出さない。ひとりは同じ段の相手と同じ（21節: ひとりが開くレベルの記録で見る） */
   for (const [i, name, marks] of [[1, 'カタリン', true], [2, 'はねすけ', false]]) for (const solo of [false, true]) {
-    const p = await open('', { init: `(${handClock})(); window.addEventListener('DOMContentLoaded', () => { const A = window.ADV_ART, make = A.creature; window.hints = []; A.creature = o => { window.hints.push(o.hints); return make(o); }; }, { capture: true, once: true });`, storage: record({ wins: [0, 1] }), reduced: true });
+    const p = await open('', { init: `(${handClock})(); window.addEventListener('DOMContentLoaded', () => { const A = window.ADV_ART, make = A.creature; window.hints = []; A.creature = o => { window.hints.push(o.hints); return make(o); }; }, { capture: true, once: true });`, storage: record({ xp: SOLO_XP, wins: [0, 1] }), reduced: true });
     await p.page.locator('.adv-sp-tile').nth(i).click();
     await p.page.locator('.adv-sp-hero-acts .adv-btn').nth(solo ? 1 : 0).click();
     await go(p, 3100);
@@ -567,7 +715,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await go(p, 20000);
     check('20節 横向き: 時計が止まる・下で始まらない', await seconds(p) === sec && await text(p, '.adv-sp-number') === '');
     await p.page.setViewportSize({ width: 375, height: 812 });
-    await button(p, 'つづける').click();
+    await goOn(p);
     check('20節 たてに戻して つづける', await numberOf(p) > 0);
     await p.close();
     const side = await open('', { init: handClock, storage: record(), reduced: true, width: 812, height: 375 });
@@ -645,7 +793,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await p.close();
   }
   /* 20節 いちばん長い名前の相手で、対戦の1行が切れない（競技場は はみ出しを隠すので、横のはみ出しの確かめには出ない） */
-  for (const [width, height, fontScale] of [[320, 568], [375, 667], [375, 812], [320, 700, 2], [375, 812, 2]]) {
+  for (const [width, height, fontScale] of [[320, 454], [320, 568], [375, 667], [375, 812], [320, 700, 2], [375, 812, 2]]) {
     const p = await start({ width, height, fontScale, lead: true, reduced: true, record: { wins: [0, 1, 2, 3, 4, 5, 6] } }, 'ソスキングと たいけつ');
     const seen = {};
     const look = async () => {
@@ -661,7 +809,6 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await look();
     for (const what of ['miss', 'take']) {
       await cpuDoes(p, what);
-      await p.page.keyboard.press('Escape'); await p.page.keyboard.press('Escape');
       for (let i = 0; i < 90 && await p.page.locator('.adv-sp-match:not([data-over])').count() && await score(p, 'cpu') < 9; i++) { await go(p, 150); await look(); if (what === 'miss' && i > 12) break; }
     }
     await cpuDoes(p, 'wait');
@@ -674,14 +821,14 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     if (!fontScale && height < 700) {
       const out = await inView(p.page, ['.adv-btn--main', '.adv-sp-end-tip']);
       check(`大差の負け ${width}×${height}: 20節 主ボタンと ひとことが画面の中`, (await text(p, 'h1')).startsWith('ここから') && out.length === 0, [await text(p, 'h1'), out]);
-      await snap(p, `short-lose-${width}`);
+      await snap(p, `short-lose-${width}x${height}`);
     }
     await p.close();
   }
   /* 20節 相手えらびと結果も、低い画面で主ボタンがスクロールなしで見える。相手の名前は1行（21節: 320×454 も） */
-  for (const size of [...SHORT, TINY]) for (const scene of ['speed-select', 'speed-match', 'speed-result']) {
+  for (const size of [...SHORT, TINY]) for (const scene of SCENES) {
     const p = await open(`#demo=${scene}&still=1`, size), name = `${scene} ${size.width}×${size.height}`;
-    const out = await inView(p.page, scene === 'speed-match' ? PLAY_PARTS : ['.adv-btn--main']);
+    const out = await inView(p.page, { 'speed-match': PLAY_PARTS, 'speed-pause': ['.adv-sp-cover h2', '.adv-sp-cover-words p', '.adv-sp-cover .adv-btn'], 'speed-lose': ['h1', '.adv-sp-end-tip', '.adv-btn--main'] }[scene] || ['.adv-btn--main']);
     check(name + ': 20節 押す物が画面の中', out.length === 0, out);
     if (scene === 'speed-select') {
       const tall = await p.page.locator('.adv-sp-tile-name').evaluateAll(l => l.filter(e => e.getBoundingClientRect().height > 30 || e.getBoundingClientRect().width > e.parentElement.clientWidth).map(e => e.textContent));
@@ -694,6 +841,11 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
         check(`${name}: 20節 ${i + 1}人目を えらんでも「たいけつ」が画面の中`, gone.length === 0, gone);
       }
       await full.close();
+      // 21節: ひとりに鍵が付いている記録でも
+      const locked = await open('', { ...size, storage: record({ wins: [0] }), reduced: true });
+      const hid = await inView(locked.page, ['.adv-btn--main', '.adv-sp-level']);
+      check(`${name}: 21節 ひとりの鍵が付いた時も「たいけつ」が画面の中`, hid.length === 0 && await locked.page.locator('.adv-sp-solo[aria-disabled]').count() === 1, hid);
+      await locked.close();
     }
     await snap(p, `short-${scene}-${size.width}`);
     await p.close();
@@ -722,6 +874,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await wait(1800); await go(p, 1800); await snap(p, 'live-last');
     await p.page.keyboard.press('Escape'); await wait(200); await snap(p, 'live-paused');
     await p.page.keyboard.press('Escape');
+    await go(p, RESUME_COUNT_MS + 100);   // 21節: 秒読みの後に新しい数
     for (let i = 0; i < 9 && await score(p, 'me') < 10; i++) await hit(p, byKeyboard(p));
     await wait(350); await snap(p, 'live-win');
     await go(p, 2000); await both(1300); await snap(p, 'live-result');
