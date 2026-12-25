@@ -158,8 +158,9 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
   const { KOTOWAZA } = await calmData();
   const sizeOf = q => q.choices.reduce((n, c) => n + Math.ceil(c.length / 15), 0) + Math.ceil(q.prompt.length / 12);
   const rngK = CORE.makeRng(1), proverbs = Array.from({ length: 6000 }, (_, i) => CORE.genQuestion('kj', 1 + i % 12, rngK, { kotowaza: KOTOWAZA, recent: [] }));
-  // ヒントまで入れた、おおよその行の数（低い画面の確かめで、いちばん場所をとる問題から順に見るため）
-  const tallness = q => q.choices.reduce((n, c) => n + Math.ceil(c.length / 15), 0) + Math.ceil(q.prompt.length / 14) + Math.ceil(q.hint.length / 17);
+  // ヒントと読みまで入れた、おおよその行の数（低い画面の確かめで、いちばん場所をとる問題から順に見るため。読みの行は 21節 21-7 で足した）
+  const readings = new Map(KOTOWAZA.map(k => [k.t, k.y])), yomiLines = t => (readings.has(t) ? 1 : 0);
+  const tallness = q => q.choices.reduce((n, c) => n + Math.ceil(c.length / 15) + yomiLines(c), 0) + Math.ceil(q.prompt.length / 14) + yomiLines(q.prompt) + Math.ceil(q.hint.length / 17);
   const longest = proverbs.reduce((a, b) => (sizeOf(b) > sizeOf(a) ? b : a));
   const longBoss = proverbs.filter(q => q.d >= 6 && q.d <= 8).reduce((a, b) => (sizeOf(b) > sizeOf(a) ? b : a));
   for (const size of [...SHORT, { width: 375, height: 812 }]) {
@@ -206,6 +207,74 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
     }
     noError(p, `低い画面 ${at}`);
     await p.close();
+  }
+
+  /* 背の低い画面（21節 21-7）: 問いかけ・ヒントの後・解き方の後の どれでも、答えるボタンと「つぎへ」が画面の中。ふりがなは出した まま（既定） */
+  {
+    const TINY = { width: 320, height: 454 };   // 初代 iPhone SE で、Safari の帯が出ている時の高さ
+    const lines = (s, n) => Math.ceil(s.length / n), ctx = { kotowaza: KOTOWAZA, recent: [] };
+    // その遊び方が本当に出す問題の中から、いちばん場所をとる物を選ぶ
+    const bulk = {
+      pf: q => q.factors.length * 2 + q.keys.length, mul: q => q.prompt.length * 2 + q.hint.length / 4, dl: q => q.prompt.length * 2 + q.hint.length / 4,
+      kj: tallness
+    };
+    const drawn = (params, land, count, keep) => {
+      const rng = CORE.makeRng(21), seen = new Map();
+      for (let i = 0; i < count; i++) {
+        const { q } = CORE.runNextQuestion(CORE.startRun(params), rng, ctx);
+        if (q.land === land) seen.set(CORE.questionKey(q) + (q.form || ''), q);
+      }
+      return [...seen.values()].sort((a, b) => bulk[land](b) - bulk[land](a)).slice(0, keep);
+    };
+    const of = (land, d, count, keep) => {
+      const rng = CORE.makeRng(22), list = Array.from({ length: count }, () => CORE.genQuestion(land, d, rng, ctx));
+      return list.sort((a, b) => bulk[land](b) - bulk[land](a)).slice(0, keep);
+    };
+    const plans = CORE.LANDS.flatMap(land => [
+      ...[3, 7, 8].map(stage => [`${land} ステージ${stage}`, { mode: 'stage', land, stage }, drawn({ mode: 'stage', land, stage }, land, 400, 3)]),
+      [`${land} ちからだめし`, { mode: 'trial', land, stage: 7 }, drawn({ mode: 'trial', land, stage: 7 }, land, 400, 2)],
+      [`${land} たからばこ`, { mode: 'chest', land, stage: 6 }, drawn({ mode: 'chest', land, stage: 6 }, land, 400, 2)],
+      ...[4, 45, 50].map(floor => [`${land} ${floor}階`, { mode: 'tower', floor }, of(land, CORE.isGuardFloor(floor) ? Math.min(12, CORE.towerD(floor) + 1) : CORE.towerD(floor), 400, 2)]),
+      [`${land} リベンジ`, { mode: 'review' }, of(land, 12, 400, 3)]
+    ]);
+    plans.push(['pf キー15個', { mode: 'review' }, [CORE.questionFromRef({ land: 'pf', d: 12, n: 87480 }, CORE.makeRng(1), ctx)]]);
+    plans.push(['kj 長い順150問', { mode: 'stage', land: 'kj', stage: 1 }, [...proverbs].sort((a, b) => tallness(b) - tallness(a)).filter((q, i, all) => all.findIndex(x => x.t === q.t && x.form === q.form) === i).slice(0, 150)]);
+    for (const size of [TINY, SHORT[1], SHORT[0]]) {
+      const at = `${size.width}×${size.height}`, p = await calm(saved(), size);
+      for (const [name, params, list] of plans) for (const q of list) {
+        await place(p, { params: params.mode === 'review' ? { ...params, questions: [{ land: q.land, d: q.d }] } : params, q });
+        const label = `21節 ${name} ${at}（${q.t || q.prompt || q.n}）`, answers = ANSWERS[q.land], ng = {};
+        const look = async when => { const out = await inView(p.page, answers); if (out.length) ng[when] = out.slice(0, 2); };
+        await look('問いかけ');
+        if (q.land === 'pf') {
+          await slip(p); await look('ヒントの後');
+          for (let i = 1; i < q.factors.length; i++) {   // 最後の1つの前まで割る（ふくろの式が いちばん長くなる）
+            const { run } = await session(p);
+            await p.page.locator(`[aria-label="${CORE.smallestFactor(run.play.rem)}で わる"]`).click();
+            await look(`${i}回 割った後`);
+          }
+          if (await phase(p) === 'ask') { await slip(p); await look('割った後のヒント'); }
+        } else if (q.land === 'kj') {
+          await slip(p); await look('ヒントの後');
+        } else {
+          await press(p, 'こたえる'); await look('空のこたえる');
+          for (let i = 0; i < 7; i++) await press(p, '9');
+          await look('7けた 入れた時');
+          await press(p, 'こたえる'); await look('ヒントの後');
+        }
+        const m = await measure(p.page);
+        check(`${label}: 答えるボタンが いつも画面の中`, Object.keys(ng).length === 0, ng);
+        check(`${label}: ヒントの後も 押す所44px・間8px・横のはみ出し0`, m.small.length === 0 && m.close.length === 0 && m.over === 0, m);
+        const foe = await p.page.evaluate(() => { const f = document.querySelector('.adv-play-foe svg'); return f.checkVisibility({ visibilityProperty: true }) ? f.getBoundingClientRect().height : null; });
+        check(`${label}: ヒントの後の絵は、見える大きさか、出さないか`, foe === null || foe >= 50, foe);
+        if (q === list[0] && shotDir) await shot(p, path.join(shotDir, `low-${at}-${name}-ヒントの後.png`));
+        await fail(p);
+        await fits(p, `${label}: 解き方の後の「つぎへ」が画面の中`, ACTS);
+        if (q === list[0] && shotDir) await shot(p, path.join(shotDir, `low-${at}-${name}-解き方.png`));
+      }
+      noError(p, `21節 低い画面 ${at}`);
+      await p.close();
+    }
   }
 
   // キーが15個の段・因数が8個・いちばん長い式
@@ -659,6 +728,223 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
     await slip(p);
     check('里のヒントに ふりがなを付けない', await p.page.locator('.adv-play-words p ruby').count() === 0);
     await p.close();
+  }
+
+  /* 正解の式（21節の前の見直し D3）: × が入る・後ろに立つボスの絵に重ならない。式は、どの幅でも絵の枠の中 */
+  for (const size of [{ width: 320, height: 454 }, ...SHORT, { width: 375, height: 812 }, { width: 1280, height: 800 }]) for (const [what, params, n] of [
+    ['ふつう', { mode: 'stage', land: 'pf', stage: 2 }, 10], ['ボス', { mode: 'stage', land: 'pf', stage: 8 }, 2310], ['ボス', { mode: 'stage', land: 'pf', stage: 8 }, 2760],
+    ['ボス', { mode: 'stage', land: 'pf', stage: 8 }, 640], ['番人', { mode: 'tower', floor: 5 }, 2760]
+  ]) {
+    const p = await open('', { storage: saved(), ...size });
+    await place(p, { params, q: CORE.questionFromRef({ land: 'pf', d: 8, n }, CORE.makeRng(1), {}) });
+    await solve(p);
+    await p.page.locator('.adv-play-gain').waitFor();
+    await settled(p.page, { quiet: 500 });
+    const { run } = await session(p), { factors } = run.results[0].q;
+    const m = await p.page.evaluate(() => {
+      const r = s => { const e = document.querySelector(s); return e && e.checkVisibility({ visibilityProperty: true }) ? e.getBoundingClientRect() : null; };
+      const f = r('.adv-play-trophy b'), b = r('.adv-play-behind svg'), v = r('.adv-play-scene'), g = r('.adv-play-gain'), bar = r('.adv-play-boss');
+      return {
+        text: [...document.querySelectorAll('.adv-play-trophy b > span')].map(x => [...x.childNodes].filter(t => t.nodeType === 3).map(t => t.textContent).join('')).join('|'), over: b && Math.round(b.bottom - f.top), boss: b && Math.round(b.height),
+        in: f.left >= v.left && f.right <= v.right && f.top >= v.top && g.bottom <= v.bottom + 1, bar: bar && Math.round((b || f).top - bar.bottom), kasanari: Math.round(g.top - f.bottom)
+      };
+    });
+    const name = `正解の式 ${what} ${n} ${size.width}×${size.height}`;
+    check(`${name}: かけらの間に × がある`, m.text === `${n}＝|` + '|×'.repeat(factors.length - 1), m);
+    check(`${name}: ボスの絵・札・けいけんち と重ならず、枠の中`, (m.over === null || m.over <= 0) && (m.bar === null || m.bar >= 0) && m.in && m.kasanari >= 0, m);
+    await fits(p, `${name}: 「つぎへ」が画面の中`, ACTS);
+    if (shotDir) await shot(p, path.join(shotDir, `formula-${what}-${n}-${size.width}x${size.height}.png`));
+    noError(p, name);
+    await p.close();
+  }
+
+  /* ことわざの読み（21節 21-7） */
+  for (const furigana of [true, false]) for (const [width, fontScale, dark = false] of [[375, 1], [375, 1, true], [320, 1], [320, 2]]) {
+    const p = await calm(saved({ type: 'settings', patch: { furigana } }), { width, fontScale, dark });
+    for (const form of ['m2t', 't2m', 'blank', 'sim', 'opp']) {
+      const q = proverbs.find(x => x.form === form), name = `21節 ことわざの読み ${form} 幅${width} 文字${fontScale * 100}% ふりがな${furigana ? 'あり' : 'なし'}${dark ? ' よる' : ''}`;
+      await place(p, { params: { mode: 'stage', land: 'kj', stage: 1 }, q });
+      const got = await p.page.evaluate(() => {
+        const behind = e => { for (let x = e; x; x = x.parentElement) { const c = getComputedStyle(x).backgroundColor; if (!/^(transparent|rgba\(.*, 0\))$/.test(c)) return c; } return 'rgb(255, 255, 255)'; };
+        const ink = e => { const s = getComputedStyle(e); return { y: e.dataset.yomi, px: parseFloat(s.fontSize), drawn: getComputedStyle(e, '::before').content.includes(e.dataset.yomi), color: s.color, back: behind(e), h: e.getBoundingClientRect().height, hidden: e.getAttribute('aria-hidden') }; };
+        const lum = c => { const v = c.match(/[\d.]+/g).slice(0, 3).map(x => x / 255).map(x => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+        const all = [...document.querySelectorAll('.adv-play-yomi')], ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        return { word: [...document.querySelectorAll('.adv-play-word .adv-play-yomi')].map(ink), choices: [...document.querySelectorAll('.adv-play-choice')].map(b => { const e = b.querySelector('.adv-play-yomi'); return e ? ink(e) : null; }), ratio: all.map(e => ratio(lum(behind(e)), lum(getComputedStyle(e).color))), night: lum(behind(document.querySelector('.adv-play-word'))) < 0.2, text: document.querySelector('.adv-play-word').textContent, list: [...document.querySelectorAll('.adv-play-choice > span:last-child')].map(x => x.textContent) };
+      });
+      const want = t => (furigana && readings.get(t)) || null, all = [...got.word, ...got.choices.filter(Boolean)];
+      check(`${name}: 問題の読み`, (got.word[0] ? got.word[0].y : null) === want(q.prompt), got.word);
+      check(`${name}: 4つの答えの読み`, JSON.stringify(got.choices.map(c => c && c.y)) === JSON.stringify(q.choices.map(want)), got.choices);
+      check(`${name}: 字は 12〜13px（文字200%では その倍）・地との差 4.5 以上・読み上げに入らない`, all.every(x => x.drawn && x.px >= 12 * fontScale && x.px <= 13 * fontScale && x.h > 0 && x.hidden === 'true') && got.ratio.every(x => x >= 4.5) && got.night === dark, { all, r: got.ratio });
+      check(`${name}: 文そのものは変わらない`, got.text === q.prompt && JSON.stringify(got.list) === JSON.stringify(q.choices), got);
+      await checkPage(p, name);
+      if (shotDir) await shot(p, path.join(shotDir, `yomi-${form}-${width}-${fontScale}-${furigana ? 'on' : 'off'}${dark ? '-dark' : ''}.png`));
+    }
+    noError(p, '読み');
+    await p.close();
+  }
+
+  /* 文字200% で、見出しと答えの文が語の途中・1字で折れない。Chrome だけの折り方に頼らず、文節で折る指定がある事と、出た行の両方を見る */
+  {
+    const p = await calm(saved(), { width: 320, height: 640, fontScale: 2 }), rowsOf = css => p.page.evaluate(s => [...document.querySelectorAll(s)].map(e => {
+      const rows = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      for (let t = walk.nextNode(); t; t = walk.nextNode()) for (let i = 0; i < t.length; i++) {
+        const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1);
+        const b = r.getBoundingClientRect(), row = rows[rows.length - 1];
+        if (row && Math.abs(row.top - b.top) < b.height * 0.6) row.text += t.data[i]; else rows.push({ top: b.top, text: t.data[i] });
+      }
+      return rows.map(x => x.text.trim()).filter(Boolean);
+    }), css);
+    for (const width of [320, 375]) {
+      await p.page.setViewportSize({ width, height: 640 });
+      for (const land of CORE.LANDS) {
+        await place(p, { params: { mode: 'stage', land, stage: 8 } });
+        const rows = (await rowsOf('.adv-play-head h1'))[0];
+        check(`見出し ${land} 幅${width} 文字200%: 国の名前が途中で折れない`, rows.join('|').replace('|ボス', '').replace(' ボス', '') === CORE.LAND_NAMES[land], rows);
+        const over = await p.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        check(`見出し ${land} 幅${width} 文字200%: 横にはみ出さない`, over <= 0, over);
+        if (shotDir) await shot(p, path.join(shotDir, `head-${land}-${width}-200.png`));
+      }
+      const bad = [];
+      let many = 0;
+      for (const q of proverbs.slice(0, 60)) {
+        await place(p, { params: { mode: 'stage', land: 'kj', stage: 1 }, q });
+        for (const rows of await rowsOf('.adv-play-choice > span:last-child')) { many += 1; if (rows.length > 1 && rows.some(r => r.length === 1 || /^[、。」っゃゅょー]/.test(r))) bad.push(rows); }
+        const cut = await p.page.evaluate(() => { const c = document.querySelector('.adv-play-choice'); return getComputedStyle(c).wordBreak; });
+        if (cut !== 'keep-all') bad.push(cut);
+      }
+      check(`ことわざの答え 幅${width} 文字200%: 1字だけの行・小さい字で始まる行が無い（${many}の文）`, bad.length === 0, bad.slice(0, 6));
+      if (shotDir) await shot(p, path.join(shotDir, `choices-${width}-200.png`));
+    }
+    noError(p, '文字200% の折り所');
+    await p.close();
+  }
+
+  /* あそびかた（21節 21-7）: 素数の説明・お手本の絵・語の途中で折れない */
+  for (const [width, height, fontScale] of [[320, 454, 1], [320, 568, 1], [375, 667, 1], [320, 640, 2]]) {
+    const p = await calm(saved(), { width, height, fontScale }), name = `21節 あそびかた ${width}×${height} 文字${fontScale * 100}%`;
+    await place(p, { params: { mode: 'stage', land: 'pf', stage: 1 } });
+    await p.page.getByRole('button', { name: 'あそびかた' }).click();
+    const m = await p.page.evaluate(() => {
+      const box = document.querySelector('.adv-play-how-what p'), bits = [...box.querySelectorAll('.adv-play-how-say > span')], px = e => parseFloat(getComputedStyle(e).fontSize), row = document.querySelector('.adv-play-how-row');
+      const tops = [...row.querySelectorAll('.adv-play-how-foe, .adv-play-how-cut')].map(e => { const r = e.getBoundingClientRect(); return { x: r.left, mid: r.top + r.height / 2, right: r.right }; });
+      return {
+        text: box.textContent, cut: bits.filter(s => s.getClientRects().length !== 1 || s.scrollWidth > box.clientWidth + 1).map(s => s.textContent), numbers: [...row.querySelectorAll('.adv-play-how-foe b')].map(e => [e.textContent, px(e)]),
+        ops: [...row.querySelectorAll('.adv-play-how-cut b')].map(e => [e.textContent.slice(0, 1), px(e), e.querySelectorAll('svg').length]), arrows: row.querySelectorAll('.adv-play-how-cut > i').length,
+        inLine: tops.every((t, i) => !i || (t.x >= tops[i - 1].right - 1 && Math.abs(t.mid - tops[0].mid) < 30)), over: document.querySelector('dialog').scrollWidth - document.querySelector('dialog').clientWidth
+      };
+    });
+    check(`${name}: 素数の説明`, m.text.includes('2いじょうで、1と じぶんでしか われない数。1は 素数じゃないよ'), m.text);
+    check(`${name}: 語の途中で折れない`, m.cut.length === 0 && m.over <= 0, m);
+    check(`${name}: お手本は 12 ÷2 → 6 ÷2 → 3（数は 15px 以上・横に1列）`, JSON.stringify(m.numbers.map(x => x[0])) === '["12","6","3"]' && m.ops.length === 2 && m.ops.every(x => x[0] === '÷' && x[2] === 1) && m.arrows === 2 && [...m.numbers, ...m.ops].every(x => x[1] >= 15) && m.inLine, m);
+    if (fontScale === 1) await fits(p, `${name}: ボタンまで画面の中`, ['dialog h2', 'dialog .adv-btn--main']);
+    if (shotDir) { await settled(p.page, { in: 'dialog' }); await shot(p, path.join(shotDir, `howto21-${width}x${height}-${fontScale}.png`)); }
+    noError(p, name);
+    await p.close();
+  }
+
+  /* 遊んでいる途中で Safari の帯が出入りして高さが変わっても、答えるボタンは画面の中 */
+  for (const land of CORE.LANDS) {
+    const p = await calm(saved(), { width: 320, height: 568 });
+    await place(p, { params: { mode: 'stage', land, stage: 8 } });
+    await slip(p);
+    for (const height of [454, 568, 454]) {
+      await p.page.setViewportSize({ width: 320, height });
+      await p.page.evaluate(() => new Promise(f => requestAnimationFrame(() => requestAnimationFrame(f))));
+      await fits(p, `21節 途中で高さが${height}に変わった時 ${land}: 答えるボタンが画面の中`, ANSWERS[land]);
+    }
+    noError(p, '高さが変わった時');
+    await p.close();
+  }
+
+  /* 正解して次の問題へ進んだ後に高さが変わっても、後ろのボスは前の式の札のためによけない・消えない */
+  {
+    const p = await calm(saved(), { width: 375, height: 667 });
+    await place(p, { params: { mode: 'stage', land: 'pf', stage: 8 } });
+    const boss = () => p.page.evaluate(() => { const b = document.querySelector('.adv-play-behind svg'), r = b.getBoundingClientRect(); return { foot: document.querySelector('.adv-play-scene').dataset.foot || null, h: b.checkVisibility({ visibilityProperty: true }) ? Math.round(r.height) : 0 }; });
+    await solve(p);
+    await onward(p);
+    await waitPhase(p, 'ask');
+    const was = await boss();
+    for (const height of [640, 667]) {
+      await p.page.setViewportSize({ width: 375, height });
+      await p.page.evaluate(() => new Promise(f => requestAnimationFrame(() => requestAnimationFrame(f))));
+    }
+    const now = await boss();
+    check(`次の問題で高さが変わった時: 後ろのボスの大きさが元のまま（前の式の札が残らない）`, now.foot === null && now.h === was.h && now.h > 0, { was, now });
+    noError(p, '次の問題で高さが変わった時');
+    await p.close();
+  }
+
+  /* 炎と紙吹雪は、絵の枠の中（札の下）だけに見える。終わりと離れた後は切らない */
+  for (const width of [375, 1280]) {
+    const p = await open('', { storage: saved(), width, height: width === 1280 ? 800 : 667 });
+    const cut = () => p.page.evaluate(() => {
+      const c = document.getElementById('adv-fx'), v = document.querySelector('.adv-play-scene').getBoundingClientRect(), chips = document.querySelector('.adv-play-chips').getBoundingClientRect(), [t, r, b, l = r] = (c.style.clipPath.match(/-?[\d.]+/g) || []).map(Number);   // 左右が同じ時、ブラウザは左を省いて返す
+      return { t, r: innerWidth - r, b: innerHeight - b, l, scene: [v.top, v.right, v.bottom, v.left].map(Math.round), chips: Math.round(chips.bottom), on: window.ADV_FX.status().particles };
+    });
+    const inside = m => m.t >= m.chips - 1 && m.t >= m.scene[0] - 1 && m.r <= m.scene[1] + 1 && m.b <= m.scene[2] + 1 && m.l >= m.scene[3] - 1 && m.b > m.t;
+    await place(p, { params: { mode: 'stage', land: 'mul', stage: 1 }, answers: ['first', 'first'] });
+    await solve(p);
+    await p.page.waitForFunction(() => window.ADV_FX.status().particles > 40);
+    const m = await cut();
+    check(`炎と紙吹雪 幅${width}: 上の見出し・コンボの札・ほめ言葉・「つぎへ」には出ない`, inside(m) && m.on > 0, m);
+    if (shotDir) await shot(p, path.join(shotDir, `flame-${width}.png`));
+    await onward(p);
+    await waitPhase(p, 'ask');
+    check(`炎と紙吹雪 幅${width}: 次の問題でも枠に合う`, inside(await cut()), await cut());
+    await p.page.setViewportSize({ width: width - 20, height: 700 });
+    await p.page.evaluate(() => new Promise(f => requestAnimationFrame(() => requestAnimationFrame(f))));
+    check(`炎と紙吹雪 幅${width}: 画面の大きさが変わっても枠に合う`, inside(await cut()), await cut());
+    for (let i = 0; i < 3; i++) { await solve(p); await onward(p); }
+    await waitPhase(p, 'result');
+    check(`炎と紙吹雪 幅${width}: 結果の画面では切らない`, await p.page.evaluate(() => document.getElementById('adv-fx').style.clipPath) === '');
+    await place(p, { params: { mode: 'stage', land: 'mul', stage: 1 } });
+    await p.page.evaluate(() => { window.ADV_APP.session.clear(); window.ADV_APP.go('home'); });
+    check(`炎と紙吹雪 幅${width}: 離れた後は切らない`, await p.page.evaluate(() => document.getElementById('adv-fx').style.clipPath) === '');
+    noError(p, '炎');
+    await p.close();
+  }
+
+  /* まちがえた時: 敵は笑わずに揺れ、相棒が はげます。動きを控える時は動かない */
+  for (const reduced of [false, true]) for (const land of CORE.LANDS) {
+    const p = await open('', { storage: saved(), reduced });
+    await place(p, { params: { mode: 'stage', land, stage: 1 }, ...(land === 'pf' ? { ref: { land: 'pf', d: 2, n: 60 } } : {}) });
+    const art = () => p.page.evaluate(() => ({ foe: document.querySelector('.adv-play-foe svg').innerHTML, buddy: document.querySelector('.adv-play-buddy').innerHTML }));
+    const was = await art();
+    await slip(p);
+    const now = await art(), moving = await p.page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.effect.target && a.effect.target.closest('.adv-play-foe, .adv-play-buddy') && a.effect.getComputedTiming().endTime !== Infinity).length);
+    const mouths = await p.page.evaluate(() => { const box = document.createElement('div'); box.innerHTML = window.ADV_ART.companion(window.ADV_APP.summary().form, 'happy'); return box.querySelector('svg').innerHTML; });
+    check(`まちがえた時 ${land}${reduced ? ' 動きを控える' : ''}: 敵の顔が変わり、相棒が はげます（勝ちの笑顔ではない）`, now.foe !== was.foe && now.buddy !== was.buddy && !now.buddy.includes(mouths));
+    check(`まちがえた時 ${land}${reduced ? ' 動きを控える: 動き0' : ': 敵と相棒が動く'}`, reduced ? moving === 0 : moving >= 2, moving);
+    if (shotDir && !reduced) { await settled(p.page, { in: '.adv-play-words' }); await shot(p, path.join(shotDir, `miss-${land}.png`)); }
+    noError(p, 'まちがえた時');
+    await p.close();
+  }
+
+  /* ほかのまどが先に進めた やりかけ（S1） */
+  {
+    const p = await calm(saved());
+    await place(p, { params: { mode: 'stage', land: 'mul', stage: 1 }, answers: ['first'] });
+    const mine = await session(p);
+    await p.page.evaluate(b => window.ADV_APP.session.set({ ...b, seq: 3, run: { ...b.run, results: [...b.run.results, ...b.run.results, ...b.run.results] } }), mine);
+    await slip(p);
+    check('やりかけ: ほかのまどが先に進めた番号を、前へもどさない', (await session(p)).seq === 3 && (await session(p)).run.results.length === 3, (await session(p)).seq);
+    await p.close();
+    // 答えはもう記録に入っていて、やりかけだけが前の番号で残った時
+    for (const [what, mark] of [['次の答え', ':2'], ['終わり', ':end']]) {
+      const n = await calm(saved());
+      await place(n, { params: { mode: 'stage', land: 'mul', stage: 1 }, answers: ['first'] });
+      const { runId, run } = await session(n);
+      await n.page.evaluate(id => window.ADV_APP.commit({ type: 'answer', eid: id, mode: 'stage', land: 'mul', d: 1, solvedBy: 'first', xp: 12, combo: 1 }), runId + mark);
+      await n.page.reload();
+      await waitPhase(n, 'ask');
+      const box = await session(n);
+      check(`やりかけ: ${what}が もう記録にある時は、新しく始める`, box.runId !== runId && box.run.results.length === 0 && run.results.length === 1, box.runId);
+      await solve(n);
+      check(`やりかけ: ${what}が もう記録にある時も、その後の答えが進む`, await phase(n) === 'after' && (await session(n)).run.results.length === 1);
+      noError(n, 'やりかけ');
+      await n.close();
+    }
   }
 
   /* 早い「つぎへ」・記録が入れかわった直後・時計が戻った時（構造の検品） */

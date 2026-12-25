@@ -3,8 +3,8 @@
 
 .adv-view[data-view="play"] { display: flex; flex-direction: column; }
 .adv-play-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: min(100% - 24px, 1160px); margin-inline: auto; padding-block: 10px; }
-.adv-play-head h1 { flex: 1 1 5.2em; font-size: var(--adv-fs-l); }
-.adv-play-head h1 > span { display: inline-block; }
+.adv-play-head h1 { flex: 1 1 5.2em; min-width: min-content; font-size: var(--adv-fs-l); }
+.adv-play-head h1 > span { display: inline-block; white-space: nowrap; }
 .adv-play-help { flex: none; gap: 8px; padding-inline: 10px 14px; }
 .adv-play-help b { font-size: var(--adv-fs-l); }
 @media (max-width: 700px) { .adv-play-help { padding-inline: 6px; border-radius: 50%; } .adv-play-help span { display: none; } }
@@ -54,13 +54,23 @@
 .adv-play-behind { position: absolute; left: 50%; bottom: 11%; width: min(62vw, 32vh, 460px); margin-left: calc(min(62vw, 32vh, 460px) / -2); }
 .adv-play-foe[data-size="small"] { width: min(44vw, 21vh, 230px); }
 .adv-play-behind--chest { width: 34%; max-width: 170px; margin: 0; left: 6%; bottom: 8%; }
-.adv-play-trophy { position: absolute; inset: auto 12px 24%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; font-size: var(--adv-fs-xxl); line-height: 1.2; text-align: center; }
-.adv-play-trophy b { display: inline-flex; flex-wrap: wrap; justify-content: center; padding: 4px 16px; border-radius: 16px; background: var(--adv-face); }
+/* 取れた物の札。上から 式・けいけんち。後ろにボスが立つ時は、JS が札の高さを測って（--adv-foot）ボスを上へよける */
+.adv-play-foot { position: absolute; z-index: 1; inset: auto 12px 6%; display: grid; justify-items: center; gap: 8px; }
+.adv-play-foot[data-wait] { visibility: hidden; }
+.adv-play-scene[data-foot] .adv-play-foot { bottom: 8px; }
+.adv-play-scene[data-foot][data-behind] .adv-play-behind { inset: var(--adv-top) 0 var(--adv-foot); width: auto; margin: 0; transform-origin: 50% 100%; }
+.adv-play-scene[data-foot][data-behind] .adv-play-behind svg { height: 100%; }
+.adv-play-scene[data-foot="bare"] .adv-play-behind { visibility: hidden; }
+.adv-play-trophy { display: flex; justify-content: center; font-size: var(--adv-fs-xxl); line-height: 1.2; text-align: center; }
+.adv-play-trophy b { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 0; padding: 4px 16px; border-radius: 16px; background: var(--adv-face); }
+.adv-play-trophy b span { display: inline-flex; align-items: center; }
+.adv-play-trophy .adv-play-shard { width: clamp(40px, 12vw, 58px); }
 .adv-play-trophy[data-size="mid"] { font-size: var(--adv-fs-xl); }
+.adv-play-trophy[data-size="mid"] .adv-play-shard { width: clamp(34px, 10vw, 48px); }
 .adv-play-trophy[data-size="long"] { font-size: var(--adv-fs-l); }
+.adv-play-trophy[data-size="long"] .adv-play-shard { width: clamp(28px, 8.4vw, 40px); }
 .adv-play-medal { width: min(30vw, 15vh, 150px); }
-.adv-play-trophy .adv-play-shard { width: clamp(44px, 13vw, 64px); }
-.adv-play-gain { position: absolute; inset: auto 0 6%; width: max-content; margin-inline: auto; padding: 2px 16px; border-radius: 99px; background: var(--adv-gold); color: var(--adv-gold-ink); font-weight: 700; }
+.adv-play-gain { width: max-content; padding: 2px 16px; border-radius: 99px; background: var(--adv-gold); color: var(--adv-gold-ink); font-weight: 700; }
 .adv-play-times { position: absolute; z-index: 5; inset: 0; margin: auto; width: max-content; height: max-content; font-size: 6rem; line-height: 1; color: var(--adv-gold); -webkit-text-stroke: 10px var(--adv-edge); paint-order: stroke fill; }
 
 /* ---------- 絵の中の札 ---------- */
@@ -96,7 +106,7 @@
 .adv-play-talk:focus, .adv-play-bag:focus, .adv-play-eq:focus, .adv-play-word:focus, .adv-play-solution:focus { outline: none; }
 .adv-play-words { position: relative; padding: 9px 14px; border-radius: 16px; background: var(--adv-soft); line-height: 1.5; }
 .adv-play-words::before { content: ""; position: absolute; left: -9px; top: 50%; margin-top: -8px; border: 8px solid transparent; border-left: 0; border-right: 10px solid var(--adv-soft); }
-.adv-play-words b, .adv-play-words p { word-break: auto-phrase; text-wrap: balance; }
+.adv-play-words b, .adv-play-words p { word-break: keep-all; text-wrap: balance; }
 .adv-play-words b { display: block; font-size: var(--adv-fs-l); line-height: 1.4; }
 .adv-play-words[data-tone="good"] b { color: var(--adv-land-ink); }
 
@@ -125,10 +135,15 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-play-send { min-width: 0; padding-inline: 2px; font-size: min(var(--adv-fs-l), 6.4vw); white-space: nowrap; }
 
 /* ---------- 4つの答え ---------- */
-.adv-play-word { padding-block: 2px; font-size: var(--adv-fs-xl); font-weight: 700; line-height: 1.45; text-align: center; }
-.adv-play-word[data-long] { font-size: var(--adv-fs-l); text-align: left; }
+.adv-play-word { padding-block: 2px; font-size: min(var(--adv-fs-xl), 10vw); font-weight: 700; line-height: 1.45; text-align: center; }
+.adv-play-word[data-long] { font-size: min(var(--adv-fs-l), 10vw); text-align: left; }
 .adv-play-choices { display: grid; gap: 9px; }
-.adv-play-choice { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; justify-content: stretch; min-height: 56px; padding: 7px 14px 7px 10px; font-weight: 400; line-height: 1.5; text-align: left; word-break: normal; }
+.adv-play-choice { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; justify-content: stretch; min-height: 56px; padding: 7px 14px 7px 10px; font-weight: 400; line-height: 1.5; text-align: left; }
+/* 答えと問いの文は、JS が入れた折り所（wbr）でだけ折る。ことばの読みは、その下に小さく1行 */
+.adv-play-choice, .adv-play-word { word-break: keep-all; }
+.adv-play-yomi { text-wrap: balance; display: block; color: var(--adv-sub); font-size: .8125rem; font-weight: 400; line-height: 1.35; letter-spacing: .02em; word-break: normal; -webkit-text-stroke: 0; }
+.adv-play-yomi::before { content: attr(data-yomi); }
+.adv-play-word .adv-play-yomi { text-align: inherit; }
 .adv-play-choice-no { display: grid; place-items: center; min-height: 34px; border-radius: 50%; background: var(--adv-land); color: var(--adv-on-land); font-weight: 700; }
 .adv-play-choice[aria-disabled="true"] { border-style: dashed; color: var(--adv-sub); cursor: default; }
 .adv-play-choice[aria-disabled="true"] > span:last-child { text-decoration: line-through; }
@@ -222,15 +237,25 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-play-how ul { display: grid; gap: 6px; margin-top: 14px; }
 .adv-play-how li { position: relative; padding-left: 20px; line-height: 1.5; word-break: keep-all; }
 .adv-play-how li::before { content: ""; position: absolute; left: 2px; top: .5em; width: 10px; height: 10px; border-radius: 50%; background: var(--adv-land-ink); }
-.adv-play-how-what { padding: 10px 12px; border-radius: 16px; background: var(--adv-ground); text-align: center; font-weight: 700; line-height: 1.5; }
+.adv-play-how-what { padding: 10px 12px; border-radius: 16px; background: var(--adv-ground); font-size: min(1rem, 8.4vw); text-align: center; font-weight: 700; line-height: 1.5; }
 .adv-play-how-primes { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 6px; }
 .adv-play-how-primes .adv-art { width: 34px; }
-.adv-play-how-row { display: flex; align-items: flex-start; justify-content: center; gap: 4px; margin-top: 12px; }
+.adv-play-how-say { display: block; }
+.adv-play-how-say > span { display: inline-block; white-space: nowrap; }
+.adv-play-how-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 6px; margin-top: 12px; }
+.adv-play-how-row::before { content: ""; order: 1; flex: 1 0 100%; }   /* 「素数だ！」は、いつも次の段の右はし */
+.adv-play-how-done { order: 2; }
 .adv-play-how-row > * { animation: adv-play-pop .45s var(--adv-pop) calc(.35s + var(--adv-i) * .42s) backwards; }
-.adv-play-how-foe { flex: 1 1 0; min-width: 0; max-width: 92px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+.adv-play-how-foe { flex: 1 1 0; min-width: 0; max-width: 84px; display: grid; justify-items: center; font-size: min(1.375rem, 8vw); line-height: 1.1; white-space: nowrap; }
 .adv-play-how-foe .adv-art { width: 100%; }
-.adv-play-how-foe b { padding: 0 6px; border-radius: 99px; background: var(--adv-gold); color: var(--adv-gold-ink); font-size: min(var(--adv-fs-s), max(15px, 4.7vw)); white-space: nowrap; }
-.adv-play-how-cut { flex: 0 0 30px; margin-top: 22px; }
+/* 「÷2」の下に矢印。字の大きさ200%でも横に並ぶ大きさまで */
+.adv-play-how-cut { flex: none; display: grid; justify-items: center; gap: 3px; font-size: min(1.1875rem, 6.4vw); line-height: 1; }
+.adv-play-how-cut b { display: flex; align-items: center; gap: 1px; }
+.adv-play-how-cut .adv-art { width: 26px; }
+.adv-play-how-cut > i { position: relative; width: 38px; height: 14px; }
+.adv-play-how-cut > i::before { content: ""; position: absolute; inset: 5px 8px 5px 0; background: var(--adv-land-ink); }
+.adv-play-how-cut > i::after { content: ""; position: absolute; right: 0; top: 0; border: 7px solid transparent; border-right: 0; border-left: 11px solid var(--adv-land-ink); }
+.adv-play-how-done { margin: 2px 0 0 auto; padding: 1px 12px; border-radius: 99px; background: var(--adv-gold); color: var(--adv-gold-ink); font-size: min(1rem, 6vw); font-weight: 700; white-space: nowrap; }
 @keyframes adv-play-pop { from { transform: scale(.2) rotate(-20deg); opacity: 0; } }
 .adv-play-how-box { padding: 10px 12px 12px; border-radius: 16px; background: var(--adv-ground); text-align: center; font-weight: 700; }
 /* 図の中の字は、文字を大きくしても形がくずれない大きさまで（同じ式を下の行にも書いてある） */
@@ -272,7 +297,7 @@ html[data-keys] .adv-play-key::after { display: block; }
   .adv-play-body .adv-play-scene[data-bar], .adv-play-body .adv-play-scene[data-behind="boss"] { min-height: calc(var(--adv-bar) + 104px); }
   .adv-play-body .adv-play-foe, .adv-play-body .adv-play-foe[data-size] { position: absolute; inset: 30px 12px 4px; width: auto; min-width: 0; margin: 0; }
   .adv-play-scene[data-bar] .adv-play-foe[data-size="big"] { top: var(--adv-bar); }
-  .adv-play-scene[data-behind="boss"] .adv-play-foe[data-size="small"] { top: calc(var(--adv-bar) + (100% - var(--adv-bar)) * .36); }
+  .adv-play-scene[data-behind="boss"] .adv-play-foe[data-size="small"] { top: calc(var(--adv-bar) + (100% - var(--adv-bar)) * .3); }
   .adv-play-size, .adv-play-size .adv-art, .adv-play-size svg, .adv-play-part svg { height: 100%; }
   .adv-play-scene[data-behind="boss"] .adv-play-behind { inset: var(--adv-bar) 0 7%; width: auto; margin: 0; }
   .adv-play-scene[data-behind="boss"] .adv-play-behind svg { height: 100%; }
@@ -293,6 +318,7 @@ html[data-keys] .adv-play-key::after { display: block; }
   .adv-play-choices { gap: 8px; }
   .adv-play-choice { grid-template-columns: 26px minmax(0, 1fr); gap: 8px; min-height: 46px; padding: 4px 8px; font-size: var(--adv-fs-s); line-height: 1.35; }
   .adv-play-choice-no { min-height: 26px; }
+  [data-phase="after"] .adv-play-body .adv-play-scene[data-behind="boss"][class] { min-height: calc(var(--adv-bar) + 200px); }   /* 式の札の上に、ボスが見えるだけ残す */
   .adv-play-finish .adv-play-scene { min-height: 190px; }
   .adv-play-report { padding-top: 8px; }
   .adv-dialog:has(.adv-play-how) { padding: 12px 16px 10px; }
@@ -301,7 +327,9 @@ html[data-keys] .adv-play-key::after { display: block; }
   .adv-play-how ul { gap: 2px; margin-top: 8px; }
   .adv-play-how li { line-height: 1.4; }
   .adv-play-how-what, .adv-play-how-box, .adv-play-how-pair { padding-block: 6px; }
-  .adv-play-how-row { margin-top: 8px; }
+  .adv-play-how-primes { margin-top: 2px; }
+  .adv-play-how-primes .adv-art { width: 28px; }
+  .adv-play-how-row { margin-top: 6px; }
 }
 /* いちばん小さいスマホの ことわざ。長い意味が4つ並んでも入るよう、問いかけの顔を外し、ボスの札とチャンスを1段にする */
 @media (max-height: 44rem) and (max-width: 359px) {
@@ -315,25 +343,89 @@ html[data-keys] .adv-play-key::after { display: block; }
   [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-boss { margin-right: 76px; }
   [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-foe[data-size="big"] { top: 3.25rem; }
 }
-/* ことわざの長い意味が4つ並び、答えが画面の下へ出る時だけ（JS が data-tight を付ける）。
-   small は、背の低いスマホと同じに、絵を残りの高さへ合わせる。それでも出る時の fold は、余白を詰めてヒントを見出しに続けて書く。
-   残りが絵の見える高さに足りなければ fold-bare で、絵を隠して上の札だけにする */
+/* 答える物が画面の下へ出る時だけ（JS が data-tight を付ける）。
+   small は、背の低いスマホと同じに、絵を残りの高さへ合わせる。それでも出る時の fold は、余白を詰め、ボスの札とチャンスを1段にし、ヒントを見出しに続けて書く。
+   残りが絵の見える高さに足りなければ fold-bare で、絵と相棒の顔を隠して札と字だけにする。
+   それでも出る時（320×454 の長いことわざ・キー15個）の fold-none は、絵の枠ごと外し、チャンスの丸を上の見出しの所へ移す */
 @media (min-height: 44.01rem) and (max-width: 899px) {
-  [data-kind="kj"][data-tight] .adv-play-scene { --adv-bar: calc(7.6rem - 37px); }
-  [data-kind="kj"][data-tight] .adv-play-body .adv-play-scene { flex: 1 1 0; min-height: 88px; padding-top: 6px; }
-  [data-kind="kj"][data-tight] .adv-play-body .adv-play-scene[data-bar] { min-height: calc(var(--adv-bar) + 104px); }
-  [data-kind="kj"][data-tight] .adv-play-body .adv-play-foe { position: absolute; inset: 30px 12px 4px; width: auto; min-width: 0; margin: 0; }
-  [data-kind="kj"][data-tight] .adv-play-body .adv-play-scene[data-bar] .adv-play-foe { top: var(--adv-bar); }
-  [data-kind="kj"][data-tight] :is(.adv-play-size, .adv-play-size .adv-art, .adv-play-size svg) { height: 100%; }
+  [data-tight] .adv-play-scene { --adv-bar: calc(7.6rem - 37px); }
+  [data-tight] .adv-play-body .adv-play-scene { flex: 1 1 0; min-height: 108px; padding-top: 6px; }
+  [data-tight][data-kind="kj"] .adv-play-body .adv-play-scene { min-height: 88px; }
+  [data-tight] .adv-play-body .adv-play-scene[data-bar] { min-height: calc(var(--adv-bar) + 104px); }
+  [data-tight] .adv-play-body .adv-play-foe[class] { position: absolute; inset: 30px 12px 4px; width: auto; min-width: 0; margin: 0; }
+  [data-tight] .adv-play-scene[data-bar] .adv-play-foe[data-size="big"][class] { top: var(--adv-bar); }
+  [data-tight] .adv-play-scene[data-behind="boss"] .adv-play-foe[data-size="small"][class] { top: calc(var(--adv-bar) + (100% - var(--adv-bar)) * .3); }
+  [data-tight] :is(.adv-play-size, .adv-play-size .adv-art, .adv-play-size svg, .adv-play-part svg) { height: 100%; }
+  [data-tight] .adv-play-scene[data-behind="boss"] .adv-play-behind { inset: var(--adv-bar) 0 7%; width: auto; margin: 0; }
+  [data-tight] .adv-play-scene[data-behind="boss"] .adv-play-behind svg { height: 100%; }
 }
 @media (max-width: 899px) {
-  [data-kind="kj"][data-tight^="fold"] .adv-play-body .adv-play-scene, [data-kind="kj"][data-tight^="fold"] .adv-play-body .adv-play-scene[data-bar] { min-height: min-content; padding-block: 4px; }
-  [data-kind="kj"][data-tight="fold-bare"] .adv-play-foe { visibility: hidden; }
-  [data-kind="kj"][data-tight^="fold"] .adv-play-words { padding-block: 3px; }
-  [data-kind="kj"][data-tight^="fold"] .adv-play-words b, [data-kind="kj"][data-tight^="fold"] .adv-play-words p { display: inline; }
-  [data-kind="kj"][data-tight^="fold"] .adv-play-words b { margin-right: .5em; }
-  [data-kind="kj"][data-tight^="fold"] .adv-play-choice { padding-block: 1px; }
-  [data-kind="kj"][data-tight^="fold"] .adv-play-panel { padding-block: 4px; }
+  [data-tight^="fold"] .adv-play-body .adv-play-scene[class] { --adv-bar: 3.25rem; min-height: min-content; padding-block: 4px; }
+  [data-tight^="fold"] .adv-play-chips > .adv-play-chip:not(.adv-play-combo):not(:last-child) { display: none; }
+  [data-tight^="fold"] .adv-play-scene[data-bar] .adv-play-chips { position: absolute; top: 9px; right: 12px; margin: 0; }
+  [data-tight^="fold"] .adv-play-scene[data-bar] :is(.adv-play-combo, .adv-play-chip > span:not(.adv-play-pips), .adv-play-boss-name, .adv-play-need + span) { display: none; }
+  [data-tight^="fold"] .adv-play-scene[data-bar] .adv-play-boss { margin-right: 94px; }
+  [data-tight^="fold-"] :is(.adv-play-foe, .adv-play-behind) { visibility: hidden; }
+  [data-tight^="fold-"] .adv-play-talk { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  [data-tight^="fold-"] .adv-play-buddy, [data-tight^="fold-"] .adv-play-words::before { display: none; }
+  [data-tight^="fold"] .adv-play-words { padding-block: 3px; }
+  [data-tight^="fold"] :is(.adv-play-words b, .adv-play-words p) { display: inline; }
+  [data-tight^="fold"] .adv-play-words b { margin-right: .5em; }
+  [data-tight^="fold"] .adv-play-choice { padding-block: 1px; }
+  [data-tight^="fold"]:not([data-big]) :is(.adv-play-choice, .adv-play-word, .adv-play-words b, .adv-play-words p) { word-break: normal; }
+  [data-tight^="fold"] .adv-play-yomi { display: inline-block; margin-left: .7em; font-size: .75rem; line-height: 1.25; }
+  [data-tight^="fold"] .adv-play-panel { padding-block: 4px; }
+  [data-tight="fold-none"] .adv-play-head h1 { opacity: 0; }
+  [data-tight="fold-none"] .adv-play-body { position: relative; }
+  [data-tight="fold-none"] .adv-play-body .adv-play-scene[class] { position: static; flex: none; height: 0; min-height: 0; padding: 0; overflow: visible; }
+  [data-tight="fold-none"] :is(.adv-play-back, .adv-play-boss, .adv-play-combo) { display: none; }
+  [data-tight="fold-none"] .adv-play-scene[class] .adv-play-chips[class] { position: absolute; top: -42px; left: 84px; right: auto; margin: 0; }
+  [data-tight="fold-none"] .adv-play-chip { padding-inline: 8px; }
+  [data-tight="fold-none"][data-kind="kj"] .adv-play-panel { gap: 3px; padding-block: 2px; }
+  [data-tight="fold-none"][data-kind="kj"] :is(.adv-play-words, .adv-play-choice) { line-height: 1.2; }
+  [data-tight="fold-none"][data-kind="kj"] .adv-play-words { padding-block: 1px; }
+  [data-tight="fold-none"][data-kind="kj"] .adv-play-word { line-height: 1.15; }
+  [data-tight="fold-none"][data-kind="kj"] .adv-play-choice[class] { grid-template-columns: 17px minmax(0, 1fr); gap: 4px; padding-inline: 4px; }
+  [data-tight="fold-none"][data-kind="kj"] .adv-play-choice-no { min-height: 17px; }
+  [data-tight="fold-none"][data-kind="pf"] .adv-play-words { padding-inline: 8px; font-size: .875rem; line-height: 1.27; }
+  [data-tight="fold-none"][data-kind="pf"] .adv-play-words b { font-size: inherit; }
+  [data-tight="fold-none"][data-kind="pf"] .adv-play-bag { min-height: 30px; font-size: 1.125rem; }
+  [data-tight="fold-none"][data-kind="pf"] .adv-play-bag .adv-play-shard { width: 24px; }
+  /* もう ちがうと分かった答えは、1行だけ残す */
+  [data-tight="fold-none"][data-kind="kj"] .adv-play-choice[aria-disabled="true"] > span:last-child { max-height: 1.2em; overflow: hidden; }
+  [data-tight="fold-none"][data-kind="kj"] :is(.adv-play-words, .adv-play-choice, .adv-play-choice-no) { font-size: .875rem; }
+}
+/* 初代 iPhone SE で Safari の帯が出ている時（320×454）: 数字は電話の並びのまま、けす・0・こたえる を右の列へ */
+@media (max-height: 31rem) and (max-width: 899px) {
+  .adv-play-head { padding-block: 2px; }
+  [data-phase="after"] .adv-play-body .adv-play-scene[data-behind="boss"][class] { min-height: calc(var(--adv-bar) + 104px); }
+  .adv-dialog:has(.adv-play-how) { max-height: calc(100vh - 12px); padding: 6px 14px; }
+  .adv-dialog:has(.adv-play-how) h2 { margin-bottom: 2px; font-size: 1rem; }
+  .adv-dialog:has(.adv-play-how) .adv-dialog-acts { margin-top: 4px; }
+  .adv-play-how { font-size: .9375rem; }
+  .adv-play-how-what { padding: 2px 8px; font-size: .9375rem; line-height: 1.4; }
+  .adv-play-how-primes { margin-top: 0; }
+  .adv-play-how-primes .adv-art { width: 24px; }
+  .adv-play-how-row { margin-top: 2px; }
+  .adv-play-how-foe { max-width: 40px; }
+  .adv-play-how-done { margin-top: 0; font-size: .9375rem; }
+  .adv-play-how ul { margin-top: 4px; }
+  .adv-play-how li { line-height: 1.3; }
+  .adv-play-numbers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .adv-play-digit:nth-child(10) { grid-area: 1 / 4; }
+  .adv-play-digit:nth-child(11) { grid-area: 2 / 4; }
+  .adv-play-send { grid-area: 3 / 4; font-size: min(.9375rem, 4.8vw); }
+  .adv-play-key { min-height: 44px; }
+  .adv-play-key .adv-art { width: min(100%, 36px); }
+  .adv-play-declare { min-height: 46px; }
+  [data-tight^="fold-"] .adv-play-declare { margin-top: 2px; margin-bottom: 0; }
+  [data-tight^="fold-"][data-kind="kj"] .adv-play-panel { gap: 5px; }
+  [data-tight^="fold-"][data-kind="kj"] :is(.adv-play-words, .adv-play-choice) { padding-inline: 7px; font-size: .875rem; line-height: 1.27; }
+  [data-tight^="fold-"][data-kind="kj"] .adv-play-words b { font-size: inherit; }
+  [data-tight^="fold-"][data-kind="kj"] .adv-play-choice { grid-template-columns: 22px minmax(0, 1fr); gap: 6px; min-height: 44px; }
+  [data-tight^="fold-"][data-kind="kj"] .adv-play-choice-no { min-height: 22px; font-size: .875rem; }
+  [data-tight^="fold-"][data-kind="kj"] .adv-play-word { font-size: 1.0625rem; }
+  [data-tight^="fold-"][data-kind="kj"] .adv-play-word[data-long] { font-size: .9375rem; }
 }
 
 @media (min-width: 900px) {
