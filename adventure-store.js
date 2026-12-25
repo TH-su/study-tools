@@ -8,6 +8,7 @@
 // open({storage, now}) → {status, state, fixed}
 //   'new'         何も無かったので新しく作って書いた
 //   'ok'          読めた（fixed は形が合わず既定へ戻した項目の名前。ふつうは空）
+//                 fixed が空でない時は、次の commit が、直す前の文字（corrupt）と1つ前の良い控え（prev へ移す）を残してから書く
 //   'restored'    本体が壊れていた（または本体だけ無かった）ので、1つ前の控えから戻して書いた
 //   'corrupt'     どちらも読めない。何も書き換えない（壊れた中身の写しだけ残す）。state は null
 //   'backup'      本体と1つ前の控えが無く、ほかの控え（day・prev）だけが残っている。何も書かない。state は null
@@ -28,10 +29,10 @@
 //   backup  1つ前の控え・その日の控えを書けなかった時だけ false（本体が書けていれば ok は true）
 // pending() → 書けずに貯めている出来事の数
 // replace(state, now, why:'reset'|'import'|'restore') → {ok, state, problem:null|'invalid'|'full'|'newer'}
-//   丸ごと置き換える（新しい saveId・やりかけは消す）。前の版を prev に残せない時は置き換えない
+//   丸ごと置き換える（新しい saveId・やりかけは消す）。前の版と、今ある bak・day の控えを prev へ残してから置き換える（同じ記録が prev にあれば増やさない）。
+//   残せない時は置き換えない。prev は新しい方から8つまで（古い順に押し出す）
 //   storage が使えない間（open が 'unavailable'）は、メモリの中だけ置き換えて problem:'full'
-//   why が 'restore' の時は、前の版を残すためにほかの控えを消さない（'reset'・'import' は prev を2つまでに片づける）
-// backups() → [{source, at, level, xp, name}]   読める控えの全部。新しい順。source はそのまま restoreFrom へ渡す（'bak'・'day'・'prev:<時刻>'）
+// backups() → [{source, at, level, xp, name}]   読める控えの全部。同じ記録は1つだけ。新しい順。source はそのまま restoreFrom へ渡す（'bak'・'day'・'prev:<時刻>'）
 //   at は控えを取った時刻の ms（分からない時は null で、いちばん後ろ）
 // restoreFrom(source, now) → replace と同じ形（無い・読めない時は problem:'none'）。'prev' は prev の中でいちばん新しい物。now を忘れると 'invalid'
 // exportText() → 書き出す文字（JSON。state が無い時は ''）
@@ -49,7 +50,7 @@
   const BAK = MAIN + '_bak', DAY = MAIN + '_day';
   const TIMES = MAIN + '_times';   // bak・day を取った時刻 {bak, day}
   const PREV = MAIN + '_prev_', CORRUPT = MAIN + '_corrupt_';
-  const PREV_KEEP = 2, CORRUPT_KEEP = 3;
+  const PREV_KEEP = 8, CORRUPT_KEEP = 3;
   const SESSION = 'adv_session_v1', VIEW = 'advcfg_view';
   const VIEWS = ['home', 'map', 'play', 'zukan', 'tower', 'speed', 'settings', 'parent', 'onboard'];
 
@@ -145,14 +146,21 @@
       return a === b || body(a) === body(b);
     }
     // 置き換える前の版を残す。同じ記録の控えがもうあれば、増やさず新しい時刻へ移す。残せたら true
-    function keepPrev(text, now, max) {
+    function keepPrev(text, now) {
       const keys = stamped(PREV);
       if (!keys) return false;
       const twins = keys.filter(k => sameRecord(read(k).text, text));
       if (!write(PREV + stampAfter(PREV, keys, now), text)) return false;
       twins.forEach(remove);
-      keys.filter(k => !twins.includes(k)).slice(max - 1).forEach(remove);
+      keys.filter(k => !twins.includes(k)).slice(PREV_KEEP - 1).forEach(remove);
       return true;
+    }
+    // bak・day は次の保存で上書きされるので、その前に prev へ移しておく。読めない物と、prev にもう同じ記録がある物は何もしない。残せたら true
+    function saveCopy(key, now) {
+      const { text } = read(key);
+      if (parse(text).kind !== 'ok') return true;
+      const keys = stamped(PREV);
+      return Boolean(keys) && (keys.some(k => sameRecord(read(k).text, text)) || keepPrev(text, now));
     }
 
     // 文字を記録として読む。kind は 'none' 無い・'ok'・'newer'・'broken'
@@ -262,7 +270,8 @@
     }
     function backups() {
       if (!storage) return [];
-      return copies().filter(c => c.kind === 'ok').sort((a, b) => (b.at || 0) - (a.at || 0))
+      // 入れかえの時に prev へ移した物は、bak・day にも同じ記録が残っている。時刻の正しい bak・day の方だけを出す
+      return copies().filter((c, i, all) => c.kind === 'ok' && !all.slice(0, i).some(o => o.kind === 'ok' && sameRecord(o.text, c.text))).sort((a, b) => (b.at || 0) - (a.at || 0))
         .map(({ source, at, state: s }) => ({ source, at, level: coreOf(deps).levelFromXp(s.xp).level, xp: s.xp, name: s.name }));
     }
 
@@ -308,7 +317,8 @@
       if (cur.kind === 'ok') {
         // 一部の項目を直して読んだ版は、控えに写さず元の文字を退避する（前の正しい控えを残す）
         if (cur.fixed.length === 0) backup = backUp(cur, now);
-        else if (!keep(CORRUPT, cur.text, now, CORRUPT_KEEP)) return failed();
+        // この後の保存で bak が直した版に置きかわるので、直す前の良い控えも prev へ移しておく
+        else if (!keep(CORRUPT, cur.text, now, CORRUPT_KEEP) || !saveCopy(BAK, now)) return failed();
       }
       if (!write(MAIN, JSON.stringify(next))) return failed();
       state = next;
@@ -327,17 +337,12 @@
       const cur = main.ok ? parse(main.text) : { kind: 'none' };
       if (cur.kind === 'newer') return no('newer');
 
-      // 控えから戻す時は、ほかの控えを押し出さない（まちがった読み込みを重ねた後でも、元の記録を選べるように）
-      const max = why === 'restore' ? Infinity : PREV_KEEP;
-      if (cur.kind === 'ok' && !keepPrev(cur.text, now, max)) return no('full');
+      // 控えは古い順（day → bak → 今の版）に移す。上限で押し出されるのは古い方から
+      if (![DAY, BAK].every(key => saveCopy(key, now))) return no('full');
+      if (cur.kind === 'ok' && !keepPrev(cur.text, now)) return no('full');
       if (cur.kind === 'broken' && !keep(CORRUPT, main.text, now, CORRUPT_KEEP)) return no('full');
       // 保存が消えた・壊れた後は、メモリにある分が最後の正しい版
-      if (cur.kind !== 'ok' && state && !neverSaved && !keepPrev(JSON.stringify(state), now, max)) return no('full');
-      // 控えだけが残っていた時。次の保存が day を上書きするので、その前に移しておく
-      if (status === 'backup') {
-        const day = parse(read(DAY).text);
-        if (day.kind === 'ok' && !keepPrev(day.text, now, Infinity)) return no('full');
-      }
+      if (cur.kind !== 'ok' && state && !neverSaved && !keepPrev(JSON.stringify(state), now)) return no('full');
       const written = main.ok && write(MAIN, JSON.stringify(next));
       if (!written && !neverSaved) return no('full');
       adopt(next);

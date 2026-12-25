@@ -4,7 +4,7 @@
 // （core・speed は window.ADV_CORE・ADV_SPEED か require。tz は UTC からの進みを分で。日本は 540。省くと端末の土地の時刻）。
 //
 // ■ 公開する物
-// newState(now, saveId) → state（形は下の newState のとおり）
+// newState(now, saveId, deps?) → state（形は下の newState のとおり。ステージの数と段の上限は core の RULES から読む）
 // validateState(obj, deps?) → {ok, state, fatal, newer, fixed}
 //   ok     使える。state は形を直した新しい物（形の合わない項目は既定へ戻し、その場所の名前を fixed に並べる）
 //   fatal  全体が壊れている（オブジェクトでない・v が無い・xp が数でない）。newer は v>1。どちらも state は null
@@ -13,23 +13,30 @@
 // applyEvent(state, ev, now, deps?) → {state, rewards, applied}
 //   同じ eid の2度目・知らない type・形の合わない出来事は、何も変えず applied:false。
 //   {type:'answer', eid:'<runId>:<seq>', mode:'stage'|'trial'|'tower'|'review'|'chest', land, d:1..12,
-//    solvedBy:'first'|'retry'|'shown', xp, combo, q, primes:[…], kira, marks:{horn,tail,spot}, card}
-//     xp     倍率（リベンジ1.5倍・★3の後の半分・キラ2倍）まで済んだ数を渡す。state は掛け直さない
+//    solvedBy:'first'|'retry'|'shown', q, primes:[…], kira, marks:{horn,tail,spot}, card}
+//     経験値は入らない（渡しても見ない）。入るのは、クリアした回の runEnd・chest だけ
 //     q      core の問題か questionRef(問題)。1回目で正解でない時と mode:'review' では要る。
 //            残すのは questionRef の形、同じ問題かどうかは questionKey で決める（ことわざは型が違っても見出しが同じなら1件）
 //            review では、出した問題でなく reviewDue で受け取った q を返す（core が作り直せず別の問題を出しても、元の1件が進むように）
 //     primes その数の素因数（同じ素数が2つなら2つ並べる＝core の q.factors）
 //     primes・kira・marks は、解き方を見せた時（shown）は数えない。marks は「その印を持つ生き物だったか」の真偽
 //     card   ことわざの見出し。正解した時（first・retry）だけ札に数える
-//   {type:'runEnd', eid:'<runId>:end', mode:'stage'|'trial'|'tower'|'review', land, stage, floor, cleared, stars, climb, bonusXp, comboMax, ms}
-//     stage・trial は land と stage が要る（trial の stage は「受けた先」）。tower は floor が要る。
-//     climb は塔でのぼる階（runSummary の climb・1 か 2。クリアしたのに無い時は1階）
-//     stage で、いちばん先のステージ（open）をクリアできなければ lands[land].fails を1つ増やし、その国で何かをクリアしたら 0 に戻す
-//     bonusXp は計算済みのおまけ（runSummary の bonusXp）。とちゅうでやめた時は送らない（終えた回数に数えるため）
+//   {type:'runEnd', eid:'<runId>:end', mode:'stage'|'trial'|'tower'|'review', land, stage, floor, cleared, stars, climb, xp, firstCount, comboMax, ms}
+//     cleared・stars・climb・xp・firstCount・comboMax は core の runSummary(run) の値をそのまま渡す。とちゅうでやめた時は送らない（終えた回数に数えるため）
+//     xp は {first, retry, bonus, total}。足すのは total だけで、cleared が true でない時は、数を渡されても足さない。相棒のちからの倍率は core で済み
+//     リベンジで経験値が入るのは、REVIEW_QUESTIONS 問以上を全部いっぱつで解いた回だけで、1日 REVIEW_XP_RUNS_PER_DAY 回まで（あと何回かは summary の reviewXpLeft）
+//     クエストの「いっぱつ」「コンボ」「リベンジ」が進むのは、クリアした回（リベンジは経験値の入った回）の分だけ。firstCount・comboMax で数える。answer では進まない
+//     stage・trial は land と stage が要る（trial の stage は「受けた先」）。tower は floor が要る
+//     climb は塔でのぼる階（1〜相棒のちからの towerSkip。クリアしたのに合わない時は1階）
+//     stage・trial でクリアに届かなければ lands[land].fails を1つ増やし（ボスのほかの、どのステージでも）、その国で何かをクリアしたら 0 に戻す
+//     ボスに届かなければ lands[land].bossFails を1つ増やし、ボスをクリアしたら 0 に戻す（練習のクリアでは戻さない）。
+//     lands[land].practiced は、ボスに届かなかった後に、練習のステージ（ボスの1〜3つ手前）を1度でもクリアしたか（ボスをクリアしたら false に戻す）
 //   {type:'speedEnd', eid, mode:'vs', rival:0..7, strength, shards, won, stars, ms} ／ {…, mode:'solo', level:1..8, shards, ms}
-//     経験値はここで決める。solo も1日の回数と連続日数に数える（クエストの「1回 かとう」は vs だけ）
+//     経験値はここで決める（vs は勝った時だけ）。solo も1日の回数と連続日数に数える（クエストの「1回 かとう」は vs だけ）
 //     strength（'easy'|'normal'|'hard'）は、勝った中でいちばん強い物を speed.rivals[i].beat に残す（ADV_SPEED.suggestStrength が読む。省いてもよい）
-//   {type:'chest', eid, land, stage, solved}      ready のたからばこだけ開く。おまけ（core の CHEST_BONUS）はここで足すので、chest では runEnd を送らない
+//   {type:'chest', eid, land, stage, solved, xp}  ready のたからばこだけ開く。solved・xp は runSummary の cleared・xp（いっぱつの時だけ入り、クエストの「いっぱつ」も1つ進む）。chest では runEnd を送らない
+//   runEnd・speedEnd の後（塔が開いた出来事でも）、塔が開いていれば tower.floor を core の towerStartFloor(4つの国のちからの平均) まで引き上げる（下げない・rewards には出ない）
+//   経験値のうち、対戦・クエストの分には、相棒のちから（xpMul）をここで掛ける
 //   {type:'settings', eid, patch}                 決まった値だけ通す。cpu（あいての強さ）は今は使っていない: 強さは対戦の前に相手ごとに選ぶ。
 //     前の記録をそのまま読めるように、形だけ残してある
 //   {type:'profile', eid, name, onboarded}        どちらか片方でもよい。name は NAME_MAX（12）文字まで（前の上限の20文字までの名前は、切らずに読む）
@@ -42,15 +49,18 @@
 //   {type:'levelup',from,to} {type:'title',no} {type:'evolve',from,to}   いつもこの後。1つの出来事で1度だけ
 //     no は core の titleFor(level).no（1〜11・1始まり）、evolve の from・to は core の companionFormFor（1〜6・1始まり）
 //     rival は記録・出来事・rewards のどれも 0〜7（0始まり・ADV_SPEED.RIVALS と同じ）
-//   {type:'unlock',what:'speed'|'trial'|'tower'|'rival'|'stage',land,stage,rival}
+//   {type:'unlock',what:'speed'|'trial'|'tower'|'solo'|'rival'|'stage',land,stage,rival}
 //
 // summary(state, now, deps?) → ホームが描く値
-//   {day, xp, level, into, need, title, form, unlocks:{speed,trial,tower}, rivalsOpen:[8], reviewDue:n,
+//   {day, xp, level, into, need, title, form, unlocks:{speed,trial,tower,solo}, rivalsOpen:[8], reviewDue:n, reviewXpLeft:n,
 //    quests:[{id,text,progress,goal,done}], questAll, streak:{count,best,tickets,today,broken},
 //    today:{xp,solved,first,plays,ms}, next, limitReached, rank, weak}
 //   title・form は core の titleFor・companionFormFor の答えのまま。streak.today は今日の分が済んだか、broken は切れて 0 に見える時
-// nextTarget(state) → {kind:'stage',land,stage} ／ {kind:'tower',floor}
-//   続けて2回クリアできなかった国では練習先 {kind:'stage',land,stage,practice:true,reason:'boss'|'stage'}（ふだんは practice・reason の項目が無い）
+//   reviewXpLeft は、今日あと何回リベンジで経験値が入るか
+// nextTarget(state, deps?) → {kind:'stage',land,stage} ／ {kind:'tower',floor}
+//   続けて2回クリアに届かなかった国では、いちばん先のステージを「やさしい回」で {…,assist:true}（startRun へそのまま渡す）。
+//   ボスに2回から届かなくて、まだ練習していない時は {kind:'stage',land,stage:5〜7,practice:true,reason:'boss'}（練習でも続けて2回届かなければ assist:true も付く）。
+//   練習を1度クリアしたら、その後はずっとボスで、4回から {…,stage:8,assist:true}。ふだんは practice・reason・assist の項目が無い
 // secrets(state) → {horn,tail,spot,eyes}（各 {open,count,need}。eyes の count は開いた数で、need は3） ／ NAME_MAX ／ SECRET_AT
 // reviewDue(state, now, deps?) → 期限の来たリベンジ [{id,land,d,q,due,step}]
 //   q は core の questionRef の形。startRun へは questions: 一覧.map(r => r.q) で渡す
@@ -62,7 +72,7 @@
 
   /* ---------- 決まりの値 ---------- */
   const LANDS = ['pf', 'mul', 'dl', 'kj'];
-  const STAGES = 8, D_MAX = 12, RIVAL_COUNT = 8, SOLO_LEVELS = 8;
+  const RIVAL_COUNT = 8, SOLO_LEVELS = 8;   // ステージの数と段の上限は core の RULES（STAGES・D_MAX）
   const PRIME_MAX = 997;
   const EVENT_XP_MAX = 2000, COUNT_MAX = 1e9, FLOOR_MAX = 99999;
   const APPLIED_MAX = 300, REVIEW_MAX = 60, DAYS_KEEP = 400;
@@ -77,7 +87,8 @@
   const MARKS = ['horn', 'tail', 'spot'];
   const SOLVED = ['first', 'retry', 'shown'];
   const STRENGTHS = ['easy', 'normal', 'hard'];   // 弱い順
-  const STUCK_AT = 2;   // 続けてこの回数クリアできなかったら、手前の練習先を勧める
+  const STUCK_AT = 2, BOSS_ASSIST_AT = 4;   // 続けてこの回数クリアできなかったら、やさしい回（ボスは練習を1度はさみ、BOSS_ASSIST_AT からやさしい回）を勧める
+  const PRACTICE_BACK = [1, 2, 3];          // ボスの練習先は、ボスの1〜3つ手前。★が同じなら近い方
   const CHEST = ['none', 'ready', 'done'];
   const ANSWER_MODES = ['stage', 'trial', 'tower', 'review', 'chest'];
   const RUN_MODES = ['stage', 'trial', 'tower', 'review'];
@@ -93,11 +104,11 @@
   //   can は、その日に達成できるか（x は {state, due, unlocks}）
   const QUESTS = [
     { id: 'stage2', text: 'ステージを 2つ クリアしよう', goal: 2, cost: { stage: 2 } },
-    { id: 'first10', text: 'いっぱつ せいかいを 10回', goal: 10, cost: { stage: 3 } },
-    { id: 'combo5', text: 'いっぱつを 5回 つづけよう', goal: 5, cost: { stage: 1 } },
+    { id: 'first10', text: 'クリアした ぼうけんで いっぱつを 10回', goal: 10, cost: { stage: 3 } },
+    { id: 'combo5', text: 'クリアした ぼうけんで いっぱつを 5回 つづけよう', goal: 5, cost: { stage: 1 } },
     { id: 'lands2', text: 'ちがう国を 2つ ぼうけんしよう', goal: 2, cost: { stage: 2 } },
     { id: 'star3', text: 'あたらしく ★3を 1つ とろう', goal: 1, cost: { stage: 1 }, can: x => hasStarToWin(x.state) },
-    { id: 'review3', text: 'リベンジを 3問 やってみよう', goal: 3, cost: { review: 1 }, can: x => x.due >= 3 },
+    { id: 'review3', text: 'リベンジを 1回 せいこうさせよう', goal: 1, cost: { review: 1 }, can: x => x.due >= 3 },
     { id: 'speed1', text: '素数スピードで 1回 かとう', goal: 1, cost: { vs: 1 }, can: x => x.unlocks.speed },
     { id: 'tower1', text: 'むげんの塔を 1階 のぼろう', goal: 1, cost: { tower: 1 }, can: x => x.unlocks.tower }
   ];
@@ -139,14 +150,15 @@
   const isDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(dayMs(v)) && utcKey(dayMs(v)) === v;
 
   /* ---------- 形 ---------- */
-  const newDay = () => ({ xp: 0, solved: 0, first: 0, plays: 0, ms: 0, lands: [], quests: { ids: [], prog: {}, done: [], all: false } });
+  const newDay = () => ({ xp: 0, solved: 0, first: 0, plays: 0, ms: 0, reviewXp: 0, lands: [], quests: { ids: [], prog: {}, done: [], all: false } });
 
-  function newState(now, saveId) {
+  function newState(now, saveId, deps) {
+    const { STAGES } = coreOf(deps).RULES;
     const lands = {};
     for (const land of LANDS) {
       const stages = {};
       for (let s = 1; s <= STAGES; s++) stages[s] = { stars: 0, clears: 0, chest: 'none' };
-      lands[land] = { open: 1, fails: 0, stages };
+      lands[land] = { open: 1, fails: 0, bossFails: 0, practiced: false, stages };
     }
     return {
       v: 1, saveId, createdAt: now, name: '', onboarded: false, xp: 0,
@@ -175,6 +187,7 @@
     if (typeof xp !== 'number' || Number.isNaN(xp)) return bad(false);
 
     const core = coreOf(deps);
+    const { STAGES, D_MAX } = core.RULES;
     const fixed = [];
     // 合えばそのまま、合わなければ既定にして場所を控える
     const pick = (o, key, ok, dflt, where) => {
@@ -207,8 +220,8 @@
       return out;
     };
 
-    const base = newState(0, '');
-    const s = newState(count(obj, 'createdAt', 0, '', Number.MAX_SAFE_INTEGER), pick(obj, 'saveId', x => isKey(x, KEY_MAX), 'fixed', ''));
+    const base = newState(0, '', deps);
+    const s = newState(count(obj, 'createdAt', 0, '', Number.MAX_SAFE_INTEGER), pick(obj, 'saveId', x => isKey(x, KEY_MAX), 'fixed', ''), deps);
     s.name = pick(obj, 'name', x => typeof x === 'string' && Array.from(x).length <= NAME_READ_MAX, '', '');
     s.onboarded = flag(obj, 'onboarded', false, '');
     s.xp = Math.floor(Math.min(Math.max(xp, 0), COUNT_MAX));
@@ -230,7 +243,8 @@
       }
       // open だけが壊れた時に、クリアした先が閉まらないようにする
       s.lands[land].open = Math.max(reached, pick(l, 'open', x => isInt(x, 1, STAGES), 1, at));
-      s.lands[land].fails = added(l, 'fails', 0, () => count(l, 'fails', 0, at));
+      for (const k of ['fails', 'bossFails']) s.lands[land][k] = added(l, k, 0, () => count(l, k, 0, at));
+      s.lands[land].practiced = added(l, 'practiced', false, () => flag(l, 'practiced', false, at));
     }
     s.last.land = oneOf(child(obj, 'last', ''), 'land', LANDS, 'pf', 'last.');
     const tower = child(obj, 'tower', '');
@@ -266,6 +280,7 @@
       for (const k of Object.keys(src)) if (isKey(k, KEY_MAX)) prog[k] = count(src, k, 0, qw + 'prog.');
       return {
         xp: count(d, 'xp', 0, w), solved: count(d, 'solved', 0, w), first: count(d, 'first', 0, w), plays: count(d, 'plays', 0, w), ms: count(d, 'ms', 0, w),
+        reviewXp: added(d, 'reviewXp', 0, () => count(d, 'reviewXp', 0, w)),
         lands: rows(d, 'lands', w, x => (LANDS.includes(x) ? x : null)),
         quests: { ids: words(qs, 'ids', qw), prog, done: words(qs, 'done', qw), all: flag(qs, 'all', false, qw) }
       };
@@ -308,7 +323,7 @@
   /* ---------- リベンジ ---------- */
   // 問題の形を確かめ、残す中身と番号にする。合わなければ null
   function readQuestion(core, land, q) {
-    if (!isObj(q) || q.land !== land || !isInt(q.d, 1, D_MAX)) return null;
+    if (!isObj(q) || q.land !== land || !isInt(q.d, 1, core.RULES.D_MAX)) return null;
     const usable = {
       pf: () => isInt(q.n, 2, COUNT_MAX),
       kj: () => isKey(q.t, KEY_MAX) && isKey(q.form, KEY_MAX),
@@ -366,9 +381,6 @@
   }
 
   function rollDay(s, today, core) {
-    // 時計が大きく進んだ後に戻された時、リベンジが先の日付に縛られないようにする
-    const latest = addDays(today, REVIEW_GAPS[REVIEW_GAPS.length - 1]);
-    for (const r of s.review) if (r.due > latest) r.due = latest;
     if (!own(s.days, today)) s.days[today] = newDay();
     // 時計がずれている時に消しすぎないよう、日付の遠さでなく件数で片づける
     const others = Object.keys(s.days).filter(k => k !== today).sort();
@@ -378,10 +390,10 @@
   }
 
   /* ---------- レベルで決まる物（core の答えの形に触るのは、この区画だけ） ---------- */
-  const LEVEL_UNLOCKS = ['speed', 'trial', 'tower'];
+  const LEVEL_UNLOCKS = ['speed', 'trial', 'tower', 'solo'];
   const levelOf = (core, xp) => core.levelFromXp(xp).level;
   function unlocksOf(core, xp) {
-    const open = { speed: false, trial: false, tower: false };
+    const open = { speed: false, trial: false, tower: false, solo: false };
     for (let l = levelOf(core, xp); l >= 1; l--) for (const what of core.unlocksAt(l)) if (LEVEL_UNLOCKS.includes(what)) open[what] = true;
     return open;
   }
@@ -396,11 +408,13 @@
     return out;
   }
 
-  /* ---------- 出来事の中で使う共通の動き（c は {s, day, today, rewards, core, deps}） ---------- */
+  /* ---------- 出来事の中で使う共通の動き（c は {s, day, today, rewards, core, deps, perks, ended}） ---------- */
   function gainXp(c, n) {
     c.s.xp = Math.min(c.s.xp + n, COUNT_MAX);
     c.day.xp += n;
   }
+  // 相棒のちから（xpMul）を掛ける。クリアした回の経験値は core で済んでいるので通さない
+  const boosted = (c, n) => c.core.withPerk(n, c.perks.xpMul);
   function giveXp(c, n) {
     if (n <= 0) return;
     gainXp(c, n);
@@ -409,20 +423,28 @@
   // クエストの進み。達成は1度だけ
   function quest(c, id, value) {
     const qs = c.day.quests;
-    if (!qs.ids.includes(id) || qs.done.includes(id)) return;
+    if (value <= 0 || !qs.ids.includes(id) || qs.done.includes(id)) return;
     const { goal } = questOf(id);
     qs.prog[id] = Math.min(goal, Math.max(qs.prog[id] || 0, value));
     if (qs.prog[id] < goal) return;
     qs.done.push(id);
-    gainXp(c, QUEST_XP);
-    c.rewards.push({ type: 'quest', id, xp: QUEST_XP });
+    const xp = boosted(c, QUEST_XP);
+    gainXp(c, xp);
+    c.rewards.push({ type: 'quest', id, xp });
     if (!qs.all && qs.ids.every(x => qs.done.includes(x))) {
       qs.all = true;
-      gainXp(c, QUEST_ALL_XP);
-      c.rewards.push({ type: 'questAll', xp: QUEST_ALL_XP });
+      const all = boosted(c, QUEST_ALL_XP);
+      gainXp(c, all);
+      c.rewards.push({ type: 'questAll', xp: all });
     }
   }
-  const questAdd = (c, id) => quest(c, id, (c.day.quests.prog[id] || 0) + 1);
+  const questAdd = (c, id, n = 1) => quest(c, id, (c.day.quests.prog[id] || 0) + n);
+  // 解けた中身で進むクエスト。クリアした回の終わりだけが呼ぶ（クリアしなくても進むと、経験値の抜け道になる）
+  function questRun(c, { first, comboMax, review }) {
+    questAdd(c, 'first10', first);
+    quest(c, 'combo5', comboMax);
+    if (review) questAdd(c, 'review3');
+  }
 
   // 今日の分を数えたらどうなるか。今日の分が済んでいれば null
   function streakPlan(st, today) {
@@ -452,8 +474,17 @@
     });
   }
   function endPlay(c, ev) {
+    c.ended = true;
     c.day.plays += 1;
     c.day.ms += amount(ev.ms, RUN_MS_MAX);
+    // 時計が大きく進んだ後に戻された時、リベンジが先の日付に縛られないようにする。直すのは遊びを終えた時だけ（countStreak と同じ理由）
+    const latest = addDays(c.today, REVIEW_GAPS[REVIEW_GAPS.length - 1]);
+    for (const r of c.s.review) if (r.due > latest) r.due = latest;
+  }
+  // 塔のはじめの階を、ちからに合う階まで引き上げる
+  function liftTower(s, core) {
+    const mean = LANDS.reduce((sum, land) => sum + s.rating[land], 0) / LANDS.length;
+    s.tower.floor = Math.max(s.tower.floor, core.towerStartFloor(mean));
   }
 
   /* ---------- 出来事（形が合わなければ false を返し、何も変えない） ---------- */
@@ -461,7 +492,7 @@
     answer(c, ev) {
       const { s, day, rewards } = c;
       const land = ev.land, first = ev.solvedBy === 'first', shown = ev.solvedBy === 'shown', review = ev.mode === 'review';
-      if (!ANSWER_MODES.includes(ev.mode) || !LANDS.includes(land) || !isInt(ev.d, 1, D_MAX) || !SOLVED.includes(ev.solvedBy)) return false;
+      if (!ANSWER_MODES.includes(ev.mode) || !LANDS.includes(land) || !isInt(ev.d, 1, c.core.RULES.D_MAX) || !SOLVED.includes(ev.solvedBy)) return false;
       const question = readQuestion(c.core, land, ev.q);
       if (!question && (review || !first)) return false;
 
@@ -472,7 +503,6 @@
       if (first) stat.first += 1;
       if (ev.mode !== 'chest') s.rating[land] = c.core.updateRating(s.rating[land], first, ev.d);
 
-      giveXp(c, amount(ev.xp, EVENT_XP_MAX));
       if (!first) putReview(s, land, question, c.today);
       else if (review) stepReview(s, question.id, c.today, rewards);
       if (!shown) {   // 解き方を見せて次へ進んだ問題では、図鑑も印も進めない
@@ -484,9 +514,6 @@
         }
         if (isKey(ev.card, KEY_MAX)) takeCard(c, ev.card, first);
       }
-      if (first) questAdd(c, 'first10');
-      quest(c, 'combo5', amount(ev.combo, COUNT_MAX));
-      if (review && !shown) questAdd(c, 'review3');   // 解き方を見ただけでは進まない
       return true;
     },
 
@@ -494,23 +521,25 @@
       const { s, day, rewards } = c;
       const mode = ev.mode, onMap = mode === 'stage' || mode === 'trial', cleared = ev.cleared === true;
       if (!RUN_MODES.includes(mode)) return false;
-      if (onMap && !(LANDS.includes(ev.land) && isInt(ev.stage, 1, STAGES))) return false;
+      if (onMap && !(LANDS.includes(ev.land) && isInt(ev.stage, 1, c.core.RULES.STAGES))) return false;
       if (mode === 'tower' && !isInt(ev.floor, 1, FLOOR_MAX)) return false;
 
       endPlay(c, ev);
-      giveXp(c, amount(ev.bonusXp, EVENT_XP_MAX));
+      const { BOSS_STAGE, REVIEW_QUESTIONS, REVIEW_XP_RUNS_PER_DAY } = c.core.RULES;
+      const xp = xpTotal(ev), first = amount(ev.firstCount, COUNT_MAX), review = mode === 'review';
+      const counts = cleared && (!review || (xp > 0 && first >= REVIEW_QUESTIONS && day.reviewXp < REVIEW_XP_RUNS_PER_DAY));
+      if (counts) giveXp(c, xp);
+      if (counts && review) day.reviewXp += 1;
       if (onMap) {
         s.last.land = ev.land;
         // 全部まちがえても経験値が入らないよう、クリアした国だけを数える
         if (cleared && !day.lands.includes(ev.land)) day.lands.push(ev.land);
-        const l = s.lands[ev.land];
-        if (cleared) l.fails = 0;
-        else if (mode === 'stage' && ev.stage === l.open) l.fails = Math.min(l.fails + 1, COUNT_MAX);
+        countFails(s.lands[ev.land], mode === 'stage' ? BOSS_STAGE - ev.stage : null, cleared);
       }
       if (mode === 'stage' && cleared) clearStage(c, ev);
       if (mode === 'trial' && cleared) openStage(c, ev.land, ev.stage);
       if (mode === 'tower' && cleared) {
-        const reached = Math.min(ev.floor + (ev.climb === 2 ? 2 : 1), FLOOR_MAX);
+        const reached = Math.min(ev.floor + (isInt(ev.climb, 1, c.perks.towerSkip) ? ev.climb : 1), FLOOR_MAX);
         const floor = Math.max(s.tower.floor, reached);
         s.tower.best = Math.max(s.tower.best, reached - 1);   // とびのぼりで通りこした階も、のぼった階に数える
         if (floor > s.tower.floor) rewards.push({ type: 'towerUp', floor, best: s.tower.best });
@@ -518,8 +547,8 @@
         questAdd(c, 'tower1');
       }
       countStreak(c);
-      if (onMap) quest(c, 'lands2', day.lands.length);
-      quest(c, 'combo5', amount(ev.comboMax, COUNT_MAX));
+      if (onMap && cleared) quest(c, 'lands2', day.lands.length);
+      if (counts) questRun(c, { first, comboMax: amount(ev.comboMax, COUNT_MAX), review });
       return true;
     },
 
@@ -529,7 +558,7 @@
       const xpOf = more => amount(speedOf(c.deps).speedXp({ mode: ev.mode, shards: ev.shards, ...more }), EVENT_XP_MAX);
       if (ev.mode === 'solo') {
         if (!isInt(ev.level, 1, SOLO_LEVELS)) return false;
-        giveXp(c, xpOf({}));
+        giveXp(c, boosted(c, xpOf({})));
         s.speed.soloBest[ev.level] = Math.max(own(s.speed.soloBest, ev.level) || 0, ev.shards);
         endPlay(c, ev);
         countStreak(c);
@@ -540,7 +569,7 @@
       const rival = own(s.speed.rivals, ev.rival) || (s.speed.rivals[ev.rival] = { wins: 0, losses: 0, stars: 0 });
       const firstWin = won && rival.wins === 0;
       endPlay(c, ev);
-      giveXp(c, xpOf({ rival: ev.rival, won, firstWin, replayHalf: rival.stars === 3 }));
+      giveXp(c, boosted(c, xpOf({ rival: ev.rival, won, firstWin, replayHalf: rival.stars === 3 })));
       if (won) {
         rival.wins += 1;
         rival.stars = Math.max(rival.stars, amount(ev.stars, 3));
@@ -553,11 +582,14 @@
     },
 
     chest(c, ev) {
-      if (!LANDS.includes(ev.land) || !isInt(ev.stage, 1, STAGES)) return false;
+      if (!LANDS.includes(ev.land) || !isInt(ev.stage, 1, c.core.RULES.STAGES)) return false;
       const stage = c.s.lands[ev.land].stages[ev.stage];
       if (stage.chest !== 'ready') return false;
       stage.chest = 'done';
-      if (ev.solved === true) giveXp(c, c.core.CHEST_BONUS);
+      if (ev.solved === true) {
+        giveXp(c, xpTotal(ev));
+        questRun(c, { first: 1, comboMax: 1 });
+      }
       return true;
     },
 
@@ -576,6 +608,7 @@
     }
   };
 
+  const xpTotal = ev => amount(isObj(ev.xp) ? ev.xp.total : 0, EVENT_XP_MAX);
   function takePrimes(c, ev) {
     const { s, today, rewards } = c;
     const list = (Array.isArray(ev.primes) ? ev.primes : []).filter(p => isInt(p, 2, PRIME_MAX) && c.core.isPrime(p));
@@ -605,6 +638,17 @@
       card.lastDay = today;
     }
   }
+  // back はボスの何手前か（ボスは 0・ちからだめしは null）
+  function countFails(l, back, cleared) {
+    if (cleared) {
+      l.fails = 0;
+      if (back === 0) Object.assign(l, { bossFails: 0, practiced: false });
+      else if (l.bossFails > 0 && PRACTICE_BACK.includes(back)) l.practiced = true;
+      return;
+    }
+    if (back === 0) l.bossFails = Math.min(l.bossFails + 1, COUNT_MAX);
+    else l.fails = Math.min(l.fails + 1, COUNT_MAX);
+  }
   function openStage(c, land, stage) {
     const l = c.s.lands[land];
     if (stage <= l.open) return;
@@ -623,7 +667,7 @@
       st.chest = 'ready';
       c.rewards.push({ type: 'chestReady', land, stage });
     }
-    openStage(c, land, Math.min(stage + 1, STAGES));
+    openStage(c, land, Math.min(stage + 1, c.core.RULES.STAGES));
     questAdd(c, 'stage2');
     if (newThree) questAdd(c, 'star3');
   }
@@ -635,13 +679,12 @@
     const s = clone(state);
     const today = dayKey(now, deps && deps.tz);
     rollDay(s, today, core);   // 出来事の中身より先に。クエストは、朝のホームに出ていた3つと同じになる
-    const c = { s, day: s.days[today], today, rewards: [], core, deps };
+    const c = { s, day: s.days[today], today, rewards: [], core, deps, perks: core.perks(levelOf(core, state.xp)), ended: false };
     if (!HANDLERS[ev.type](c, ev)) return nothing;
     s.applied = [...s.applied, ev.eid].slice(-APPLIED_MAX);
     const levels = levelRewards(core, state.xp, s.xp);
-    if (levels.some(r => r.type === 'unlock' && r.what === 'tower') && s.tower.best === 0) {
-      s.tower.floor = core.towerStartFloor(LANDS.reduce((sum, land) => sum + s.rating[land], 0) / LANDS.length);
-    }
+    const towerOpened = levels.some(r => r.type === 'unlock' && r.what === 'tower');
+    if (towerOpened || (c.ended && unlocksOf(core, s.xp).tower)) liftTower(s, core);
     return { state: s, rewards: [...c.rewards, ...levels], applied: true };
   }
 
@@ -659,16 +702,19 @@
     return dueOn(s, today);
   }
 
-  // つまずいている時の練習先。つまずいていない時と、手前の無いステージ1では null
-  function practiceFor({ open, fails, stages }, land) {
-    if (fails < STUCK_AT || open === 1) return null;
-    const isBoss = open === STAGES;
-    const stage = isBoss ? [7, 6, 5].reduce((a, b) => (stages[b].stars < stages[a].stars ? b : a)) : open - 1;
-    return { kind: 'stage', land, stage, practice: true, reason: isBoss ? 'boss' : 'stage' };
+  // その国の次の行き先。つまずいている時は、やさしい回か練習先になる
+  function targetIn({ open, fails, bossFails, practiced, stages }, land, { BOSS_STAGE }) {
+    const easy = (target, on) => (on ? { ...target, assist: true } : target);
+    const target = { kind: 'stage', land, stage: open }, stuck = fails >= STUCK_AT;
+    if (open !== BOSS_STAGE) return easy(target, stuck);
+    if (bossFails < STUCK_AT || practiced) return easy(target, bossFails >= BOSS_ASSIST_AT);
+    const stage = PRACTICE_BACK.map(back => BOSS_STAGE - back).reduce((a, b) => (stages[b].stars < stages[a].stars ? b : a));
+    return easy({ ...target, stage, practice: true, reason: 'boss' }, stuck);   // 練習でもつまずいた子が、ここから出られなくならないように
   }
-  function nextTarget(state) {
+  function nextTarget(state, deps) {
+    const { RULES } = coreOf(deps);
     const left = land => state.lands[land].stages[state.lands[land].open].clears === 0;
-    const go = land => practiceFor(state.lands[land], land) || { kind: 'stage', land, stage: state.lands[land].open };
+    const go = land => targetIn(state.lands[land], land, RULES);
     if (left(state.last.land)) return go(state.last.land);
     const rest = LANDS.filter(left).sort((a, b) => state.lands[a].open - state.lands[b].open);   // 同じなら LANDS の順のまま
     return rest.length ? go(rest[0]) : { kind: 'tower', floor: state.tower.floor };
@@ -697,9 +743,9 @@
   function rankName(state) {
     const dan = Math.min(9999, Math.floor(state.tower.best / 10));
     if (dan >= 1) return dan === 1 ? '初段' : kanji(dan) + '段';
-    let top = 0;
-    for (const land of LANDS) for (let i = 1; i <= STAGES; i++) if (state.lands[land].stages[i].clears > 0) top = Math.max(top, i);
-    return top === 0 ? 'みならい' : (9 - top) + '級';
+    const cleared = LANDS.flatMap(land => Object.entries(state.lands[land].stages)).filter(([, st]) => st.clears > 0).map(([i]) => Number(i));
+    // いちばん上のステージをクリアすると 1級
+    return cleared.length ? (Object.keys(state.lands.pf.stages).length + 1 - Math.max(...cleared)) + '級' : 'みならい';
   }
 
   function weakList(state) {
@@ -731,6 +777,7 @@
       day: today, xp: s.xp, level, into, need, title: core.titleFor(level), form: core.companionFormFor(level),
       unlocks, rivalsOpen: Array.from({ length: RIVAL_COUNT }, (_, i) => rivalOpenWith(s, i, unlocks)),
       reviewDue: dueOn(s, today).length,
+      reviewXpLeft: Math.max(0, core.RULES.REVIEW_XP_RUNS_PER_DAY - day.reviewXp),
       quests: day.quests.ids.map(id => {
         const { text, goal } = questOf(id);
         return { id, text, progress: day.quests.prog[id] || 0, goal, done: day.quests.done.includes(id) };
@@ -738,7 +785,7 @@
       questAll: day.quests.all,
       streak: { count: broken ? 0 : s.streak.count, best: s.streak.best, tickets: s.streak.tickets, today: plan === null, broken },
       today: { xp: day.xp, solved: day.solved, first: day.first, plays: day.plays, ms: day.ms },
-      next: nextTarget(s),
+      next: nextTarget(s, deps),
       limitReached: s.settings.dailyLimit > 0 && day.plays >= s.settings.dailyLimit,
       rank: rankName(s), weak: weakList(s)
     };

@@ -5,12 +5,15 @@
 //
 // ■ 公開する物
 // RIVALS[0..7]  {base, jitter, miss, dMin, dMax, hints}  反応の基準ms・ばらつき・おてつきの率・出る数の段の幅・体の印（つの・しっぽ・星）を出す相手か
-// GOAL / LIMIT_MS{vs,solo} / COUNT_MS / GAP_MS / FREEZE_MS / GRACE_MS / MIN_REACTION_MS / MISS_GIFT_EVERY / DOUBLE_TAP_MS   決まりの値
-//   MISS_GIFT_EVERY  おてつきがこの回数になるたび、おてつきした側のかけら1こが相手にわたる（自分−1・相手＋1。コンピュータも同じ）。
-//                    自分が0この時は、0のまま相手だけ＋1
+// GOAL / LIMIT_MS{vs,solo} / COUNT_MS / RESUME_COUNT_MS / GAP_MS / FREEZE_MS / GRACE_MS / MIN_REACTION_MS / MISS_GIFT_EVERY / DOUBLE_TAP_MS / PAUSE_FREE / PAUSE_COST   決まりの値
+//   PAUSE_FREE       「とめる」が、ただで使える回数（1）。次からは、止めるたびに相手に PAUSE_COST こ（2）入る（ひとりの時は、自分の分が減る。0より下がらない）。
+//                    数を見て止め、かんたんな数が出るまで引き直すのを防ぐため。はじめの秒読み（まだ数を見ていない）で止めた分は数えない
+//   RESUME_COUNT_MS  「とめる」から戻った後の秒読み。止めた時の数は捨て、秒読みの後に新しい数を出す（止めている間に考えた答えは使えない）
+//   MISS_GIFT_EVERY  いつも 1。おてつき1回ごとに、おてつきした側のかけら1こが相手にわたる（自分−1・相手＋1。コンピュータも同じ）。
+//                    自分が0この時は、0のまま相手だけ＋1。ひとりの時は、自分の1こが減るだけ（0より下がらない）
 //   GRACE_MS         相手が取って数が変わってからこの間は、「前の数なら正しかった手」を見のがす。自分で取った直後は見のがさない
 //   DOUBLE_TAP_MS    自分で取ってからこの間（ちょうどを含む）の同じキーは、今の数で正しくても、点にも罰にもしない（指のふるえ・二重の反応よけ）
-// 出る数には、同じ素数で3回以上続けて割れる数（8・24・54 など）は無い
+// 出る数には、同じ素数で3回以上続けて割れる数（8・24・54 など）は無い。ひとりの時は、左のキーから順に押すだけで得をする数（6・20・30 など）も無い
 //
 // speedInit({mode:'vs', rival:0..7, strength:'easy'|'normal'|'hard', seed}, deps?) → state
 // speedInit({mode:'solo', level:1..8, seed}, deps?) → state      phase は count（start が来るまで時間は進まない）
@@ -22,6 +25,7 @@
 //          step は「押した時に見えていた数の番号」＝ speedView(…).step（CPU の手は plan.step）
 //   phase  count 秒読み → play ⇄ gap 次の数までの間 ／ paused 止め ／ done 終わり
 //          時間で変わる物（秒読みの終わり・次の数・打ち切り）は tick が届いた時に動く
+//          resume の後は count（はじめの秒読みの途中で止めた時は、その続き）。残り時間と おてつきの休みは、次の数が出るまで減らない
 //   cpu    'replan' の時は、予約してある CPU の手を捨てて speedCpuPlan を呼び直す。null の時は予約に触らない
 //
 // fx の種類（起きた順）
@@ -30,9 +34,12 @@
 //   {type:'take', who, by, p, rem, point, step}   かけらを1こ取った。by は 'tap'|'declare'、p は取った素数、rem は残り、point は取った人の点
 //   {type:'clear', who, n}                        数 n を割り切った（最後の1こを取ったのが who）
 //   {type:'miss', who, by, p, rem}                おてつき。by が 'declare' の時 p は null
-//   {type:'gift', to:'you'|'cpu', taken}          おてつきの罰で、to に1こ渡った。taken は、おてつきした側の持ち分から実際に1こ減ったか（0この時は false）（miss のすぐ後。渡して10こになれば続けて done）。ひとりの時と延長の間は無い
+//   {type:'gift', to:'you'|'cpu'|'none', taken}   おてつきの罰（miss のすぐ後）。to に1こ渡った。'none' はひとりの時で、1こ くだけて消える
+//                                                 taken は、おてつきした側の持ち分から実際に1こ減ったか（0この時は false）。渡して10こになれば続けて done。延長の間は無い
 //   {type:'overtime'}                             90秒で同点。次の1こを取った方の勝ち
-//   {type:'pause'} / {type:'resume'}
+//   {type:'pauseCost', to:'cpu'|'none', n}        PAUSE_FREE 回をこえて止めた分（pause のすぐ前）。'cpu' は相手に n こ入った（10こまで）。'none' はひとりの時で、
+//                                                 自分の n こが減った（0この時は 0）。相手が10こになった時と延長の間は、止まらずに done が続く（pause は出ない）
+//   {type:'pause'} / {type:'resume'}              resume のすぐ後に count（2・1）が続く
 //   {type:'done'}                                 終わり。中身は speedResult で読む
 //   罰なしで捨てた手（古い番号・相手が取って 250ms の間の「前の数なら正しかった手」・自分で取って 80ms の間の同じキー・おてつきの間）は fx を出さない
 //
@@ -43,10 +50,10 @@
 //   残りが素数の時は 2.6（ただし残りが 2・3・5・7 なら、その素数の倍率のまま）
 //   delay は state の最後の出来事の時刻からの ms。speedStep のすぐ後に呼ぶ。打つ手が無い時（play 以外・solo）は null＝何も予約しない
 //
-// speedView(state, t) → {mode, rival, phase, hidden, n, rem, step, keys, me, cpu, misses:{you,cpu}, freeze:{me,cpu}, timeLeft, overtime, countdown}
+// speedView(state, t) → {mode, rival, phase, hidden, n, rem, step, keys, me, cpu, freeze:{me,cpu}, timeLeft, overtime, countdown, pauseCosts}
 //   hidden が true の間（秒読み・止め）は数を出さない（n・rem は null）。freeze・timeLeft は ms。countdown は 3・2・1、秒読みでない時は 0
+//   pauseCosts は、つぎに止めると PAUSE_COST こ動くか（止めている画面の「つぎに とめると…」に使う）
 //   rival は RIVALS の番号（solo では level−1）
-//   misses は、あと何回おてつきすると相手に1こ渡すか（1〜MISS_GIFT_EVERY）
 //
 // speedResult(state) → vs {done, won, me, cpu, margin, stars, timeUp, advice, ms} ／ solo {done, shards, ms}
 //   ms は対戦していた時間（整数。次の数までの間は含み、秒読みと止めていた時間は除く）。speedEnd.ms にそのまま渡す
@@ -56,19 +63,21 @@
 // suggestStrength(record) → 'easy'|'normal'|'hard'   勧める強さ。record は state.speed.rivals[i]（まだ無ければ undefined でよい）
 //   勝ちが無い → easy ／ やさしめで勝った（どの強さで勝ったか分からない時も）→ normal ／ ふつう以上で勝った → hard
 //
-// speedXp({mode, rival, shards, won, firstWin, replayHalf}) → 経験値（整数）
+// speedXp({mode, rival, shards, won, firstWin, replayHalf}) → 経験値（整数）。vs は勝った時だけで、負けは 0
 (function (root) {
   'use strict';
 
   const GOAL = 10;
   const LIMIT_MS = Object.freeze({ vs: 90000, solo: 60000 });
   const COUNT_MS = 3000;
+  const RESUME_COUNT_MS = 1500;
   const GAP_MS = 800;
   const FREEZE_MS = 1000;
   const GRACE_MS = 250;
   const MIN_REACTION_MS = 350;
   const DOUBLE_TAP_MS = 80;
-  const MISS_GIFT_EVERY = 1;   // おてつきがこの回数になるたび、自分のかけらが1こ相手にわたる
+  const MISS_GIFT_EVERY = 1;   // おてつき何回ごとに罰のかけらが動くか（画面の説明が読む。中身は1回ごとだけ）
+  const PAUSE_FREE = 1, PAUSE_COST = 2;
   const SOLO_XP_MAX = 60;
 
   const RIVALS = Object.freeze([
@@ -135,8 +144,8 @@
       lastTake: null,      // 今の残りにした手 {who, p, from（割られる前の残り）}。新しい数が出た時は null
       step: 0, stepAt: 0,  // 数の番号と、その数になった時刻
       points: { me: 0, cpu: 0 },
-      missCount: { me: 0, cpu: 0 },   // 前に渡してからの おてつきの数
       freeAt: { me: 0, cpu: 0 },   // この時刻から手が打てる
+      pauses: 0,           // 数を見てから止めた回数
       cpuTurn: 0, cpuFrom: 0,      // CPU の手番の番号と、考え始める時刻
     };
   }
@@ -169,6 +178,18 @@
     }
     return false;
   }
+  // 数を見ずにキーを左から順に押した時に、差し引きで増える数（当たれば続けて押す・外れれば1こ減る）
+  function blindGain(n, keys) {
+    let rem = n, gain = 0;
+    for (const p of keys) {
+      while (rem % p === 0) { rem /= p; gain++; }
+      if (rem === 1) break;
+      gain--;
+    }
+    return gain;
+  }
+  // 連打で取れてしまう数。ひとりの時は相手に渡らない分だけ罰が軽いので、連打で得が残る数も出さない
+  const mashable = (s, n, C) => hasTriple(n, C) || (s.mode === 'solo' && blindGain(n, s.keys) > 0);
   function nextNumber(s, fx, C) {
     const { dMin, dMax } = RIVALS[s.rival];
     const rng = rngFor(s.seed, QUESTION, ++s.questionNo, C);
@@ -176,7 +197,7 @@
     // 同じ数が続くと、数が変わったことに気づけない
     for (let i = 0; i < REDRAW_MAX; i++) {
       n = C.genQuestion('pf', dMin + Math.floor(rng() * (dMax - dMin + 1)), rng, {}).n;
-      if (n !== s.n && !hasTriple(n, C)) break;
+      if (n !== s.n && !mashable(s, n, C)) break;
     }
     s.n = s.rem = n;
     s.lastTake = null;
@@ -185,6 +206,13 @@
     const cpu = changeStep(s);
     fx.push({ type: 'number', n, step: s.step });
     return cpu;
+  }
+  // 先の時刻も過ぎた時刻も、同じだけ後ろへずらす（その間の時間は無かったことになる）
+  function shift(s, ms) {
+    for (const key of ['phaseEndsAt', 'deadline']) if (s[key] !== null) s[key] += ms;
+    s.stepAt += ms;
+    s.freeAt.me += ms;
+    s.freeAt.cpu += ms;
   }
   function finish(s, fx) {
     s.phase = 'done';
@@ -195,7 +223,8 @@
   function passTime(s, fx, C) {
     if (s.phase === 'count') {
       if (s.t < s.phaseEndsAt) { showCount(s, fx); return null; }
-      s.deadline = s.t + LIMIT_MS[s.mode];
+      if (s.deadline === null) s.deadline = s.t + LIMIT_MS[s.mode];
+      else shift(s, s.t - s.phaseEndsAt);   // 止めた後の秒読み。遅れて届いた tick の分も、残り時間から引かない
       return nextNumber(s, fx, C);
     }
     if (!s.overtime && s.t >= s.deadline) {
@@ -221,13 +250,16 @@
     if (s.overtime || (s.mode === 'vs' && point >= GOAL)) finish(s, fx);
     return cpu;
   }
-  // おてつきの罰のかけら。ひとりの時は相手がいないので渡さない。延長は「次の1こを取った方の勝ち」なので、おてつきでは決めない
+  // おてつきの罰のかけら。ひとりの時は相手がいないので、減るだけ。延長は「次の1こを取った方の勝ち」なので、おてつきでは決めない
   function giveShard(s, fx, from) {
-    if (s.mode !== 'vs' || s.overtime || ++s.missCount[from] < MISS_GIFT_EVERY) return;
-    s.missCount[from] = 0;
-    const to = from === 'me' ? 'cpu' : 'me';
+    if (s.overtime) return;
     const taken = s.points[from] > 0;
     if (taken) s.points[from]--;
+    if (s.mode === 'solo') {
+      fx.push({ type: 'gift', to: 'none', taken });
+      return;
+    }
+    const to = from === 'me' ? 'cpu' : 'me';
     s.points[to]++;
     fx.push({ type: 'gift', to: to === 'me' ? 'you' : 'cpu', taken });
     if (s.points[to] >= GOAL) finish(s, fx);
@@ -257,23 +289,40 @@
     showCount(s, fx);
     return null;
   }
+  function payForPause(s, fx) {
+    if (s.mode === 'solo') {
+      const n = Math.min(PAUSE_COST, s.points.me);
+      s.points.me -= n;
+      fx.push({ type: 'pauseCost', to: 'none', n });
+      return;
+    }
+    const n = Math.min(PAUSE_COST, GOAL - s.points.cpu);
+    s.points.cpu += n;
+    fx.push({ type: 'pauseCost', to: 'cpu', n });
+    if (!s.overtime && s.points.cpu < GOAL) return;
+    if (s.phase === 'count') shift(s, s.t - s.phaseEndsAt);   // 秒読みの残りの分を、対戦していた時間から引かない
+    finish(s, fx);
+  }
   function pause(s, fx) {
+    if (s.deadline !== null && ++s.pauses > PAUSE_FREE) payForPause(s, fx);
+    if (s.phase === 'done') return giveCpuTurn(s);
     s.resumeTo = s.phase;
     s.phase = 'paused';
     fx.push({ type: 'pause' });
     return null;
   }
-  // 止めていた時間ぶん、先の時刻も過ぎた時刻も全部ずらす。CPU が考えていた分は残る（止めても相手は遅くならない）
+  // 止める前の数は捨て、秒読みから始める（止めている間に考えた答えを使えないように）。コンピュータも新しい数から考え直す
   function resume(s, fx, pausedAt) {
-    const d = s.t - pausedAt;
-    for (const key of ['phaseEndsAt', 'deadline']) if (s[key] !== null) s[key] += d;
-    s.stepAt += d;
-    s.cpuFrom += d;
-    s.freeAt.me += d;
-    s.freeAt.cpu += d;
-    s.phase = s.resumeTo;
-    s.resumeTo = null;
+    shift(s, s.t - pausedAt);
     fx.push({ type: 'resume' });
+    if (s.resumeTo !== 'count') {
+      shift(s, RESUME_COUNT_MS);
+      s.phaseEndsAt = s.t + RESUME_COUNT_MS;
+      s.countShown = 0;
+    }
+    s.phase = 'count';
+    s.resumeTo = null;
+    showCount(s, fx);
     return s.mode === 'vs' ? 'replan' : null;
   }
   function accepts(state, type) {
@@ -294,7 +343,7 @@
     if (!accepts(state, ev.type)) return { state, fx: [], cpu: null };
 
     const C = core(deps), fx = [];
-    const s = { ...state, points: { ...state.points }, missCount: { ...state.missCount }, freeAt: { ...state.freeAt } };
+    const s = { ...state, points: { ...state.points }, freeAt: { ...state.freeAt } };
     s.t = state.t === null ? ev.t : Math.max(state.t, ev.t);
     let cpu;
     if (ev.type === 'start') cpu = begin(s, fx);
@@ -339,11 +388,13 @@
   function countdownAt(s, t) {
     return Math.max(1, Math.ceil((s.phaseEndsAt - t) / 1000));
   }
+  // 残り時間などを数える時の時刻。止めた後の秒読みの間は、数が出る時刻で止めておく
+  const playClock = (s, now) => (s.deadline !== null && (s.phase === 'count' || s.resumeTo === 'count') ? s.phaseEndsAt : now);
   function speedView(s, t) {
     const phase = s.phase === 'paused' ? s.resumeTo : s.phase;
     const now = s.phase === 'paused' || s.phase === 'done' ? s.t : t;   // 止め・終わりの間は時計を進めない
     const hidden = s.phase === 'paused' || s.phase === 'count';
-    const left = at => Math.max(0, at - now);
+    const left = at => Math.max(0, at - playClock(s, now));
     let countdown = 0;
     if (phase === 'count') countdown = s.t === null ? COUNT_MS / 1000 : countdownAt(s, now);
     return {
@@ -353,11 +404,11 @@
       step: s.step,
       keys: s.keys,
       me: s.points.me, cpu: s.points.cpu,
-      misses: { you: MISS_GIFT_EVERY - s.missCount.me, cpu: MISS_GIFT_EVERY - s.missCount.cpu },
       freeze: { me: s.t === null ? 0 : left(s.freeAt.me), cpu: s.t === null ? 0 : left(s.freeAt.cpu) },
       timeLeft: s.deadline === null ? LIMIT_MS[s.mode] : left(s.deadline),
       overtime: s.overtime,
       countdown,
+      pauseCosts: s.pauses >= PAUSE_FREE,
     };
   }
 
@@ -366,7 +417,7 @@
     const done = s.phase === 'done';
     const { me, cpu } = s.points;
     // 期限は止めた時間ぶん後ろへずれているので、期限から逆算すると止めていた時間が除かれる
-    const ms = s.deadline === null ? 0 : Math.round(s.t - (s.deadline - LIMIT_MS[s.mode]));
+    const ms = s.deadline === null ? 0 : Math.round(playClock(s, s.t) - (s.deadline - LIMIT_MS[s.mode]));
     if (s.mode === 'solo') return { done, shards: me, ms };
     const margin = me - cpu;
     const won = done && margin > 0;
@@ -384,12 +435,13 @@
   function speedXp({ mode, rival, shards, won, firstWin, replayHalf }) {
     if (mode === 'solo') return Math.min(SOLO_XP_MAX, shards * 2);
     needRival(rival);
-    const total = shards * (4 + 2 * (rival + 1)) + (won ? 30 + (firstWin ? 50 : 0) : 0);
+    if (!won) return 0;   // 負けても入ると、数を見ない連打だけでレベルが上がる
+    const total = shards * (4 + 2 * (rival + 1)) + 30 + (firstWin ? 50 : 0);
     return replayHalf ? total / 2 : total;   // total はいつも偶数
   }
 
   const api = {
-    RIVALS, GOAL, LIMIT_MS, COUNT_MS, GAP_MS, FREEZE_MS, GRACE_MS, MIN_REACTION_MS, MISS_GIFT_EVERY, DOUBLE_TAP_MS,
+    RIVALS, GOAL, LIMIT_MS, COUNT_MS, RESUME_COUNT_MS, GAP_MS, FREEZE_MS, GRACE_MS, MIN_REACTION_MS, MISS_GIFT_EVERY, DOUBLE_TAP_MS, PAUSE_FREE, PAUSE_COST,
     speedInit, speedStep, speedCpuPlan, speedView, speedResult, suggestStrength, speedXp,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

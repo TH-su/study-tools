@@ -13,7 +13,10 @@ const fakeCore = {
   updateRating: (r, first, d) => { fakeCore.calls.push([r, first, d]); return first ? r + 0.5 : Math.max(1, r - 0.5); },
   isPrime: n => { if (n < 2) return false; for (let i = 2; i * i <= n; i++) if (n % i === 0) return false; return true; },
   towerStartFloor: r => Math.round(r * 10),   // 20節。平均のちからが渡ることを見る
-  CHEST_BONUS: 70,   // 実物と違う数。state が自分の数を持っていないことを見る
+  // 21節: 実物と違う数を混ぜ、state が自分の数を持っていないことを見る（ちからは、レベル7で 1.5倍・4階）
+  RULES: { STAGES: 8, D_MAX: 12, BOSS_STAGE: 8, REVIEW_QUESTIONS: 2, REVIEW_XP_RUNS_PER_DAY: 2 },
+  perks: l => ({ comboMul: 1, bossShields: 3, towerSkip: l >= 7 ? 4 : 2, clearMul: 1, xpMul: l >= 7 ? 1.5 : 1 }),
+  withPerk: (xp, mul) => Math.floor(xp * mul),
   questionKey: q => q.land + ':' + (q.land === 'pf' ? q.n : q.land === 'kj' ? q.t : q.prompt),
   questionRef: q => (q.land === 'pf' ? { land: 'pf', d: q.d, n: q.n } : q.land === 'kj' ? { land: 'kj', d: q.d, t: q.t, form: q.form } : q),
   calls: []
@@ -22,11 +25,14 @@ const fakeSpeed = { speedXp: a => { fakeSpeed.last = a; return a.replayHalf ? 10
 const D = { core: fakeCore, speed: fakeSpeed, tz: 540 };
 const at = (day, h = 12) => Date.parse(day + 'T00:00:00Z') + (h - 9) * 3600000;   // 日本時間の h 時
 const T0 = '2026-12-25';
-const fresh = (over = {}) => ({ ...S.newState(at(T0), 'save-1'), ...over });
+const fresh = (over = {}) => ({ ...S.newState(at(T0), 'save-1', D), ...over });
 let seq = 0;
 const eid = () => 'e' + (++seq);
-const answer = o => ({ type: 'answer', eid: eid(), mode: 'stage', land: 'pf', d: 1, solvedBy: 'first', xp: 10, combo: 1, q: { land: 'pf', d: 1, n: 12 }, primes: [], ...o });
-const runEnd = o => ({ type: 'runEnd', eid: eid(), mode: 'stage', land: 'pf', stage: 1, cleared: true, stars: 1, bonusXp: 0, comboMax: 0, ms: 1000, ...o });
+const answer = o => ({ type: 'answer', eid: eid(), mode: 'stage', land: 'pf', d: 1, solvedBy: 'first', combo: 1, q: { land: 'pf', d: 1, n: 12 }, primes: [], ...o });
+const xpOf = total => ({ first: total, retry: 0, bonus: 0, total });
+const runEnd = o => ({ type: 'runEnd', eid: eid(), mode: 'stage', land: 'pf', stage: 1, cleared: true, stars: 1, xp: xpOf(0), comboMax: 0, ms: 1000, ...o });
+// 21節: 経験値だけを増やす出来事（塔の1階をクリア）
+const gain = (total, o) => runEnd({ mode: 'tower', land: undefined, stage: undefined, floor: 1, xp: xpOf(total), ...o });
 const vs = o => ({ type: 'speedEnd', eid: eid(), mode: 'vs', rival: 0, shards: 10, won: true, stars: 1, ms: 1000, ...o });
 const apply = (s, ev, day = T0) => S.applyEvent(s, ev, typeof day === 'number' ? day : at(day), D);
 const run = (s, evs, day = T0) => evs.reduce((x, ev) => { const r = apply(x, ev, day); assert.ok(r.applied, ev.type); return r.state; }, s);
@@ -108,13 +114,55 @@ test('知らない type・形の合わない出来事は何も変えない', () 
   }
 });
 
-test('外から来た経験値は、整数・0以上・2000まで', () => {
-  for (const [xp, want] of [[12.9, 12], [-5, 0], [NaN, 0], ['10', 0], [undefined, 0], [1e9, 2000], [Infinity, 2000]]) {
-    const r = apply(quiet(fresh()), answer({ xp }));
-    assert.equal(r.state.xp, want, String(xp));
+test('外から来た経験値は、整数・0以上・2000まで（21節: runEnd の xp.total だけを読む）', () => {
+  for (const [total, want] of [[12.9, 12], [-5, 0], [NaN, 0], ['10', 0], [undefined, 0], [1e9, 2000], [Infinity, 2000]]) {
+    const r = apply(quiet(fresh()), gain(total));
+    assert.equal(r.state.xp, want, String(total));
     assert.equal(find(r, 'xp').length, want ? 1 : 0);
   }
-  assert.equal(apply(quiet(fresh()), runEnd({ bonusXp: 99999 })).state.xp, 2000);
+  for (const xp of [undefined, null, 50, '50', [50], { first: 50 }]) assert.equal(apply(quiet(fresh()), runEnd({ xp })).state.xp, 0, JSON.stringify(xp));
+});
+
+test('21節: 経験値が入るのは、クリアした回の終わりだけ。答え・届かなかった回は、数を渡しても0', () => {
+  const s = quiet(fresh());
+  for (const solvedBy of ['first', 'retry', 'shown']) for (const xp of [10, xpOf(10)]) {
+    const r = apply(s, answer({ solvedBy, xp }));
+    assert.deepEqual([r.applied, r.state.xp, find(r, 'xp')], [true, 0, []]);
+  }
+  for (const [mode, o] of [['stage', {}], ['trial', { stage: 2 }], ['tower', { floor: 1 }], ['review', { firstCount: 2 }]]) {
+    assert.equal(apply(s, runEnd({ mode, ...o, xp: xpOf(70) })).state.xp, 70, mode);
+    for (const cleared of [false, undefined, 1, 'true']) assert.equal(apply(s, runEnd({ mode, ...o, cleared, xp: xpOf(70) })).state.xp, 0, mode);
+  }
+  assert.equal(apply(s, runEnd({ bonusXp: 40 })).state.xp, 0, '前の形の項目は読まない');
+  assert.deepEqual(find(apply(s, runEnd({ xp: { first: 30, retry: 5, bonus: 40, total: 75 } })), 'xp'), [{ type: 'xp', n: 75 }]);
+});
+
+test('21節: リベンジで経験値が入るのは、1日に core の決めた回数まで。次の日は戻る', () => {
+  const back = o => runEnd({ mode: 'review', land: undefined, stage: undefined, xp: xpOf(60), firstCount: 2, ...o });
+  const left = (s, day = T0) => S.summary(s, at(day), D).reviewXpLeft;
+  let s = quiet(fresh());
+  assert.equal(left(s), 2);
+  s = run(s, [back({ cleared: false }), back({ xp: xpOf(0) }), back({ firstCount: 1 }), back({ firstCount: undefined })]);   // 21節: 問題の少ない回も入らない
+  assert.deepEqual([s.xp, left(s)], [0, 2], '入らなかった回は数えない');
+  s = run(s, [back(), back()]);
+  assert.deepEqual([s.xp, left(s)], [120, 0]);
+  s = run(s, [back()]);
+  assert.deepEqual([s.xp, s.days[T0].plays], [120, 7], '遊んだ回数には入る');
+  assert.deepEqual(S.validateState(s, D).fixed, []);
+  s = quiet(s, '2026-12-26');
+  assert.equal(left(s, '2026-12-26'), 2);
+  assert.equal(run(s, [back()], '2026-12-26').xp, 180);
+});
+
+test('21節: 相棒のちから（xpMul）は、対戦とクエストの経験値にも1度だけ掛かる。回の分は core で済み', () => {
+  const s = quiet(fresh({ xp: 600 }));   // 偽物の core のレベル7
+  assert.equal(find(apply(s, vs({})), 'xp')[0].n, 105);   // (20＋50)×1.5
+  assert.equal(find(apply(s, gain(40)), 'xp')[0].n, 40);
+  const q = withQuests(['combo5', 'star3', 'stage2'], { xp: 600 });
+  q.days[T0].quests.prog.stage2 = 1;
+  const r = apply(q, runEnd({ stars: 3, comboMax: 5, xp: xpOf(10) }));
+  assert.deepEqual([...find(r, 'quest'), ...find(r, 'questAll')].map(x => x.xp), [45, 45, 45, 75]);
+  assert.equal(r.state.xp - 600, 10 + 45 * 3 + 75, '知らせの合計と、増えた分は同じ');
 });
 
 /* ---------- answer ---------- */
@@ -123,7 +171,7 @@ test('answer: その日の数・stats・ちから', () => {
   let s = quiet(fresh());
   s = run(s, [answer({ land: 'mul', d: 3 }), answer({ land: 'mul', d: 3, solvedBy: 'shown', q: mulQ('7×8＝□') }), answer({ land: 'mul', d: 5, mode: 'chest' })]);
   assert.deepEqual(s.stats.mul, { 3: { n: 2, first: 1 }, 5: { n: 1, first: 1 } });
-  assert.deepEqual([s.days[T0].solved, s.days[T0].first, s.days[T0].xp, s.days[T0].plays], [3, 2, 30, 0]);
+  assert.deepEqual([s.days[T0].solved, s.days[T0].first, s.days[T0].xp, s.days[T0].plays], [3, 2, 0, 0]);
   assert.deepEqual(fakeCore.calls, [[1, true, 3], [1.5, false, 3]]);   // たからばこでは動かさない
   assert.equal(s.rating.mul, 1);
 });
@@ -225,13 +273,18 @@ test('リベンジ: 上限60は古い物から外す。もう一度まちがえ�
 test('リベンジ: 期限は今日＋7日まで（時計を進めて戻した時）', () => {
   let s = run(fresh(), [answer({ solvedBy: 'shown' })], '2028-01-01');
   assert.equal(s.review[0].due, '2028-01-02');
-  s = run(s, [answer({})], T0);
-  assert.equal(s.review[0].due, '2027-01-01');
+  // 21節: 直すのは遊びを終えた時だけ。設定を変えただけ・答えただけでは動かさない
+  s = run(s, [answer({}), { type: 'settings', eid: eid(), patch: { sound: 'low' } }], T0);
+  assert.equal(s.review[0].due, '2028-01-02');
+  for (const end of [runEnd({ cleared: false }), vs({})]) assert.equal(run(s, [end], T0).review[0].due, '2027-01-01');
+  // 時計が過去へずれている間に設定を変えても、期限は残る
+  const kept = run(run(fresh(), [answer({ solvedBy: 'shown' })]), [{ type: 'settings', eid: eid(), patch: { sound: 'low' } }], '2001-01-01');
+  assert.equal(kept.review[0].due, '2026-12-26');
 });
 
 /* ---------- runEnd ---------- */
 test('runEnd: ★は最大値・開く・初めての★3だけ たからばこ', () => {
-  let r = apply(quiet(fresh()), runEnd({ stars: 2, bonusXp: 30 }));
+  let r = apply(quiet(fresh()), runEnd({ stars: 2, xp: xpOf(30) }));
   assert.deepEqual(r.rewards.filter(x => x.type !== 'streak'), [{ type: 'xp', n: 30 }, { type: 'stars', land: 'pf', stage: 1, stars: 2, best: 2 }, { type: 'unlock', what: 'stage', land: 'pf', stage: 2 }]);
   r = apply(r.state, runEnd({ stars: 1 }));
   assert.deepEqual(find(r, 'stars'), [{ type: 'stars', land: 'pf', stage: 1, stars: 1, best: 2 }]);
@@ -281,9 +334,9 @@ test('runEnd: 時間は1回30分まで', () => {
   assert.equal(s.days[T0].ms, 31 * 60000);
 });
 
-test('chest: ready の時だけ1度・正解なら core のおまけ', () => {
+test('chest: ready の時だけ1度・解けた時だけ、渡された経験値（21節）', () => {
   const s = run(quiet(fresh()), [runEnd({ stars: 3 }), runEnd({ stars: 3, stage: 2 })]);
-  const open = o => ({ type: 'chest', eid: eid(), land: 'pf', stage: 1, solved: true, ...o });
+  const open = o => ({ type: 'chest', eid: eid(), land: 'pf', stage: 1, solved: true, xp: xpOf(70), ...o });
   const r = apply(s, open());
   assert.deepEqual(r.rewards, [{ type: 'xp', n: 70 }]);
   assert.equal(r.state.lands.pf.stages[1].chest, 'done');
@@ -335,16 +388,17 @@ test('settings と profile（20節: 名前は12文字まで・ふりがな）', 
 });
 
 /* ---------- レベル ---------- */
-test('レベルアップ・称号・進化・開く物は境目で1度だけ', () => {
-  let r = apply(quiet(fresh({ xp: 98 })), answer({ xp: 1 }));
-  assert.deepEqual(types(r), ['xp']);
-  r = apply(r.state, answer({ xp: 1 }));
-  assert.deepEqual(r.rewards, [{ type: 'xp', n: 1 }, { type: 'levelup', from: 1, to: 2 }, { type: 'unlock', what: 'speed' }]);
-  r = apply(r.state, answer({ xp: 1 }));
-  assert.deepEqual(types(r), ['xp']);
+test('レベルアップ・称号・進化・開く物は境目で1度だけ', () => {   // 21節: 経験値は回の終わりで入る
+  const rest = r => r.rewards.filter(x => !['streak', 'towerUp'].includes(x.type));
+  let r = apply(quiet(fresh({ xp: 98 })), gain(1));
+  assert.deepEqual(rest(r), [{ type: 'xp', n: 1 }]);
+  r = apply(r.state, gain(1));
+  assert.deepEqual(rest(r), [{ type: 'xp', n: 1 }, { type: 'levelup', from: 1, to: 2 }, { type: 'unlock', what: 'speed' }]);
+  r = apply(r.state, gain(1));
+  assert.deepEqual(rest(r), [{ type: 'xp', n: 1 }]);
   // 何段も飛んだ時も levelup は1つ、開く物は全部
-  r = apply(r.state, answer({ xp: 400 }));
-  assert.deepEqual(r.rewards.slice(1), [{ type: 'levelup', from: 2, to: 6 }, { type: 'title', no: 2 }, { type: 'evolve', from: 1, to: 2 },
+  r = apply(r.state, gain(400));
+  assert.deepEqual(rest(r).slice(1), [{ type: 'levelup', from: 2, to: 6 }, { type: 'title', no: 2 }, { type: 'evolve', from: 1, to: 2 },
     { type: 'unlock', what: 'trial' }, { type: 'unlock', what: 'tower' }]);
 });
 
@@ -366,9 +420,24 @@ test('クエストの報酬は1度だけ・3つで50・その経験値でもレ�
 
 test('クエストの進み: いっぱつ・コンボ・リベンジ・ちがう国・対戦・塔', () => {
   const p = s => s.days[T0].quests.prog;
+  // 21節: 答えでは進まない。クリアした回の終わりで、その回の分だけ進む
   let s = withQuests(['first10', 'combo5', 'review3']);
-  s = run(s, [answer({ combo: 3 }), answer({ solvedBy: 'retry', combo: 0 }), answer({ mode: 'review', combo: 1 })]);
-  assert.deepEqual(p(s), { first10: 2, combo5: 3, review3: 1 });
+  const back = o => runEnd({ mode: 'review', land: undefined, stage: undefined, xp: xpOf(9), firstCount: 2, comboMax: 2, ...o });
+  s = run(s, [answer({ combo: 9 }), answer({ mode: 'review', combo: 9 }), runEnd({ cleared: false, firstCount: 4, comboMax: 4 }), back({ cleared: false }), back({ xp: xpOf(0) })]);
+  assert.deepEqual([p(s), s.xp], [{}, 0]);
+  s = run(s, [runEnd({ firstCount: 3, comboMax: 3 })]);
+  assert.deepEqual(p(s), { first10: 3, combo5: 3 });
+  s = run(s, [runEnd({ mode: 'tower', floor: 1, firstCount: 4, comboMax: 2 }), back({})]);
+  assert.deepEqual(p(s), { first10: 9, combo5: 3, review3: 1 });
+  assert.deepEqual(run(s, [back({})]).days[T0].quests.done, ['review3', 'first10']);
+  // 1日の回数を使い切った後のリベンジは、経験値が入らないので数えない
+  const spent = structuredClone(s);
+  spent.days[T0].reviewXp = 2;
+  assert.deepEqual(p(run(spent, [back({})])), p(s));
+  // たからばこは、いっぱつの時だけ1つ
+  s.lands.pf.stages[1].chest = 'ready';
+  const chest = solved => ({ type: 'chest', eid: eid(), land: 'pf', stage: 1, solved, xp: xpOf(0) });
+  assert.deepEqual([p(run(s, [chest(false)])).first10, run(s, [chest(true)]).days[T0].quests.done], [9, ['review3', 'first10']]);
   s = withQuests(['lands2', 'speed1', 'tower1']);
   s = run(s, [runEnd({}), runEnd({})]);
   assert.deepEqual(p(s), { lands2: 1 });
@@ -552,68 +621,105 @@ test('1日の回数の上限は終えた回数で数える', () => {
 test('nextTarget', () => {
   const s = fresh();
   const clearAll = land => { s.lands[land].open = 8; for (const st of Object.values(s.lands[land].stages)) st.clears = 1; };
-  assert.deepEqual(S.nextTarget(s), { kind: 'stage', land: 'pf', stage: 1 });
+  assert.deepEqual(S.nextTarget(s, D), { kind: 'stage', land: 'pf', stage: 1 });
   s.last.land = 'dl'; s.lands.dl.open = 5;   // とばした先
-  assert.deepEqual(S.nextTarget(s), { kind: 'stage', land: 'dl', stage: 5 });
+  assert.deepEqual(S.nextTarget(s, D), { kind: 'stage', land: 'dl', stage: 5 });
   clearAll('dl'); s.lands.pf.open = 3; s.lands.mul.open = 2; s.lands.kj.open = 2;
-  assert.deepEqual(S.nextTarget(s), { kind: 'stage', land: 'mul', stage: 2 });
+  assert.deepEqual(S.nextTarget(s, D), { kind: 'stage', land: 'mul', stage: 2 });
   ['pf', 'mul', 'kj'].forEach(clearAll); s.tower.floor = 12;
-  assert.deepEqual(S.nextTarget(s), { kind: 'tower', floor: 12 });
+  assert.deepEqual(S.nextTarget(s, D), { kind: 'tower', floor: 12 });
 });
 
-test('20節: 課題「リベンジを3問」は、自分で解いた問題だけを数える', () => {
-  let s = withQuests(['review3', 'stage2', 'star3']);
-  const back = solvedBy => answer({ mode: 'review', solvedBy, xp: 0, combo: 0 });
-  s = run(s, [back('shown'), back('shown'), back('shown')]);
-  assert.deepEqual([s.days[T0].quests.prog, s.xp], [{}, 0]);
-  s = run(s, [back('first'), back('retry')]);
-  assert.deepEqual([s.days[T0].quests.prog.review3, s.xp], [2, 0]);
-  s = run(s, [back('retry')]);
-  assert.deepEqual([s.days[T0].quests.done, s.xp], [['review3'], 30]);
-});
-
-test('20節: つまずいた時の案内（fails と練習先）', () => {
+test('21節: つまずいた時の案内（fails・やさしい回・ボスの練習）', () => {   // 20節の「1つ手前で練習」はやめた
   const lose = o => runEnd({ cleared: false, stars: 0, ...o });
   let s = quiet(fresh());
   s = run(s, [runEnd({}), runEnd({ stage: 2 })]);   // open は 3
   assert.equal(s.lands.pf.open, 3);
-  s = run(s, [lose({ stage: 3 }), lose({ stage: 2 }), lose({ mode: 'trial', stage: 5 }), lose({ land: 'mul' })]);
-  assert.deepEqual([s.lands.pf.fails, s.lands.mul.fails], [1, 1], 'いちばん先のステージの分だけを数える');
+  s = run(s, [lose({ stage: 3 }), lose({ land: 'mul' }), lose({ mode: 'review' }), lose({ mode: 'tower', floor: 1 })]);
+  assert.deepEqual([s.lands.pf.fails, s.lands.mul.fails, s.lands.dl.fails, s.lands.kj.fails], [1, 1, 0, 0], '国の無い遊びは数えない');
   s.last.land = 'pf';
-  assert.deepEqual(S.nextTarget(s), { kind: 'stage', land: 'pf', stage: 3 });
-  s = run(s, [lose({ stage: 3 })]);
-  assert.deepEqual(S.nextTarget(s), { kind: 'stage', land: 'pf', stage: 2, practice: true, reason: 'stage' });
-  assert.deepEqual(S.summary(s, at(T0), D).next, S.nextTarget(s));
-  s = run(s, [runEnd({ stage: 2 })]);   // その国で何かをクリアしたら、もとの行き先へ
-  assert.deepEqual([s.lands.pf.fails, S.nextTarget(s)], [0, { kind: 'stage', land: 'pf', stage: 3 }]);
-  // ステージ1には手前が無い
-  s = run(s, [lose({ land: 'dl' }), lose({ land: 'dl' }), lose({ land: 'dl' })]);
-  assert.deepEqual([s.lands.dl.fails, S.nextTarget(s)], [3, { kind: 'stage', land: 'dl', stage: 1 }]);
-  // ボス: 5〜7 で★のいちばん少ない所。同じなら番号の大きい方
-  for (const [stars, want] of [[[1, 2, 3], 5], [[2, 1, 1], 7], [[3, 3, 3], 7], [[2, 1, 2], 6]]) {
-    const b = fresh();
-    b.lands.pf.open = 8;
-    stars.forEach((n, i) => { b.lands.pf.stages[5 + i] = { stars: n, clears: 1, chest: 'none' }; });
-    assert.deepEqual(S.nextTarget(run(b, [lose({ stage: 8 }), lose({ stage: 8 })])), { kind: 'stage', land: 'pf', stage: want, practice: true, reason: 'boss' });
+  assert.deepEqual(S.nextTarget(s, D), { kind: 'stage', land: 'pf', stage: 3 });
+  // その国のどの回の届かずも数える（前のステージ・ちからだめし）
+  for (const second of [lose({ stage: 3 }), lose({ stage: 1 }), lose({ mode: 'trial', stage: 5 })]) {
+    const t = run(s, [second]);
+    assert.deepEqual([t.lands.pf.fails, S.nextTarget(t, D)], [2, { kind: 'stage', land: 'pf', stage: 3, assist: true }]);
+    assert.deepEqual(S.summary(t, at(T0), D).next, S.nextTarget(t, D));
+    // その国で何かをクリアしたら、もとの行き先へ（ほかの国のクリアでは戻らない）
+    assert.deepEqual(run(t, [runEnd({ stage: 2 })]).lands.pf.fails, 0);
+    assert.equal(run(t, [runEnd({ land: 'dl', mode: 'trial', stage: 3 })]).lands.pf.fails, 2);
+    assert.equal(run(t, [runEnd({ mode: 'trial', stage: 5 })]).lands.pf.fails, 0);
   }
-  // ちからだめしに受かっても 0 に戻る
-  assert.equal(run(s, [runEnd({ land: 'dl', mode: 'trial', stage: 3 })]).lands.dl.fails, 0);
+  // ステージ1でも、やさしい回になる
+  s = run(s, [lose({ land: 'dl' }), lose({ land: 'dl' }), lose({ land: 'dl' })]);
+  assert.deepEqual([s.lands.dl.fails, S.nextTarget(s, D)], [3, { kind: 'stage', land: 'dl', stage: 1, assist: true }]);
 });
 
-test('20節: 塔は climb の数だけのぼる。塔が開いた時に、ちからの平均からはじめの階を決める', () => {
+test('21節: ボスにつまずいた時の案内（bossFails・practiced）', () => {
+  const BOSS = { kind: 'stage', land: 'pf', stage: 8 }, lose = o => runEnd({ cleared: false, stars: 0, stage: 8, ...o }), next = s => S.nextTarget(s, D);
+  const atBoss = (stars = [2, 1, 2]) => {
+    const s = quiet(fresh());
+    s.lands.pf.open = 8;
+    stars.forEach((n, i) => { s.lands.pf.stages[5 + i] = { stars: n, clears: 1, chest: 'none' }; });
+    return s;
+  };
+  const counts = s => [s.lands.pf.bossFails, s.lands.pf.practiced, s.lands.pf.fails];
+  // 練習先は 5〜7 で★のいちばん少ない所。同じなら番号の大きい方
+  for (const [stars, stage] of [[[1, 2, 3], 5], [[2, 1, 1], 7], [[3, 3, 3], 7], [[2, 1, 2], 6]]) {
+    const s = run(atBoss(stars), [lose(), lose()]);
+    assert.deepEqual([counts(s), next(s)], [[2, false, 0], { ...BOSS, stage, practice: true, reason: 'boss' }]);
+  }
+  let s = run(atBoss(), [lose()]);
+  assert.deepEqual([counts(s), next(s)], [[1, false, 0], BOSS]);
+  s = run(s, [lose()]);
+  const practice = { ...BOSS, stage: 6, practice: true, reason: 'boss' };
+  // 練習に届かない間は練習のまま。続けて2回届かなければ、練習もやさしい回になる
+  const stuck = run(s, [lose({ stage: 6 })]);
+  assert.deepEqual([counts(stuck), next(stuck), next(run(stuck, [lose({ stage: 6 })]))], [[2, false, 1], practice, { ...practice, assist: true }]);
+  // 練習にならないクリア（手前すぎるステージ・ほかの国・ちからだめし・塔）では、ボスへ戻らない
+  for (const other of [runEnd({ stage: 4 }), runEnd({ land: 'mul', stage: 7 }), runEnd({ mode: 'trial', stage: 7 }), gain(0)]) assert.equal(run(s, [other]).lands.pf.practiced, false);
+  // 練習を1度クリアしたら、数は残したままボスへ。その後は届かなくても、練習には戻さない
+  s = run(s, [runEnd({ stage: 6 })]);
+  assert.deepEqual([counts(s), next(s)], [[2, true, 0], BOSS]);
+  s = run(s, [lose()]);
+  assert.deepEqual([counts(s), next(s)], [[3, true, 0], BOSS]);
+  s = run(s, [lose()]);
+  assert.deepEqual([counts(s), next(s)], [[4, true, 0], { ...BOSS, assist: true }]);
+  s = run(s, [runEnd({ stage: 8 })]);
+  assert.deepEqual(counts(s), [0, false, 0]);
+  assert.equal(run(s, [runEnd({ stage: 7 })]).lands.pf.practiced, false, 'ボスでつまずいていない時の印は付けない');
+});
+
+test('20節: 塔は climb の数だけのぼる（21節: 相棒のちからの towerSkip まで）', () => {
   const tower = o => runEnd({ mode: 'tower', land: undefined, stage: undefined, ...o });
   let r = apply(quiet(fresh()), tower({ floor: 1, climb: 2 }));
   assert.deepEqual([r.state.tower, find(r, 'towerUp')], [{ floor: 3, best: 2 }, [{ type: 'towerUp', floor: 3, best: 2 }]]);
-  for (const climb of [1, undefined, 0, 9, '2']) assert.deepEqual(apply(r.state, tower({ floor: 3, climb })).state.tower, { floor: 4, best: 3 }, String(climb));
+  for (const climb of [1, undefined, 0, 3, 9, '2']) assert.deepEqual(apply(r.state, tower({ floor: 3, climb })).state.tower, { floor: 4, best: 3 }, String(climb));
   assert.deepEqual(apply(r.state, tower({ floor: 3, climb: 2, cleared: false })).state.tower, r.state.tower);
+  // レベル7のちからは4階まで（引き上げの階より上で見る）
+  const high = quiet(fresh({ xp: 600, tower: { floor: 60, best: 59 } }));
+  for (const [climb, floor] of [[4, 64], [3, 63], [5, 61]]) assert.equal(apply(high, tower({ floor: 60, climb })).state.tower.floor, floor);
+});
+
+test('21節: 塔が開いた時と、回が終わるたびに、ちからの平均に合う階まで引き上げる（下げない・知らせは出さない）', () => {
   // 偽物の core はレベル5（経験値400）で塔が開き、はじめの階は平均×10
   const strong = { ...quiet(fresh({ xp: 399 })), rating: { pf: 2, mul: 3, dl: 4, kj: 5 } };
-  r = apply(strong, runEnd({ bonusXp: 1 }));
+  assert.deepEqual(apply(strong, runEnd({})).state.tower, { floor: 1, best: 0 }, '開く前は動かない');
+  let r = apply(strong, runEnd({ xp: xpOf(1) }));
   assert.ok(find(r, 'unlock').some(x => x.what === 'tower'));
-  assert.deepEqual(r.state.tower, { floor: 35, best: 0 });
+  assert.deepEqual([r.state.tower, find(r, 'towerUp')], [{ floor: 35, best: 0 }, []]);
   assert.deepEqual(S.validateState(r.state, D).state.tower, r.state.tower);
-  assert.deepEqual(apply({ ...r.state, rating: strong.rating }, answer({})).state.tower, r.state.tower, '開いた時の1度だけ');
-  assert.deepEqual(apply({ ...strong, tower: { floor: 3, best: 2 } }, runEnd({ bonusXp: 1 })).state.tower, { floor: 3, best: 2 });
+  // 前に少しのぼっていても引き上げる
+  assert.deepEqual(apply({ ...strong, tower: { floor: 3, best: 2 } }, runEnd({ xp: xpOf(1) })).state.tower, { floor: 35, best: 2 });
+  // その後も、どの遊びの終わりでも（届かなかった回でも）
+  const stronger = { ...r.state, rating: { pf: 6, mul: 6, dl: 6, kj: 6 } };
+  for (const end of [runEnd({ cleared: false }), runEnd({ mode: 'review', cleared: false }), vs({ won: false }), { type: 'speedEnd', eid: eid(), mode: 'solo', level: 1, shards: 3 }, runEnd({ mode: 'tower', floor: 35, cleared: false })]) {
+    assert.equal(apply(stronger, end).state.tower.floor, 60, `${end.type} ${end.mode}`);
+  }
+  for (const other of [answer({ mode: 'chest' }), { type: 'settings', eid: eid(), patch: { sound: 'low' } }]) assert.equal(apply(stronger, other).state.tower.floor, 35, '遊びの終わりだけ');
+  // ちからが下がっても下げない
+  assert.equal(apply({ ...stronger, rating: { pf: 1, mul: 1, dl: 1, kj: 1 } }, runEnd({})).state.tower.floor, 35);
+  // ちょうど塔の階をのぼった時は、のぼった先と引き上げの高い方
+  assert.deepEqual(apply({ ...stronger, tower: { floor: 80, best: 79 } }, runEnd({ mode: 'tower', floor: 80 })).state.tower, { floor: 81, best: 80 });
 });
 
 test('20節: 数の体のひみつは5つで開き、目はほかの3つが開いたら開く', () => {
@@ -663,7 +769,8 @@ test('summary は渡した state を変えない', () => {
   const s = freeze(run(fresh(), [answer({ solvedBy: 'shown' })]));
   const m = S.summary(s, at('2026-12-26'), D);
   assert.deepEqual([m.day, m.reviewDue, m.level, m.today.solved, m.quests.length], ['2026-12-26', 1, 1, 0, 3]);
-  assert.deepEqual(m.unlocks, { speed: false, trial: false, tower: false });
+  assert.deepEqual(m.unlocks, { speed: false, trial: false, tower: false, solo: false });   // 21節: ひとりを足した
+  assert.equal(m.reviewXpLeft, 2);
 });
 
 /* ---------- 形の確かめ ---------- */
@@ -681,12 +788,13 @@ test('20節: 前の形の記録（fails・furigana が無い）は、壊れた�
   const old = run(fresh(), [answer({}), runEnd({ stars: 2 })]);
   const want = structuredClone(old);
   delete old.settings.furigana;
-  for (const l of Object.values(old.lands)) delete l.fails;
+  for (const l of Object.values(old.lands)) { delete l.fails; delete l.bossFails; delete l.practiced; }   // 後の2つは21節で足した項目
+  delete old.days[T0].reviewXp;   // 21節で足した項目
   const r = S.validateState(old, D);
   assert.deepEqual([r.ok, r.fixed, r.state], [true, [], want]);
   assert.ok(apply(r.state, answer({})).applied);
-  old.settings.furigana = 'yes'; old.lands.kj.fails = -1;
-  assert.deepEqual(S.validateState(old, D).fixed, ['lands.kj.fails', 'settings.furigana']);
+  old.settings.furigana = 'yes'; old.lands.kj.fails = -1; old.lands.kj.bossFails = 'x'; old.lands.kj.practiced = 1; old.days[T0].reviewXp = 'x';
+  assert.deepEqual(S.validateState(old, D).fixed.sort(), [`days.${T0}.reviewXp`, 'lands.kj.bossFails', 'lands.kj.fails', 'lands.kj.practiced', 'settings.furigana']);
 });
 
 test('validateState: 項目だけ直す', () => {
@@ -743,15 +851,16 @@ test('実物: レベルの境目（40 で Lv2）と、国ごとの問題をそ�
   const speed = require('../adventure-speed.js');
   const KOTOWAZA = require('../kotowaza-data.js');
   const R = (s, ev, day = T0) => S.applyEvent(s, ev, at(day), { tz: 540 });
-  let r = R(fresh({ xp: 39 }), answer({ xp: 1 }));
-  assert.deepEqual(r.rewards.filter(x => x.type !== 'quest'), [{ type: 'xp', n: 1 }, { type: 'levelup', from: 1, to: 2 }, { type: 'unlock', what: 'speed' }]);
+  let r = R(fresh({ xp: 39 }), gain(1));   // 21節: 経験値は回の終わりで入る
+  assert.deepEqual(r.rewards.filter(x => !['quest', 'streak', 'towerUp'].includes(x.type)), [{ type: 'xp', n: 1 }, { type: 'levelup', from: 1, to: 2 }, { type: 'unlock', what: 'speed' }]);
   // 1つの出来事で上がれるだけ上がり、称号・姿（20節: 3番目の姿はレベル10）・開く物が core の表と合う
-  r = R(fresh({ xp: core.totalForLevel(10) - 1 }), answer({ xp: 1 }));
+  r = R(fresh({ xp: core.totalForLevel(10) - 1 }), gain(1));
   assert.deepEqual(find(r, 'evolve'), [{ type: 'evolve', from: 2, to: 3 }]);
-  r = R(fresh({ xp: core.totalForLevel(5) - 1 }), answer({ xp: 1 }));
+  r = R(fresh({ xp: core.totalForLevel(5) - 1 }), gain(1));
   assert.equal(find(r, 'title')[0].no, core.titleFor(5).no);
   assert.deepEqual(find(r, 'unlock'), [{ type: 'unlock', what: 'tower' }]);
-  assert.equal(R(fresh({ xp: 1e6 }), answer({ xp: 10 })).state.xp, 1e6 + 10);
+  assert.deepEqual(find(R(fresh({ xp: core.totalForLevel(7) - 1 }), gain(1)), 'unlock'), [{ type: 'unlock', what: 'solo' }]);   // 21節
+  assert.equal(R(quiet(fresh({ xp: 1e6 })), gain(10)).state.xp, 1e6 + 10);
 
   const rng = core.makeRng(7);
   let s = fresh();
@@ -786,10 +895,10 @@ test('20節: 全問まちがい役は、4つの国で何も開かず、経験値
       while (!core.runSummary(trip).done) {
         trip = core.runAnswer(core.runNextQuestion(trip, rng, ctx), { solvedBy: 'shown' });
         const got = trip.results.at(-1);
-        send({ type: 'answer', mode: 'stage', land, d: got.d, solvedBy: 'shown', xp: got.xp, combo: got.combo, q: got.q, primes: got.q.factors || [], kira: got.kira, card: got.q.t });
+        send({ type: 'answer', mode: 'stage', land, d: got.d, solvedBy: 'shown', combo: got.combo, q: got.q, primes: got.q.factors || [], kira: got.kira, card: got.q.t });
       }
       const end = core.runSummary(trip);
-      send({ type: 'runEnd', mode: 'stage', land, stage, cleared: end.cleared, stars: end.stars, bonusXp: end.bonusXp, comboMax: end.comboMax, ms: 60000 });
+      send({ type: 'runEnd', mode: 'stage', land, stage, cleared: end.cleared, stars: end.stars, xp: end.xp, firstCount: end.firstCount, comboMax: end.comboMax, ms: 60000 });
     }
     const m = S.summary(s, now, { tz: 540 });
     m.quests.forEach(q => drawn.add(q.id));
@@ -801,4 +910,465 @@ test('20節: 全問まちがい役は、4つの国で何も開かず、経験値
     assert.equal(s.tower.floor, 1);
   }
   assert.ok(drawn.has('lands2'), 'ちがう国の課題が出た日も確かめる');
+});
+
+/* ---------- 21節の合格の線（21-8 と、それを置き直した 21-9）: 遊び方 × 遊ぶ子の型。問題も答えも記録も、core・state の本物の口を通す ---------- */
+// 対戦・「とめる」・ひとりタイムアタックは speed.test.js、分配の重さと塔の段の並びは core.test.js にある
+const CORE = require('../adventure-core.js');
+const SPEED = require('../adventure-speed.js');
+const KOTOWAZA_DATA = require('../kotowaza-data.js');
+const REAL = { tz: 540 };
+const NUMBER_LANDS = ['pf', 'mul', 'dl'];
+const average = list => list.reduce((a, b) => a + b, 0) / list.length;
+const pct = v => `${(v * 100).toFixed(2)}%`;
+
+/* ---- 役: (問題, ヒントが先に出ているか, 乱数) → 'first'・'retry'・'shown' ---- */
+// 森は1押しずつ本物の判定（pfAct）に通す。next(問題, 外れた数, 乱数, 今の様子) は押すキー。'd' は「素数だ！」
+const forest = next => (q, eased, rng) => {
+  let st = CORE.pfStart(q), missed = 0;
+  for (;;) {
+    const key = next(q, missed, rng, st), r = CORE.pfAct(q, st, key === 'd' ? { type: 'declare' } : { type: 'tap', p: key });
+    st = r.st;
+    if (r.result === 'finished') return st.mistakes ? 'retry' : 'first';
+    if (r.result === 'miss' && (missed = st.mistakes) >= CORE.MISS_LIMIT.pf) return 'shown';
+  }
+};
+const guessChoice = (q, eased, rng) => {   // a3: 外れた物は次に選ばない
+  const left = q.choices.map((_, i) => i);
+  for (let miss = 0; miss < CORE.MISS_LIMIT.kj; miss++) if (left.splice(Math.floor(rng() * left.length), 1)[0] === q.answerIndex) return miss ? 'retry' : 'first';
+  return 'shown';
+};
+const guessNumber = (q, eased, rng) => {   // a4: 1〜3けたの数字をでたらめに
+  for (let miss = 0; miss < CORE.MISS_LIMIT[q.land]; miss++) {
+    const text = Array.from({ length: 1 + Math.floor(rng() * 3) }, () => Math.floor(rng() * 10)).join('');
+    if (CORE.checkNumber(q, text).ok) return miss ? 'retry' : 'first';
+  }
+  return 'shown';
+};
+const pickKey = (list, rng) => list[Math.floor(rng() * list.length)];
+const rate = p => (q, eased, rng) => (rng() < p ? 'first' : rng() < p ? 'retry' : 'shown');   // 2回目に解ける割合も同じ
+const byLand = (pf, number, kj) => (q, eased, rng) => ({ pf, mul: number, dl: number, kj })[q.land](q, eased, rng);
+const BLIND = {
+  '森で小さい順': byLand(forest((q, missed) => (missed < q.keys.length ? q.keys[missed] : 'd')), guessNumber, guessChoice),
+  '森ででたらめ': byLand(forest((q, missed, rng) => pickKey([...q.keys, 'd'], rng)), guessNumber, guessChoice)
+};
+// 「素数だ！」を先に押し、違ったらキーを順に押す
+const PRIME_FIRST = {
+  '「素数だ！」→小さい順': byLand(forest((q, missed) => (missed ? q.keys[missed - 1] : 'd')), guessNumber, guessChoice),
+  '「素数だ！」→大きい順': byLand(forest((q, missed) => (missed ? q.keys[q.keys.length - missed] : 'd')), guessNumber, guessChoice)
+};
+const NEEDS_HINT = (q, eased) => (eased ? 'first' : 'retry');   // b1
+const SLOW = byLand(forest((q, missed, rng, st) => {              // b2: 1押し75%。まちがいの後の1押しは95%
+  const p = CORE.smallestFactor(st.rem), right = q.keys.includes(p) ? p : 'd', wrong = q.keys.filter(k => st.rem % k !== 0);
+  const sure = st.mistakes > (st.seen || 0);
+  st.seen = st.mistakes;
+  return rng() < (sure ? 0.95 : 0.75) || !wrong.length ? right : pickKey(wrong, rng);
+}), rate(0.6), rate(0.6));
+const SKILLED_CHILD = rate(0.85);                                 // c
+
+/* ---- 1回ぶん（記録を通さない） ---- */
+function trip(params, solve, rng) {
+  let run = CORE.startRun(params);
+  while (!CORE.runSummary(run).done) {
+    run = CORE.runNextQuestion(run, rng, { kotowaza: KOTOWAZA_DATA });
+    run = CORE.runAnswer(run, { solvedBy: solve(run.q, run.eased, rng) });
+  }
+  return CORE.runSummary(run);
+}
+const clearRate = (params, solve, n, seed) => {
+  const rng = CORE.makeRng(seed);
+  let cleared = 0;
+  for (let i = 0; i < n; i++) if (trip(params, solve, rng).cleared) cleared++;
+  return cleared / n;
+};
+// 線A（21-9）: 経験値とクエストを進めてよい出来事は、この5つだけ
+const isSuccess = (ev, before) => ({
+  runEnd: () => ev.cleared === true && (ev.mode !== 'review' || (ev.firstCount >= CORE.RULES.REVIEW_QUESTIONS && ev.xp.total > 0)),
+  chest: () => ev.solved === true && before.lands[ev.land].stages[ev.stage].chest === 'ready',
+  speedEnd: () => (ev.mode === 'solo' ? ev.shards > 0 : ev.won === true)
+}[ev.type] || (() => false))();
+function assertEarned(before, ev, after, day) {
+  if (isSuccess(ev, before)) return;
+  const quests = s => { const d = s.days[day]; return d ? [d.quests.prog, d.quests.done, d.quests.all] : [{}, [], false]; };
+  assert.equal(after.xp, before.xp, `${ev.type} ${ev.mode} で経験値が増えた`);
+  assert.deepEqual(quests(after), quests(before), `${ev.type} ${ev.mode} でクエストが進んだ`);
+}
+/* ---- 記録つきで遊ぶ子 ---- */
+function child(solve, seed, over) {
+  const rng = CORE.makeRng(seed);
+  let s = fresh(over), now = at(T0), day = T0, no = 0, recent = [];
+  const tally = {};   // 遊び方 → {n: 回数, ok: うまくいった回数, xp}。課題の分は 'クエスト' に分ける
+  const add = (name, o) => { const row = tally[name] || (tally[name] = { n: 0, ok: 0, xp: 0 }); for (const k of Object.keys(o)) row[k] += o[k]; };
+  const send = (ev, name) => {
+    const before = s, r = S.applyEvent(s, ev, now, REAL);
+    assert.ok(r.applied, ev.eid);
+    s = r.state;
+    assertEarned(before, ev, s, day);
+    const sum = kinds => r.rewards.filter(x => kinds.includes(x.type)).reduce((n, x) => n + (x.n || x.xp), 0);
+    if (name) add(name, { n: 1, ok: isSuccess(ev, before) ? 1 : 0, xp: sum(['xp']) });
+    add('クエスト', { ok: r.rewards.filter(x => x.type === 'quest').length, xp: sum(['quest', 'questAll']) });
+  };
+  const me = {
+    tally,
+    get s() { return s; }, get now() { return now; }, get level() { return CORE.levelFromXp(s.xp).level; },
+    // 古い日・済んだ回の番号・図鑑は片づける（模擬を速くするため。経験値の数え方には使わない所だけ）
+    set day(to) { day = to; now = at(day); s = { ...s, days: {} }; },
+    play(params) {
+      // リベンジの控え（60件まで）は写すのに時間がかかるので、リベンジのほかの遊びの間はどけておき、終わってから state と同じ決まりでまとめる
+      const { mode, land, stage, floor } = params, aside = mode === 'review' ? [] : s.review;
+      s = { ...s, applied: [], primes: {}, cards: {}, review: mode === 'review' ? s.review : [] };
+      const id = `s${++no}`, stars = mode === 'stage' ? s.lands[land].stages[stage].stars : 0;
+      let run = CORE.startRun({ ...params, level: me.level, replayHalf: stars === 3 }), n = 0;
+      while (!CORE.runSummary(run).done) {
+        run = CORE.runNextQuestion(run, rng, { kotowaza: KOTOWAZA_DATA, recent });
+        const { q } = run;
+        run = CORE.runAnswer(run, { solvedBy: solve(q, run.eased, rng) });
+        const got = run.results.at(-1);
+        recent = [...recent, CORE.questionKey(q)].slice(-12);
+        send({ type: 'answer', eid: `${id}:${++n}`, mode, land: q.land, d: got.d, solvedBy: got.solvedBy,
+          q: mode === 'review' ? run.questions[n - 1] : CORE.questionRef(q), primes: q.factors || [], kira: got.kira, card: q.t, marks: {} });
+      }
+      const sum = CORE.runSummary(run);
+      if (mode === 'chest') send({ type: 'chest', eid: `${id}:end`, land, stage, solved: sum.cleared, xp: sum.xp }, 'たからばこ');
+      else send({ type: 'runEnd', eid: `${id}:end`, mode, land, stage, floor, cleared: sum.cleared, stars: sum.stars, climb: sum.climb, xp: sum.xp,
+        firstCount: sum.firstCount, comboMax: sum.comboMax, ms: 60000 }, { stage: stage === 8 ? 'ボス' : 'ステージ', trial: 'ちからだめし', tower: '塔', review: 'リベンジ' }[mode]);
+      if (aside.length) s = { ...s, review: [...aside.filter(old => !s.review.some(x => x.id === old.id)), ...s.review].slice(-60) };
+      return sum;
+    },
+    duel(opts, hand) {
+      const got = duel({ ...opts, seed: seed * 10000 + ++no }, hand);
+      send({ type: 'speedEnd', eid: `s${no}`, ...opts, shards: got.mode === 'solo' ? got.shards : got.me, won: got.won, stars: got.stars, ms: got.ms }, opts.mode === 'solo' ? 'ひとり' : '対戦');
+    }
+  };
+  return me;
+}
+// 素数スピードの1戦。hand(様子, この数で外した回数, 乱数) → [押すまでのms, 手]
+function duel(opts, hand) {
+  let s = SPEED.speedInit(opts), t = 0, cpu = null, mine = null, key = '', no = 0, missed = 0;
+  const rng = CORE.makeRng(opts.seed);
+  const send = ev => {
+    const r = SPEED.speedStep(s, { t, ...ev });
+    s = r.state;
+    if (r.cpu === 'replan') { const plan = SPEED.speedCpuPlan(s); cpu = plan && { at: t + plan.delay, ev: { ...plan.action, who: 'cpu', step: plan.step } }; }
+    return r.fx;
+  };
+  send({ type: 'start' });
+  while (s.phase !== 'done') {
+    if (s.questionNo !== no) { no = s.questionNo; missed = 0; }
+    if (s.phase === 'play' && key !== `${s.step}/${s.freeAt.me}`) {
+      key = `${s.step}/${s.freeAt.me}`;
+      const [ms, move] = hand(s, missed, rng);
+      mine = { at: Math.max(t, s.freeAt.me) + ms, ev: { ...move, who: 'me', step: s.step } };
+    }
+    const due = [s.phaseEndsAt, s.overtime ? null : s.deadline].filter(v => v !== null).map(v => ({ at: v, ev: { type: 'tick' } }));
+    const next = [...due, cpu, mine].filter(Boolean).reduce((a, b) => (b.at < a.at ? b : a));
+    if (next === cpu) cpu = null;
+    if (next === mine) mine = null;
+    t = Math.max(t, next.at);
+    if (send(next.ev).some(f => f.type === 'miss' && f.who === 'me')) missed++;
+  }
+  return { mode: opts.mode, ...SPEED.speedResult(s) };
+}
+const handOf = (s, i) => (i < s.keys.length ? { type: 'tap', p: s.keys[i] } : { type: 'declare' });
+const MASH_LEFT = (s, missed) => [200, handOf(s, missed % (s.keys.length + 1))];   // 左から200msの連打
+// speed.test.js の「上手な人」と同じ速さとまちがい
+const QUICK = (s, missed, rng) => {
+  const p = CORE.smallestFactor(s.rem), ms = s.rem === p && p > 7 ? 4200 : { 2: 800, 3: 1300, 5: 800, 7: 2800, 11: 3300 }[p] || 4200;
+  const wrong = s.keys.filter(k => s.rem % k !== 0), slip = wrong.length > 0 && rng() < 0.05;
+  return [ms * (0.75 + 0.5 * rng()), slip ? { type: 'tap', p: pickKey(wrong, rng) } : CORE.isPrime(s.rem) ? { type: 'declare' } : { type: 'tap', p }];
+};
+// 勧められた行き先のとおりに、1つの国を最後まで。ステージごとの、クリアまでの回数（練習の回も数える）
+// そのステージだけを、クリアするまでの回数
+function runsToClear(land, stage, solve, seed) {
+  const me = child(solve, seed);
+  me.s.last.land = land;
+  me.s.lands[land].open = stage;
+  for (let runs = 1; ; runs++) {
+    const next = S.nextTarget(me.s, REAL);
+    if (me.play({ mode: 'stage', land, stage: next.stage, assist: next.assist }).cleared) return runs;
+  }
+}
+function runsPerStage(land, solve, seed) {
+  const me = child(solve, seed), runs = Array(9).fill(0);
+  me.s.last.land = land;
+  for (let i = 0; i < 400 && !me.s.lands[land].stages[8].clears; i++) {
+    const { stage, assist } = S.nextTarget(me.s, REAL);
+    runs[me.s.lands[land].open]++;
+    me.play({ mode: 'stage', land, stage, assist });
+  }
+  assert.ok(me.s.lands[land].stages[8].clears, `${land} を最後までクリアできない`);
+  return runs.slice(1);
+}
+
+test('21節 線A: 出来事の列をでたらめに流しても、クリア・勝ち・リベンジの成功・たからばこ・ひとりの取った数 のほかでは、経験値もクエストも進まない', t => {
+  const seen = { 進まない出来事: 0, うまくいった出来事: 0, 増えた: 0 };
+  for (let seed = 1; seed <= 40; seed++) {
+    const rng = CORE.makeRng(2000 + seed), int = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1)), one = list => pickKey(list, rng), yes = () => rng() < 0.5;
+    const s0 = fresh({ xp: one([0, 280, 5000]) });   // 遊びが開く前と後
+    for (const land of CORE.LANDS) for (let i = 1; i <= 8; i++) if (yes()) s0.lands[land].stages[i] = { stars: 3, clears: 1, chest: 'ready' };
+    let s = s0, day = T0;
+    for (let i = 0; i < 500; i++) {
+      if (rng() < 0.02) day = S.addDays(day, 1);
+      const land = one(CORE.LANDS), stage = int(1, 8), solvedBy = one(['first', 'retry', 'shown']);
+      // うまくいっていない時も、数だけは大きく渡す
+      const loud = { xp: { first: 50, retry: 50, bonus: 50, total: int(1, 2000) }, bonusXp: 500, answersXp: 500, firstCount: int(0, 10), comboMax: int(0, 10), combo: int(0, 10), stars: int(0, 3), climb: int(0, 3), ms: 1000 };
+      const ev = { eid: eid(), ...one([
+        () => ({ ...loud, type: 'answer', mode: one(['stage', 'trial', 'tower', 'review', 'chest']), land, d: int(1, 12), solvedBy, q: CORE.genQuestion(land, int(1, 3), rng, { kotowaza: KOTOWAZA_DATA }), primes: [2, 3], kira: yes(), marks: { horn: yes() } }),
+        () => ({ ...loud, type: 'runEnd', mode: one(['stage', 'trial', 'tower', 'review']), land, stage, floor: int(1, 80), cleared: one([true, false, false, undefined, 1]) }),
+        () => ({ ...loud, type: 'speedEnd', mode: 'vs', rival: int(0, 7), strength: one(['easy', 'normal', 'hard']), shards: int(0, 10), won: one([true, false, false, undefined]) }),
+        () => ({ ...loud, type: 'speedEnd', mode: 'solo', level: int(1, 8), shards: yes() ? 0 : int(1, 30), won: yes() }),
+        () => ({ ...loud, type: 'chest', land, stage, solved: one([true, false, false, undefined]) }),
+        () => ({ ...loud, type: 'settings', patch: { sound: one(['off', 'low']) } }),
+        () => ({ ...loud, type: 'profile', name: 'あ' })
+      ])() };
+      const r = S.applyEvent(s, ev, at(day), REAL);
+      assertEarned(s, ev, r.state, day);
+      seen[isSuccess(ev, s) ? 'うまくいった出来事' : '進まない出来事']++;
+      if (r.state.xp > s.xp) seen.増えた++;
+      s = r.state;
+    }
+  }
+  t.diagnostic(JSON.stringify(seen));
+  assert.ok(seen.増えた > 1000 && seen.進まない出来事 > 10000, '両方の出来事を十分に流している');
+});
+
+const BLIND_CELLS = [['a1 森で小さい順', 'pf', BLIND['森で小さい順']], ['a2 森ででたらめ', 'pf', BLIND['森ででたらめ']],
+  ['a4 かけ算で数字をでたらめ', 'mul', BLIND['森で小さい順']], ['a4 分配で数字をでたらめ', 'dl', BLIND['森で小さい順']]];
+const FIRST7 = [1, 2, 3, 4, 5, 6, 7];
+test('21節 線B ステージ × 見ない役: 1回のクリアは 森1%以下（ステージ2から0.2%以下）・「素数だ！」を先に押す役0.5%以下・かけ算と分配0', t => {
+  const over = [];
+  const see = (name, land, solve, limit, n, seed) => {
+    const got = FIRST7.map(stage => clearRate({ mode: 'stage', land, stage }, solve, n, seed + stage));
+    t.diagnostic(`${name}（ステージ1〜7・各${n}回）: ${got.map(pct).join(' ')}`);
+    got.forEach((v, i) => { if (v > limit(i + 1)) over.push(`${name} ステージ${i + 1} ${pct(v)}`); });
+  };
+  for (const [name, land, solve] of BLIND_CELLS) see(name, land, solve, stage => (land !== 'pf' ? 0 : stage === 1 ? 0.01 : 0.002), 5000, 2110);
+  for (const [name, solve] of Object.entries(PRIME_FIRST)) see(name, 'pf', solve, () => 0.005, 5000, 2120);
+  assert.deepEqual(over, []);
+});
+test('21節 ステージ・里 × 遅い役 b1・b2: どのステージも平均3.5回以内でクリア（2回届かず→やさしい回を含む）', t => {
+  const over = [];
+  // b2 は森のステージ7がいちばん線に近い（1回のクリアが約30%）ので、人数を増やして揺れを小さくする
+  for (const [name, solve, peopleOf] of [['b1', NEEDS_HINT, () => 1], ['b2', SLOW, (land, stage) => (land === 'pf' && stage === 7 ? 2000 : 200)]]) for (const land of CORE.LANDS) {
+    const runs = FIRST7.map(stage => average(Array.from({ length: peopleOf(land, stage) }, (_, i) => runsToClear(land, stage, solve, 2500 + i))));
+    const boss = average(Array.from({ length: name === 'b1' ? 1 : 20 }, (_, i) => runsPerStage(land, solve, 2500 + i)[7]));
+    t.diagnostic(`${name} ${land} ステージごとの回数: ${runs.map(v => v.toFixed(2)).join(' ')}（参考: ボスは、前の練習こみで ${boss.toFixed(1)}回）`);
+    runs.forEach((v, i) => { if (v > 3.5) over.push(`${name} ${land} ステージ${i + 1} ${v.toFixed(2)}回`); });
+  }
+  assert.deepEqual(over, []);
+});
+test('21節 遅い役 b2: 1回のクリアは、森のステージ1で55%以上・里のステージ7で25%以上', t => {
+  for (const land of CORE.LANDS) {
+    const got = FIRST7.map(stage => clearRate({ mode: 'stage', land, stage }, SLOW, land === 'kj' ? 1000 : 4000, 2120 + stage));
+    t.diagnostic(`${land}（ステージ1〜7）: ${got.map(pct).join(' ')}`);
+    if (land !== 'kj') assert.ok(got[0] >= 0.55, `${land} ${pct(got[0])}`);
+    else assert.ok(got[6] >= 0.25, pct(got[6]));
+  }
+});
+test('21節 ステージ・里 × 上手な役: ステージ1〜7を平均1.5回以内', t => {
+  for (const land of CORE.LANDS) {
+    const got = average(Array.from({ length: 20 }, (_, i) => average(runsPerStage(land, SKILLED_CHILD, 2130 + i).slice(0, 7))));
+    t.diagnostic(`${land}: ${got.toFixed(2)}回`);
+    assert.ok(got <= 1.5, `${land} ${got}`);
+  }
+});
+test('21節 里 × 見ない役 a3: 1回のクリア0.6%以下・300回の経験値は上手な役の1%以下・運で開くのは平均2ステージまで', t => {
+  const { '森で小さい順': guess } = BLIND;
+  const rates = [1, 2, 3, 4, 5, 6, 7].map(stage => clearRate({ mode: 'stage', land: 'kj', stage }, guess, 2500, 2140 + stage));
+  t.diagnostic(`クリア率（ステージ1〜7・各2500回）: ${rates.map(pct).join(' ')} ／ 合わせて ${pct(average(rates))}`);
+  const play300 = (solve, seed) => {
+    const me = child(solve, seed);
+    let xp = 0;
+    for (let i = 0; i < 300; i++) xp += me.play({ mode: 'stage', land: 'kj', stage: me.s.lands.kj.open }).xp.total;
+    return { xp, open: me.s.lands.kj.open - 1, cleared: Object.values(me.s.lands.kj.stages).filter(st => st.clears).length };
+  };
+  const blind = Array.from({ length: 10 }, (_, i) => play300(guess, 2150 + i)), good = Array.from({ length: 2 }, (_, i) => play300(SKILLED_CHILD, 2150 + i));
+  const share = average(blind.map(b => b.xp)) / average(good.map(g => g.xp));
+  t.diagnostic(`300回の経験値: でたらめ ${average(blind.map(b => b.xp)).toFixed(0)}・上手な役 ${average(good.map(g => g.xp)).toFixed(0)}（${pct(share)}）・開いたステージの平均 ${average(blind.map(b => b.open))}`);
+  assert.ok(average(rates) <= 0.006, String(rates));   // どのステージも4択で、当たりやすさは同じ
+  assert.ok(share <= 0.01, pct(share));
+  assert.ok(average(blind.map(b => b.open)) <= 2);
+});
+test('21節 線B ボス × 見ない役: 1回のクリアは 森・かけ算・分配0.05%以下、里0.5%以下', t => {
+  for (const [name, land, solve] of [...BLIND_CELLS, ...Object.entries(PRIME_FIRST).map(([name, solve]) => [name, 'pf', solve])]) {
+    const got = clearRate({ mode: 'stage', land, stage: 8 }, solve, 10000, 2160);
+    t.diagnostic(`${name}: ${pct(got)}（10000回）`);
+    assert.ok(got <= 0.0005, `${name} ${pct(got)}`);
+  }
+  const kj = clearRate({ mode: 'stage', land: 'kj', stage: 8 }, BLIND['森で小さい順'], 10000, 2161);
+  t.diagnostic(`a3 里: ${pct(kj)}（10000回）`);
+  assert.ok(kj <= 0.005, pct(kj));
+});
+test('21節 ボス × いっぱつ率ごとの役: ボスのクリア率はステージ7以下・上手な役は90%以上（まもり3）', t => {
+  // 同じ子が、同じ問題の並びの出来ばえで両方に挑む（運の差を無くして比べる）
+  for (const land of CORE.LANDS) for (const p of [0.3, 0.5, 0.7, 0.85]) {
+    const RUNS = land === 'kj' ? 1500 : 4000;
+    const rng = CORE.makeRng(2170), won = { 7: 0, 8: 0 };
+    for (let i = 0; i < RUNS; i++) {
+      const outs = Array.from({ length: 10 }, () => rate(p)(null, false, rng));
+      for (const stage of [7, 8]) {
+        let k = 0;
+        if (trip({ mode: 'stage', land, stage }, () => outs[k++], CORE.makeRng(i + 1)).cleared) won[stage]++;
+      }
+    }
+    t.diagnostic(`${land} いっぱつ${p}: ステージ7 ${pct(won[7] / RUNS)}・ボス ${pct(won[8] / RUNS)}`);
+    assert.ok(won[8] <= won[7], `${land} ${p}`);
+    if (p === 0.85) assert.ok(won[8] / RUNS >= 0.9, `${land} ${pct(won[8] / RUNS)}`);
+  }
+});
+test('21節 やさしい回: 見ない役のクリア率はふつうの回と1ポイント以内・b1 はクリアできる', t => {
+  for (const [name, land, solve] of [...BLIND_CELLS, ['a3 里で4択をでたらめ', 'kj', BLIND['森で小さい順']]]) {
+    const n = land === 'kj' ? 1000 : 3000, diffs = [1, 3, 5, 7, 8].map(stage => clearRate({ mode: 'stage', land, stage, assist: true }, solve, n, 2180 + stage) - clearRate({ mode: 'stage', land, stage }, solve, n, 2190 + stage));
+    t.diagnostic(`${name}: 差 ${diffs.map(pct).join(' ')}`);
+    assert.ok(diffs.every(d => Math.abs(d) <= 0.01), name);
+  }
+  for (const land of CORE.LANDS) for (let stage = 1; stage <= 8; stage++) {
+    const m = trip({ mode: 'stage', land, stage, assist: true }, NEEDS_HINT, CORE.makeRng(stage));
+    assert.deepEqual([m.cleared, m.stars, m.xp.total > 0], [true, 1, true]);
+  }
+});
+test('21節 線B ちからだめし × 見ない役: 1回の合格は 森・かけ算・分配0.1%以下、「素数だ！」を先に押す役0.5%以下、里2%以下', t => {
+  const over = [], stages = [2, 3, 4, 5, 6, 7, 8];
+  const see = (name, land, solve, n, limit) => {
+    const got = stages.map(stage => clearRate({ mode: 'trial', land, stage }, solve, n, 2210 + stage));
+    t.diagnostic(`${name}（ステージ2〜8・各${n}回）: ${got.map(pct).join(' ')} ／ 合わせて ${pct(average(got))}`);
+    if (average(got) > limit) over.push(`${name} ${pct(average(got))}`);
+  };
+  for (const [name, land, solve] of BLIND_CELLS) see(name, land, solve, land === 'pf' ? 10000 : 3000, 0.001);
+  for (const [name, solve] of Object.entries(PRIME_FIRST)) see(name, 'pf', solve, 10000, 0.005);
+  see('a3 里', 'kj', BLIND['森で小さい順'], 4000, 0.02);
+  assert.deepEqual(over, []);
+});
+test('21節 線B 塔 × 見ない役: 300回で通過は1%以下', t => {
+  for (const [name, solve] of Object.entries(BLIND)) {
+    const shares = Array.from({ length: 20 }, (_, i) => {
+      const rng = CORE.makeRng(2230 + i);
+      let floor = 1, passed = 0;
+      for (let k = 0; k < 300; k++) { const m = trip({ mode: 'tower', floor }, solve, rng); if (m.cleared) { passed++; floor += m.climb; } }
+      return passed / 300;
+    });
+    t.diagnostic(`${name}: 平均 ${pct(average(shares))}・いちばん多い種 ${pct(Math.max(...shares))}`);
+    assert.ok(average(shares) <= 0.01, name);
+  }
+});
+test('21節 線B 塔・番人 × 見ない役: 1〜12階のどの階でも、通過は1%以下', t => {   // 1つの階に立ち続けた時。登る道の平均だけでは、通りやすい階を見落とす
+  const got = Object.entries(BLIND).map(([name, solve]) => [name, Array.from({ length: 12 }, (_, i) => clearRate({ mode: 'tower', floor: i + 1 }, solve, 4000, 2260 + i))]);
+  for (const [name, rates] of got) t.diagnostic(`${name}（1〜12階・各4000回）: ${rates.map(pct).join(' ')}`);
+  for (const [name, rates] of got) assert.ok(rates.every(r => r <= 0.01), name);
+});
+test('21節 塔 × 上手な役: 32ステージの直後の最初の問題の段は、ちからの平均−2 以上', t => {
+  for (let seed = 1; seed <= 10; seed++) {
+    const me = child(SKILLED_CHILD, 2240 + seed);
+    let next;
+    while ((next = S.nextTarget(me.s, REAL)).kind === 'stage') me.play({ mode: 'stage', land: next.land, stage: next.stage, assist: next.assist });
+    const mean = average(CORE.LANDS.map(land => me.s.rating[land]));
+    const run = CORE.runNextQuestion(CORE.startRun({ mode: 'tower', floor: next.floor }), CORE.makeRng(seed), { kotowaza: KOTOWAZA_DATA });
+    if (seed <= 3) t.diagnostic(`ちからの平均 ${mean.toFixed(1)} → ${next.floor}階・最初の問題の段 ${run.q.d}・レベル${me.level}`);
+    assert.ok(run.q.d >= Math.round(mean) - 2, `種${seed} ${run.q.d} / ${mean}`);
+  }
+});
+test('21節 線B リベンジ: 経験値が入る回は、4択のでたらめで2%以下・いっぱつ85%の子で55%以上・1日3回まで', t => {
+  const rng = CORE.makeRng(2250);
+  const refs = land => Array.from({ length: 3 }, () => CORE.questionRef(CORE.genQuestion(land, 1 + Math.floor(rng() * 8), rng, { kotowaza: KOTOWAZA_DATA })));
+  const share = (solve, land, n) => { let got = 0; for (let i = 0; i < n; i++) if (trip({ mode: 'review', questions: refs(land) }, solve, rng).xp.total > 0) got++; return got / n; };
+  const blind = share(BLIND['森で小さい順'], 'kj', 8000), good = CORE.LANDS.map(land => share(SKILLED_CHILD, land, 3000));
+  t.diagnostic(`でたらめ ${pct(blind)}・いっぱつ85%の子 ${good.map(pct).join(' ')}`);
+  assert.ok(blind <= 0.02, pct(blind));
+  for (const [name, solve] of [['森で小さい順', BLIND['森で小さい順']], ['森ででたらめ', BLIND['森ででたらめ']], ...Object.entries(PRIME_FIRST)]) {
+    const got = share(solve, 'pf', 8000);
+    t.diagnostic(`${name}（森の3問）: ${pct(got)}`);
+    assert.ok(got <= 0.02, `${name} ${pct(got)}`);
+  }
+  assert.ok(good.every(g => g >= 0.55), String(good));
+  const me = child(() => 'first', 1);
+  const xps = [1, 2, 3, 4, 5].map(() => { me.play({ mode: 'review', questions: refs('mul') }); return me.tally.リベンジ.xp; }).map((v, i, all) => v > (all[i - 1] || 0));
+  assert.deepEqual(xps, [true, true, true, false, false]);
+});
+// 線C: リベンジ（一日の最初に4回まで）・4つの国を rounds 回ずつ・出たたからばこ・ちからだめし・塔・対戦 duels 戦・ひとり1回。30日
+const HEAVY = { rounds: 12, duels: 3 };   // 1日48回（約2時間ぶん）
+const CHILD_DAY = { rounds: 3, duels: 1 };   // 子どもが遊ぶ量
+function month(solve, hand, seed, { rounds, duels } = HEAVY) {   // hand が無ければ、対戦とひとりはしない
+  const me = child(solve, seed);
+  let day5 = 0;
+  const openChests = () => { for (const land of CORE.LANDS) for (let stage = 1; stage <= 8; stage++) if (me.s.lands[land].stages[stage].chest === 'ready') me.play({ mode: 'chest', land, stage }); };
+  for (let d = 0; d < 30; d++) {
+    me.day = S.addDays(T0, d);
+    for (let k = 0; k < 4; k++) { const due = S.reviewDue(me.s, me.now, REAL); if (due.length) me.play({ mode: 'review', questions: due.map(r => r.q) }); }
+    for (let k = 0; k < rounds; k++) for (const land of CORE.LANDS) me.play({ mode: 'stage', land, stage: me.s.lands[land].open });
+    openChests();
+    const { unlocks } = S.summary(me.s, me.now, REAL);
+    if (unlocks.trial) for (const land of CORE.LANDS) if (me.s.lands[land].open < 8) me.play({ mode: 'trial', land, stage: me.s.lands[land].open + 1 });
+    if (unlocks.tower) me.play({ mode: 'tower', floor: me.s.tower.floor });
+    // 相手は1人目のまま（見ない役がいちばん勝ちやすい相手。上手な役も同じ遊び方で比べる）、強さは勧めのとおり
+    if (hand && unlocks.speed) for (let k = 0; k < duels; k++) me.duel({ mode: 'vs', rival: 0, strength: SPEED.suggestStrength(me.s.speed.rivals[0]) }, hand);
+    if (hand && unlocks.solo) me.duel({ mode: 'solo', level: 1 }, hand);
+    if (!day5 && me.level >= 5) day5 = d + 1;
+  }
+  return { xp: me.s.xp, level: me.level, day5, tally: me.tally };
+}
+const WAYS = ['ステージ', 'ボス', 'ちからだめし', '塔', 'リベンジ', 'たからばこ', '対戦', 'ひとり', 'クエスト'];
+test('21節 線C 全体 × 見ない役: 30日の経験値は上手な役の1%以下・遊び方ごとでも5%以下（1日48回の重い遊び方）', t => {
+  const mean = (ends, get) => average(ends.map(get)), of = (e, way, k) => (e.tally[way] ? e.tally[way][k] : 0);
+  const good = [1, 2].map(i => month(SKILLED_CHILD, QUICK, 2290 + i));
+  const show = ends => WAYS.map(w => `${w} ${mean(ends, e => of(e, w, 'xp')).toFixed(0)}（${mean(ends, e => of(e, w, 'ok')).toFixed(1)}/${mean(ends, e => of(e, w, 'n')).toFixed(0)}回）`).join('・');
+  t.diagnostic(`上手な役: ${mean(good, e => e.xp).toFixed(0)}・レベル${good.map(e => e.level)} ／ ${show(good)}`);
+  // 上手な役は、ちからだめしが開いた時には先のステージが全部開いていて受けない。1回あたりで比べる
+  const rng = CORE.makeRng(2299), trialXp = average(Array.from({ length: 800 }, (_, i) => trip({ mode: 'trial', land: CORE.LANDS[i % 4], stage: 2 + (i % 7) }, SKILLED_CHILD, rng).xp.total));
+  const over = [];
+  for (const [name, solve] of Object.entries(BLIND)) {
+    const ends = Array.from({ length: 20 }, (_, i) => month(solve, MASH_LEFT, 2300 + i)), plain = Array.from({ length: 20 }, (_, i) => month(solve, null, 2300 + i));
+    const share = mean(ends, e => e.xp) / mean(good, e => e.xp), reached = plain.filter(e => e.day5).length;
+    t.diagnostic(`${name}: ${mean(ends, e => e.xp).toFixed(0)}（上手な役の ${pct(share)}）・レベルの平均 ${mean(ends, e => e.level).toFixed(2)}・レベル5に届いた種 ${ends.filter(e => e.day5).length}/20・参考: 対戦とひとりを除くと ${reached}/20（平均 ${mean(plain, e => e.xp).toFixed(0)}・レベル ${mean(plain, e => e.level).toFixed(2)}） ／ ${show(ends)}`);
+    const shares = WAYS.map(w => {
+      const base = w === 'ちからだめし' ? trialXp * mean(ends, e => of(e, w, 'n')) : mean(good, e => of(e, w, 'xp')), got = mean(ends, e => of(e, w, 'xp'));
+      return [w, got ? got / base : 0];
+    });
+    t.diagnostic(`${name} 遊び方ごとの比: ${shares.map(([w, v]) => `${w} ${pct(v)}`).join('・')}`);
+    if (share > 0.01) over.push(`${name} 全体 ${pct(share)}`);
+    for (const [w, v] of shares) if (v > 0.05) over.push(`${name} ${w} ${pct(v)}`);
+  }
+  assert.deepEqual(over, []);
+});
+
+// 許す値: 小さい数の森と4択は、まぐれを0にできない。遊んだ回数だけ積もるので、子どもが30日続ける量で見る
+test('21節 線C 全体 × 見ない役: 子どもが遊ぶ量（1日12回と対戦1戦・ひとり1回）の30日で、レベル5に届くのは20通りのうち8つ以下', t => {
+  for (const [name, solve] of Object.entries(BLIND)) {
+    const ends = Array.from({ length: 20 }, (_, i) => month(solve, MASH_LEFT, 2300 + i, CHILD_DAY)), reached = ends.filter(e => e.day5).length;
+    t.diagnostic(`${name}: レベル5に届いた種 ${reached}/20・経験値の平均 ${average(ends.map(e => e.xp)).toFixed(0)}・レベルの平均 ${average(ends.map(e => e.level)).toFixed(2)}`);
+    assert.ok(reached <= 8, `${name} ${reached}/20`);
+  }
+});
+
+test('21節: 前の版で始めた回の続きを終えても、経験値は二重に入らず、消えもしない（記録とやりかけの両方が前の形）', () => {
+  const rng = CORE.makeRng(2400), ctx = { kotowaza: KOTOWAZA_DATA };
+  const real = (s, ev) => { const r = S.applyEvent(s, ev, at(T0), REAL); assert.ok(r.applied); return r.state; };
+  for (const [left, want] of [[['first', 'first'], 16 + 16 + 40], [['shown', 'shown'], 40], [['first', 'shown'], 16 + 40]]) {
+    // 前の版: 答えた時に経験値が記録へ入り、結果に held が無い
+    let run = CORE.startRun({ mode: 'stage', land: 'mul', stage: 2 }), s = quiet(fresh());
+    const next = solvedBy => { run = CORE.runAnswer(CORE.runNextQuestion(run, rng, ctx), { solvedBy }); return run.results.at(-1); };
+    const ev = (got, n) => ({ type: 'answer', eid: `old:${n}`, mode: 'stage', land: 'mul', d: got.d, solvedBy: got.solvedBy, xp: got.xp, q: CORE.questionRef(got.q) });
+    for (let n = 1; n <= 4; n++) {
+      const got = next(n === 4 ? 'retry' : 'first');
+      s = real(s, ev(got, n));
+      s = { ...s, xp: s.xp + got.xp };   // 前の版が入れた分
+      delete got.held;
+    }
+    const given = s.xp;
+    delete run.perks; delete run.assist; delete run.lowered;
+    for (const l of Object.values(s.lands)) delete l.fails;
+    for (const d of Object.values(s.days)) delete d.reviewXp;
+    // 開き直して、新しい版で続きから
+    run = JSON.parse(JSON.stringify(run));
+    const read = S.validateState(JSON.parse(JSON.stringify(s)));
+    assert.deepEqual([read.ok, read.fixed], [true, []]);
+    s = read.state;
+    left.forEach((solvedBy, i) => { s = real(s, ev(next(solvedBy), 5 + i)); });
+    assert.equal(s.xp, given, '答えでは増えない');
+    const sum = CORE.runSummary(run), end = { type: 'runEnd', eid: 'old:end', mode: 'stage', land: 'mul', stage: 2, cleared: sum.cleared, stars: sum.stars, xp: sum.xp, firstCount: sum.firstCount, comboMax: 0, ms: 1000 };
+    assert.equal(sum.cleared, true);
+    s = real(s, end);
+    assert.equal(s.xp - given, sum.xp.total);
+    assert.ok(Math.abs(sum.xp.total - want) <= 4, `${sum.xp.total} / ${want}`);   // コンボのおまけの分だけ動く
+    assert.equal(S.applyEvent(s, end, at(T0), REAL).applied, false, '同じ番号の終わりは2度入らない');
+  }
 });

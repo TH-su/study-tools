@@ -14,8 +14,10 @@ let ids = 0, seq = 0;
 const tab = () => STORE.create({ tz: 540, newId: () => 'save-' + (++ids) });
 const opened = (storage, now = NOW) => { const s = tab(); return Object.assign(s, { first: s.open({ storage, now }) }); };
 const eid = () => 'e' + (++seq);
-const answer = o => ({ type: 'answer', eid: eid(), mode: 'stage', land: 'pf', d: 1, solvedBy: 'first', xp: 10, combo: 1, q: { land: 'pf', d: 1, n: 12 }, primes: [], ...o });
-const runEnd = o => ({ type: 'runEnd', eid: eid(), mode: 'stage', land: 'pf', stage: 1, cleared: true, stars: 1, bonusXp: 0, comboMax: 0, ms: 1000, ...o });
+const answer = o => ({ type: 'answer', eid: eid(), mode: 'stage', land: 'pf', d: 1, solvedBy: 'first', combo: 1, q: { land: 'pf', d: 1, n: 12 }, primes: [], ...o });
+const runEnd = o => ({ type: 'runEnd', eid: eid(), mode: 'stage', land: 'pf', stage: 1, cleared: true, stars: 1, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, comboMax: 0, ms: 1000, ...o });
+// 21節: 答えでは経験値が入らないので、経験値で版を見分ける試験は、クリアした回（塔の1階）で増やす
+const gain = ({ xp = 10, ...o } = {}) => runEnd({ mode: 'tower', land: undefined, stage: undefined, floor: 1, xp: { first: xp, retry: 0, bonus: 0, total: xp }, ...o });
 const saved = (st, key = MAIN) => JSON.parse(st.getItem(key));
 const keysOf = st => Array.from({ length: st.length }, (_, i) => st.key(i)).sort();
 const dump = st => Object.fromEntries(keysOf(st).map(k => [k, st.getItem(k)]));
@@ -38,7 +40,7 @@ function flaky(inner = STORE.memoryStorage()) {
 test('新規で開くと書かれ、開き直すと同じ記録', () => {
   const st = STORE.memoryStorage(), a = opened(st);
   assert.equal(a.first.status, 'new');
-  ok(a.commit(answer({}), NOW));
+  ok(a.commit(gain({}), NOW));
   const b = opened(st);
   assert.equal(b.first.status, 'ok');
   assert.deepEqual(b.first.fixed, []);
@@ -79,15 +81,15 @@ test('externalChange: ほかのタブの分を読み直す', () => {
 
 test('ほかのタブがやり直した後の commit は当てない（conflict）', () => {
   const st = STORE.memoryStorage(), a = opened(st), b = opened(st);
-  ok(a.commit(answer({}), NOW));
+  ok(a.commit(gain({}), NOW));
   b.session.set({ runId: 'old' });
   ok(a.replace(S.newState(NOW, 'x'), NOW, 'reset'));
-  const before = dump(st), r = b.commit(answer({}), NOW);
+  const before = dump(st), r = b.commit(gain({}), NOW);
   assert.deepEqual([r.ok, r.applied, r.problem, r.dropped], [false, false, 'conflict', 0]);
   assert.deepEqual(dump(st), before);
   assert.equal(b.get().xp, 0);
   assert.equal(b.session.get(), null);
-  ok(b.commit(answer({}), NOW));   // 読み直した後は、新しい記録の続き
+  ok(b.commit(gain({}), NOW));   // 読み直した後は、新しい記録の続き
   assert.equal(saved(st).xp, 10);
 });
 
@@ -103,14 +105,14 @@ test('conflict で捨てた出来事の数を返す', () => {
 test('起動した後に空・壊れた形へ変わったら書かない（gone）。メモリの分は書き直せる', () => {
   for (const spoil of [st => st.removeItem(MAIN), st => st.setItem(MAIN, '{"v":1'), st => st.setItem(MAIN, '[]'), st => st.setItem(MAIN, '')]) {
     const st = STORE.memoryStorage(), a = opened(st);
-    ok(a.commit(answer({}), NOW));
+    ok(a.commit(gain({}), NOW));
     spoil(st);
-    const before = dump(st), r = a.commit(answer({}), NOW);
+    const before = dump(st), r = a.commit(gain({}), NOW);
     assert.deepEqual([r.ok, r.applied, r.problem, r.state.xp], [false, true, 'gone', 20]);
     assert.deepEqual(dump(st), before);
     ok(a.replace(a.get(), NOW, 'restore'));
     assert.equal(saved(st).xp, 20);
-    ok(a.commit(answer({}), NOW));
+    ok(a.commit(gain({}), NOW));
     assert.equal(saved(st).xp, 30);
   }
 });
@@ -118,23 +120,23 @@ test('起動した後に空・壊れた形へ変わったら書かない（gone�
 test('書けない間の出来事は、書けるようになった次の commit で先に入る', () => {
   for (const how of ['noWrite', 'silent', 'noRead']) {
     const f = flaky(), a = opened(f);
-    ok(a.commit(answer({}), NOW));
+    ok(a.commit(gain({}), NOW));
     f[how] = true;
     const day1 = at(T0, 23.9), day2 = at('2026-12-26', 0.1);
-    const r = a.commit(runEnd({}), day1), dup = answer({});
+    const r = a.commit(runEnd({}), day1), dup = gain({});
     assert.deepEqual([r.ok, r.applied, r.problem, a.pending()], [false, true, 'full', 1]);
     a.commit(dup, day1);
     assert.equal(a.commit(dup, day1).applied, false);   // 貯めている分とも二重にならない
-    a.commit(answer({}), day2);
+    a.commit(gain({}), day2);
     assert.equal(a.pending(), 3);
     const inMemory = a.get();
     f[how] = false;
     assert.equal(saved(f).xp, 10);
-    const last = ok(a.commit(answer({}), day2));
+    const last = ok(a.commit(gain({}), day2));
     assert.equal(a.pending(), 0);
     assert.deepEqual(last.rewards.filter(x => x.type === 'xp'), [{ type: 'xp', n: 10 }]);   // 報酬は今回の分だけ
     // 起きた日に数える
-    assert.deepEqual([saved(f).days[T0].solved, saved(f).days[T0].plays, saved(f).days['2026-12-26'].solved], [2, 1, 2]);
+    assert.deepEqual([saved(f).days[T0].plays, saved(f).days['2026-12-26'].plays], [3, 2]);
     assert.equal(saved(f).xp, inMemory.xp + 10);
     assert.deepEqual(a.get(), saved(f));
   }
@@ -145,29 +147,29 @@ test('storage が使えない（unavailable）: メモリで遊べ、使える�
     const f = flaky(); f[how] = true;
     const a = opened(f);
     assert.equal(a.first.status, 'unavailable');
-    assert.equal(a.commit(answer({}), NOW).problem, 'full');
-    assert.equal(a.commit(answer({}), NOW).state.xp, 20);
+    assert.equal(a.commit(gain({}), NOW).problem, 'full');
+    assert.equal(a.commit(gain({}), NOW).state.xp, 20);
     f[how] = false;
-    ok(a.commit(answer({}), NOW));
+    ok(a.commit(gain({}), NOW));
     assert.equal(saved(f).xp, 30);
   }
   // 読めなかっただけで本当の記録があった時は、消さずに続きとして足す
-  const inner = STORE.memoryStorage(); opened(inner).commit(answer({ xp: 500 }), NOW);
+  const inner = STORE.memoryStorage(); opened(inner).commit(gain({ xp: 500 }), NOW);
   const real = saved(inner), f = flaky(inner); f.noRead = true;
   const a = opened(f);
-  a.commit(answer({}), NOW);
+  a.commit(gain({}), NOW);
   f.noRead = false;
-  ok(a.commit(answer({}), NOW));
+  ok(a.commit(gain({}), NOW));
   assert.deepEqual([saved(inner).xp, saved(inner).saveId], [real.xp + 20, real.saveId]);
   // メモリだけで読み込んだ記録は、後の commit で消えない
   for (const back of [false, true]) {
     const h = flaky(); h.noWrite = true;
     const c = opened(h);
-    c.commit(answer({}), NOW);
+    c.commit(gain({}), NOW);
     assert.equal(c.replace({ ...S.newState(NOW, 'x'), xp: 700 }, NOW, 'import').problem, 'full');
-    assert.equal(c.commit(answer({}), NOW).state.xp, 710);
+    assert.equal(c.commit(gain({}), NOW).state.xp, 710);
     h.noWrite = !back;
-    assert.equal(c.commit(answer({}), NOW).state.xp, 720);
+    assert.equal(c.commit(gain({}), NOW).state.xp, 720);
     if (back) assert.deepEqual([saved(h).xp, c.pending()], [720, 0]);
   }
   // その後に別の本当の記録が見つかったら、黙って入れ替えずに知らせる
@@ -176,22 +178,22 @@ test('storage が使えない（unavailable）: メモリで遊べ、使える�
   d.replace({ ...S.newState(NOW, 'x'), xp: 700 }, NOW, 'import');
   hidden.noRead = false;
   const kept = inner.getItem(MAIN);
-  assert.equal(d.commit(answer({}), NOW).problem, 'conflict');
+  assert.equal(d.commit(gain({}), NOW).problem, 'conflict');
   assert.equal(inner.getItem(MAIN), kept);
   // メモリだけの時の やり直し
   const g = flaky(); g.noWrite = true;
-  const b = opened(g); b.commit(answer({}), NOW);
+  const b = opened(g); b.commit(gain({}), NOW);
   assert.deepEqual([b.replace(S.newState(NOW, 'x'), NOW, 'reset').problem, b.get().xp], ['full', 0]);
 });
 
 test('本体が壊れていたら控えから戻り、続けて commit できる（restored）', () => {
   const st = STORE.memoryStorage(), a = opened(st);
-  ok(a.commit(answer({}), NOW)); ok(a.commit(answer({}), NOW));
+  ok(a.commit(gain({}), NOW)); ok(a.commit(gain({}), NOW));
   st.setItem(MAIN, 'こわれた');
   const b = opened(st, NOW + 1000);
   assert.deepEqual([b.first.status, b.get().xp], ['restored', 10]);
   assert.equal(st.getItem(corrupts(st)[0]), 'こわれた');
-  ok(b.commit(answer({}), NOW));
+  ok(b.commit(gain({}), NOW));
   assert.equal(opened(st).get().xp, 20);
   st.removeItem(MAIN);
   assert.equal(opened(st).first.status, 'restored');
@@ -240,13 +242,13 @@ test('控え: 1つ前の版・壊れた項目のある版は写さない', () =>
   const st = STORE.memoryStorage(), a = opened(st);
   for (let i = 0; i < 3; i++) {
     const before = st.getItem(MAIN);
-    ok(a.commit(answer({}), NOW));
+    ok(a.commit(gain({}), NOW));
     assert.equal(st.getItem(BAK), before);
   }
   const good = st.getItem(BAK), broken = saved(st);
   broken.lands = 'x';
   st.setItem(MAIN, JSON.stringify(broken));
-  const r = ok(a.commit(answer({}), NOW));
+  const r = ok(a.commit(gain({}), NOW));
   assert.equal(st.getItem(BAK), good);
   assert.equal(st.getItem(corrupts(st)[0]), JSON.stringify(broken));
   assert.equal(r.state.xp, 40);
@@ -254,18 +256,18 @@ test('控え: 1つ前の版・壊れた項目のある版は写さない', () =>
 
 test('控えだけ書けない時は、本体を書いて backup:false', () => {
   const f = flaky(), a = opened(f);
-  ok(a.commit(answer({}), NOW));
+  ok(a.commit(gain({}), NOW));
   f.refuse = k => k === BAK;
-  const r = ok(a.commit(answer({}), NOW));
+  const r = ok(a.commit(gain({}), NOW));
   assert.equal(r.backup, false);
   assert.equal(saved(f).xp, 20);
 });
 
 test('その日の最初の commit の前の版を残し、1日前へ戻せる', () => {
   const st = STORE.memoryStorage(), a = opened(st);
-  ok(a.commit(answer({}), NOW)); ok(a.commit(answer({}), NOW));
+  ok(a.commit(gain({}), NOW)); ok(a.commit(gain({}), NOW));
   const night = st.getItem(MAIN), day2 = at('2026-12-26');
-  for (let i = 0; i < 3; i++) ok(a.commit(answer({}), day2));
+  for (let i = 0; i < 3; i++) ok(a.commit(gain({}), day2));
   assert.equal(st.getItem(DAY), night);
   const id = a.get().saveId;
   ok(a.restoreFrom('day', day2));
@@ -278,17 +280,18 @@ test('その日の最初の commit の前の版を残し、1日前へ戻せる',
   assert.equal(opened(STORE.memoryStorage()).restoreFrom('prev', NOW).problem, 'none');
 });
 
-test('置き換え: 前の版は2つまで・やりかけは消える・残せない時は置き換えない', () => {
+test('置き換え: 前の版は8つまで（21節）・やりかけは消える・残せない時は置き換えない', () => {
   const f = flaky(), a = opened(f);
   a.session.set({ runId: 'r' });
-  for (let i = 1; i <= 4; i++) {
-    ok(a.commit(answer({ xp: i }), NOW));
+  for (let i = 1; i <= 10; i++) {
+    ok(a.commit(gain({ xp: i }), NOW));
     ok(a.replace(S.newState(NOW, 'x'), NOW, 'reset'));
     assert.equal(a.session.get(), null);
   }
-  assert.deepEqual(prevs(f).map(k => saved(f, k).xp), [3, 4]);
+  assert.deepEqual(prevs(f).map(k => saved(f, k).xp).filter(xp => xp > 0), [4, 5, 6, 7, 8, 9, 10], '古い順に押し出す（ほかの1つは、入れかえの前に移した bak）');
+  assert.equal(prevs(f).length, 8);
   assert.equal(f.getItem(SESSION), null);
-  ok(a.commit(answer({}), NOW));
+  ok(a.commit(gain({}), NOW));
   f.refuse = k => k.includes('_prev_');
   const before = dump(f), r = a.replace(S.newState(NOW, 'x'), NOW, 'reset');
   assert.deepEqual([r.ok, r.problem, a.get().xp], [false, 'full', 10]);
@@ -297,19 +300,82 @@ test('置き換え: 前の版は2つまで・やりかけは消える・残せ�
   assert.equal(a.replace(a.get(), NOW, 'nazo').problem, 'invalid');
 });
 
-const put = o => ({ type: 'settings', eid: eid(), patch: { sound: 'low' }, ...o });
-test('検品: 読み込みを2回まちがえても、元の記録へ戻せる。戻しても、ほかの控えは押し出されない', () => {
+test('21節: 置き換えると、消えるはずだった bak・day も prev に残る（どの status からでも・同じ記録は増やさない）', () => {
+  const mark = xp => JSON.stringify({ ...S.newState(NOW, 'k' + xp), xp });
+  const xps = st => prevs(st).map(k => saved(st, k).xp);
+  for (const [how, main, want] of [['ok', mark(30), [10, 20, 30]], ['restored', 'こわれた', [10, 20]], ['restored', null, [10, 20]]]) {
+    const st = STORE.memoryStorage();
+    if (main !== null) st.setItem(MAIN, main);
+    st.setItem(BAK, mark(20)); st.setItem(DAY, mark(10));
+    const a = opened(st);
+    assert.equal(a.first.status, how);
+    ok(a.replace(S.newState(NOW, 'x'), NOW, 'import'));
+    assert.deepEqual(xps(st), want, `${how}: いちばん新しい名前は、直前の版`);
+    ok(a.restoreFrom('prev', NOW + 1));
+    assert.equal(a.get().xp, want.at(-1), '「ひとつ前」は直前の版');
+    for (const day of ['2026-12-26', '2026-12-27']) { ok(a.commit(gain(), at(day))); ok(a.commit(gain(), at(day))); }
+    assert.ok([10, 20].every(xp => a.backups().some(b => b.xp === xp)), '遊び続けても残る');
+  }
+  // 本体が読めず bak も壊れ（corrupt）、day だけが良い時
+  const st = STORE.memoryStorage(); st.setItem(MAIN, 'x'); st.setItem(BAK, 'y'); st.setItem(DAY, mark(10));
+  const a = opened(st);
+  assert.equal(a.first.status, 'corrupt');
+  ok(a.replace(S.newState(NOW, 'x'), NOW, 'reset'));
+  assert.deepEqual(xps(st), [10]);
+  // 移せない時は置き換えない
+  const f = flaky(); f.setItem(MAIN, mark(30)); f.setItem(BAK, mark(20));
+  const b = opened(f);
+  f.refuse = k => k.includes('_prev_');
+  const before = dump(f);
+  assert.equal(b.replace(S.newState(NOW, 'x'), NOW, 'reset').problem, 'full');
+  assert.deepEqual(dump(f), before);
+});
+
+test('21節: prev が8つある時の入れかえ。戻す控えそのものが押し出されても、選んだ記録で始まる', () => {
+  const st = STORE.memoryStorage(), mark = xp => JSON.stringify({ ...S.newState(NOW, 'k' + xp), xp });
+  for (let i = 1; i <= 8; i++) st.setItem(`${MAIN}_prev_${i}`, mark(i));
+  st.setItem(MAIN, mark(100)); st.setItem(BAK, mark(90)); st.setItem(DAY, mark(80));
+  const a = opened(st);
+  ok(a.restoreFrom('prev:1', NOW));
+  assert.deepEqual([a.get().xp, saved(st).xp], [1, 1]);
+  assert.equal(prevs(st).length, 8);
+  assert.ok([80, 90, 100].every(xp => prevs(st).some(k => saved(st, k).xp === xp)));
+});
+
+test('21節: 形を直して読んだ記録は、直す前の良い bak を prev へ移してから書く', () => {
   const st = STORE.memoryStorage(), a = opened(st);
-  ok(a.commit(answer({ xp: 1500 }), NOW));
+  ok(a.commit(gain(), NOW)); ok(a.commit(gain(), NOW));
+  const good = st.getItem(BAK), broken = saved(st);
+  broken.lands = 'x';
+  st.setItem(MAIN, JSON.stringify(broken));
+  const b = opened(st);
+  assert.deepEqual([b.first.status, b.first.fixed[0]], ['ok', 'lands']);
+  ok(b.commit(gain(), NOW)); ok(b.commit(gain(), NOW));   // 2回めで bak は直した版に変わる
+  assert.notEqual(st.getItem(BAK), good);
+  assert.deepEqual([prevs(st).length, st.getItem(prevs(st)[0])], [1, good]);
+  assert.equal(st.getItem(corrupts(st)[0]), JSON.stringify(broken));
+  // 移せない時は、直した版で上書きしない
+  const f = flaky(); f.setItem(MAIN, JSON.stringify(broken)); f.setItem(BAK, good);
+  const c = opened(f);
+  f.refuse = k => k.includes('_prev_');
+  const r = c.commit(gain(), NOW);
+  assert.deepEqual([r.ok, r.applied, r.problem], [false, true, 'full']);
+  assert.deepEqual([f.getItem(MAIN), f.getItem(BAK)], [JSON.stringify(broken), good]);
+});
+
+const put = o => ({ type: 'settings', eid: eid(), patch: { sound: 'low' }, ...o });
+test('検品: 読み込みを2回まちがえても、元の記録へ戻せる。戻しても、元の記録は選べるまま（21節: 控えは8つまで）', () => {
+  const st = STORE.memoryStorage(), a = opened(st);
+  ok(a.commit(gain({ xp: 1500 }), NOW));
   ok(a.commit({ type: 'profile', eid: eid(), name: 'ハル' }, NOW));
   const wrong = xp => ({ ...S.newState(NOW, 'x'), xp });
   let t = NOW;
   for (const xp of [11, 22]) { ok(a.replace(wrong(xp), t += 1000, 'import')); ok(a.commit(put(), t)); }
   const list = () => a.backups();
   const prevXp = () => list().filter(b => b.source.startsWith('prev:')).map(b => b.xp);
-  assert.deepEqual(prevXp(), [11, 1500]);
+  assert.ok(prevXp().includes(1500));   // 21節: bak・day の分も prev へ移るので、並びは見ない
   // 「ひとつ前」を3回くり返しても、元の記録は選べるまま
-  for (let i = 0; i < 3; i++) { ok(a.restoreFrom('prev', t += 1000)); ok(a.commit(answer({ xp: 1 }), t)); assert.ok(prevXp().includes(1500)); }
+  for (let i = 0; i < 3; i++) { ok(a.restoreFrom('prev', t += 1000)); ok(a.commit(gain({ xp: 1 }), t)); assert.ok(prevXp().includes(1500)); }
   const original = list().find(b => b.xp === 1500);
   assert.deepEqual({ ...original, source: '', at: 0 }, { source: '', at: 0, level: core.levelFromXp(1500).level, xp: 1500, name: 'ハル' });
   ok(a.restoreFrom(original.source, t += 1000));
@@ -321,13 +387,13 @@ test('backups: 残っている控えを新しい順に全部。読めない物�
   const st = STORE.memoryStorage(), a = opened(st);
   assert.deepEqual(a.backups(), []);
   assert.deepEqual(tab().backups(), []);   // open の前
-  ok(a.commit(answer({}), NOW)); ok(a.commit(answer({}), NOW + 1000));
+  ok(a.commit(gain({}), NOW)); ok(a.commit(gain({}), NOW + 1000));
   assert.deepEqual(a.backups().map(b => [b.source, b.at, b.xp]), [['bak', NOW + 1000, 10], ['day', NOW, 0]]);
   ok(a.replace(S.newState(NOW, 'x'), NOW + 2000, 'reset'));
-  assert.deepEqual(a.backups().map(b => [b.source, b.xp]), [[`prev:${NOW + 2000}`, 20], ['bak', 10], ['day', 0]]);
+  assert.deepEqual(a.backups().map(b => [b.source, b.xp]), [[`prev:${NOW + 2002}`, 20], ['bak', 10], ['day', 0]]);   // 21節: bak・day は prev へも移してあるが、同じ記録は1つだけ出す（名前の数字は移した分だけ進む）
   // 行ったり来たりしても、遊んでいなければ控えは増えない
   for (let i = 1; i <= 6; i++) ok(a.restoreFrom('prev', NOW + 3000 * i));
-  assert.equal(prevs(st).length, 2);
+  assert.equal(prevs(st).length, 3);   // 21節: 20・移した bak の 10・0（day の分と、始めたばかりの記録は同じ）
   // 時刻の控えが無い・壊れた記録（前の形）でも、控えは出る
   st.setItem(MAIN + '_times', '{'); st.setItem(BAK, 'x');
   assert.deepEqual(a.backups().slice(-1), [{ source: 'day', at: null, level: 1, xp: 0, name: '' }]);
@@ -363,27 +429,27 @@ test('検品: 本体と bak が無く、ほかの控えだけ残っている時�
 
 test('20節: 前の形の記録（fails・furigana が無い）は、壊れ扱いにせず続きから遊べる', () => {
   const st = STORE.memoryStorage(), a = opened(st);
-  ok(a.commit(answer({}), NOW));
+  ok(a.commit(gain({}), NOW));
   const old = saved(st);
   delete old.settings.furigana;
   for (const l of Object.values(old.lands)) delete l.fails;
   st.setItem(MAIN, JSON.stringify(old));
   const b = opened(st);
   assert.deepEqual([b.first.status, b.first.fixed, b.get().settings.furigana, b.get().lands.kj.fails], ['ok', [], true, 0]);
-  ok(b.commit(answer({}), NOW));
+  ok(b.commit(gain({}), NOW));
   assert.deepEqual([saved(st).xp, corrupts(st).length, saved(st, BAK).xp], [20, 0, 10]);
 });
 
 test('書き出して読み込むと同じ・確かめの答え', () => {
   const a = opened(STORE.memoryStorage());
-  a.commit(answer({ solvedBy: 'retry', primes: [2, 3] }), NOW); a.commit(runEnd({ stars: 3 }), NOW);
+  a.commit(answer({ solvedBy: 'retry', primes: [2, 3] }), NOW); a.commit(runEnd({ stars: 3 }), NOW); a.commit(gain(), NOW);
   const text = a.exportText(), b = opened(STORE.memoryStorage());
   const c = b.importCheck('\uFEFF' + text);
   assert.deepEqual([c.ok, c.lessXp, c.error], [true, false, null]);
   ok(b.replace(c.state, NOW, 'import'));
   assert.deepEqual({ ...b.get(), saveId: '' }, { ...a.get(), saveId: '' });
   assert.notEqual(b.get().saveId, a.get().saveId);
-  b.commit(answer({}), NOW);
+  b.commit(gain(), NOW);
   assert.equal(b.importCheck(text).lessXp, true);
   for (const [t, error] of [['', 'json'], ['{', 'json'], ['null', 'shape'], ['[]', 'shape'], ['{"a":1}', 'shape'], ['{"v":1,"xp":"5"}', 'shape'], ['{"v":3,"xp":5}', 'newer']]) {
     assert.deepEqual(b.importCheck(t), { ok: false, state: null, lessXp: false, error });
@@ -464,14 +530,14 @@ test('実物の通し: 答え → ステージ終わり → たからばこ → 
   };
   function play(params, solve, now) {
     const runId = 'run' + (++runNo);
-    let run = core.startRun(params), n = 0;
+    let run = core.startRun({ ...params, level: core.levelFromXp(store.get().xp).level }), n = 0;
     while (!core.runSummary(run).done) {
       run = core.runNextQuestion(run, rng, ctx);
       const q = run.q;
       const asked = params.mode === 'review' ? params.questions[n] : q;
       run = core.runAnswer(run, { solvedBy: solve(n) });
       const got = run.results.at(-1);
-      send({ type: 'answer', eid: `${runId}:${n}`, mode: params.mode, land: q.land, d: got.d, solvedBy: got.solvedBy, xp: got.xp, combo: got.combo, q: asked,
+      send({ type: 'answer', eid: `${runId}:${n}`, mode: params.mode, land: q.land, d: got.d, solvedBy: got.solvedBy, combo: got.combo, q: asked,
         primes: q.factors || [], kira: got.kira, marks: { horn: q.n % 2 === 0, tail: q.n % 3 === 0, spot: q.n % 5 === 0 }, card: q.land === 'kj' ? q.t : undefined }, now);
       n++;
     }
@@ -479,9 +545,9 @@ test('実物の通し: 答え → ステージ終わり → たからばこ → 
     assert.deepEqual(sum.items.missed.every(ref => store.get().review.some(x => x.id === core.questionKey(ref) && x.due > S.dayKey(now, 540))), true);
     assert.ok(Object.keys(sum.items.primes).every(p => store.get().primes[p]) && sum.items.kiraPrimes.every(p => store.get().primes[p].kira));
     assert.ok(sum.items.cards.every(t => store.get().cards[t]));
-    if (params.mode === 'chest') return send({ type: 'chest', eid: runId + ':end', land: params.land, stage: params.stage, solved: sum.cleared }, now);
+    if (params.mode === 'chest') return send({ type: 'chest', eid: runId + ':end', land: params.land, stage: params.stage, solved: sum.cleared, xp: sum.xp }, now);
     return send({ type: 'runEnd', eid: runId + ':end', mode: params.mode, land: params.land, stage: params.stage, floor: params.floor, cleared: sum.cleared,
-      stars: sum.stars, bonusXp: sum.bonusXp, comboMax: sum.comboMax, ms: 120000 }, now);
+      stars: sum.stars, climb: sum.climb, xp: sum.xp, comboMax: sum.comboMax, ms: 120000 }, now);
   }
 
   // 相手が何もしない対戦を最後まで進め、speedResult をそのまま渡す
@@ -511,7 +577,7 @@ test('実物の通し: 答え → ステージ終わり → たからばこ → 
   play({ mode: 'stage', land: 'kj', stage: 1 }, i => (i < 3 ? 'retry' : 'first'), NOW);
   play({ mode: 'stage', land: 'mul', stage: 1 }, i => (i === 1 ? 'shown' : 'first'), NOW);
   play({ mode: 'stage', land: 'dl', stage: 1 }, () => 'first', NOW);
-  play({ mode: 'tower', floor: 1, rating: store.get().rating }, () => 'first', NOW);
+  play({ mode: 'tower', floor: 1 }, () => 'first', NOW);
   assert.ok(S.summary(store.get(), NOW).unlocks.speed);
   duel();
   assert.ok(S.isRivalOpen(store.get(), 1));
@@ -525,11 +591,13 @@ test('実物の通し: 答え → ステージ終わり → たからばこ → 
   assert.equal(store.first.status, 'ok');
   const due = S.reviewDue(store.get(), day2, { tz: 540 });
   assert.equal(due.length, 4);
-  play({ mode: 'review', questions: due.map(x => x.q) }, () => 'first', day2);
+  // 21節: リベンジは1回に3問まで。4つなら2回に分かれる
+  play({ mode: 'review', questions: due.map(x => x.q).slice(0, 3) }, () => 'first', day2);
+  play({ mode: 'review', questions: due.map(x => x.q).slice(3) }, () => 'first', day2);
   assert.ok(store.get().review.every(x => x.step === 1 && x.due === '2026-12-29'));
   play({ mode: 'stage', land: 'pf', stage: 2 }, () => 'first', day2);
   const m = S.summary(store.get(), day2, { tz: 540 });
-  assert.deepEqual([m.streak.count, m.today.plays, m.reviewDue, m.rank], [2, 2, 0, '7級']);
+  assert.deepEqual([m.streak.count, m.today.plays, m.reviewDue, m.rank], [2, 3, 0, '7級']);
   assert.equal(store.get().xp, total.xp);
   assert.equal(store.get().days[T0].xp + store.get().days['2026-12-26'].xp, total.xp);
 });

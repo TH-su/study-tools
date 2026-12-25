@@ -23,34 +23,56 @@
 //     st は { rem, taken, mistakes }。result は 'divided' 'finished' 'miss'。
 //     完成した後の手・キーに無い数は 'ignored'（st はそのまま・ミスに数えない）
 //   pfSolution(q) → { rows:[{n,p,quotient,remainder,text}…], formula }   はしご算の行
+//   dlWeight(q) → 数                          分配の問題（dl）の、答えを出す計算の重さ（けた数から決める。段が上がるほど大きい）
 //   checkNumber(q, input) → { ok, empty }     空・数字以外は empty:true（まちがいに数えない）
 //   MISS_LIMIT[land]                          この回数まちがえたら解き方を全部見せる（pf 3・ほか 2）
 //
+// ■ 素数に会える所
+//   firstMeet(prime) → {land:'pf', stage} | {tower:true, floor} | null   その素数に はじめて会える所（乱数を使わない）。
+//     ステージ（ボスは8）で出る物はステージ、出ない物は塔のいちばん下の階。どこにも出ない数は null
+//
 // ■ 経験値・レベル・ちから　solvedBy は 'first'（いっぱつ）'retry'（もう1回で）'shown'（解き方を見た）
-//   xpForAnswer({ d, attempt: solvedBy の3つのどれか, combo, review, replayHalf, kira }) → 整数（'shown' は 0） ／ clearBonus({ d, boss })
+//   xpForAnswer({ d, attempt: solvedBy の3つのどれか, combo, comboMul, review, replayHalf, kira }) → 整数（'shown' は 0） ／ clearBonus({ d, boss })
 //   totalForLevel(L) ／ levelFromXp(xp) → { level, into, need }（上限99では need が 0）
-//   titleFor(level) → { no:1〜11, name, level }（文字列ではない） ／ companionFormFor(level) → 1〜6
-//   unlocksAt(level) → そのレベルちょうどで開く物の配列（'speed' 'trial' 'tower'） ／ UNLOCK_LEVEL ／ TITLES
+//   titleFor(level) → { no:1〜11, name, level }（文字列ではない） ／ companionFormFor(level) → 1〜6 ／ COMPANION_LEVELS（姿ごとのレベル）
+//   unlocksAt(level) → そのレベルちょうどで開く物の配列（'speed' 'trial' 'tower' 'solo'） ／ UNLOCK_LEVEL ／ TITLES
+//   PERKS → [{ form, level, id, name, text }…]   相棒が進化で覚える「ちから」（姿2〜6の5つ）
+//   perks(level) → { comboMul, bossShields, towerSkip, clearMul, xpMul }   そのレベルで効いている倍率と数
+//   withPerk(xp, mul) → 整数                  経験値に倍率を掛けて切り捨てる（小数の端数でずれない）
+//   nextMilestone(level) → { level, kind:'unlock'|'evolve'|'title', label, … } か null（もう無い）　つぎに開く・進化する・称号が変わる、いちばん近い物
+//     unlock は what、evolve は form と perk（PERKS の1件）、title は no を持つ。同じレベルなら unlock → evolve → title の順で1つ
 //   CHEST_BONUS                               たからばこの正解のおまけ（50）
 //   RATING_START ／ updateRating(r, firstTry, d) → r
 //
 // ■ ステージの進行
-//   RULES（問題数・ボス・塔の決まりの値。TOWER_D_MAX は塔でいちばん上の段、TOWER_SKIP は とびのぼりで のぼる階の数） ／ LAND_NAMES（国の名前）
-//   towerD(floor) → 塔の段（階だけで決まる） ／ isGuardFloor(floor) → 番人の階か（段は towerD+1・いっぱつ4問で通過）
-//   towerStartFloor(r) → 塔が開いた時の、はじめの階（r は4つの国のちからの平均）
-//   startRun({ mode:'stage'|'trial'|'tower'|'review'|'chest', land, stage, floor, rating:{pf,mul,dl,kj}, replayHalf, questions:[ref…] }) → run
-//     rating は run に控えるだけで、段は決めない（省いてよい）
-//   runNextQuestion(run, rng, ctx) → run      今の問題 run.q・途中の様子 run.play・run.kira・run.eased（やさしい1問＝ヒントを先に出す）を入れる。
+//   RULES（問題数・クリアの線・塔の決まりの値。凍結） ／ LAND_NAMES（国の名前）
+//     STAGES はステージの数、D_MAX は段の上限（どちらも、持ち主はここだけ）。BOSS_NEED_FIRST はボスで要るいっぱつの数、
+//     REVIEW_QUESTIONS はリベンジ1回の問題数、REVIEW_XP_RUNS_PER_DAY は経験値が入るリベンジの1日の回数（数えるのは state）、
+//     TOWER_D_MAX は塔でいちばん上の段。
+//     BOSS_SHIELDS・TOWER_SKIP・TOWER_PASS・TOWER_GUARD_PASS は、いちばん下の数（レベルや階で増える）。画面に出す数は perks(level)・towerPass(floor)・runSummary を読む
+//   towerD(floor) → 塔の段（階だけで決まる） ／ isGuardFloor(floor) → 番人の階か（段は towerD+1）
+//   towerPass(floor) → その階の通過に要る、いっぱつの数（番人の階はその分こみ）
+//   towerStartFloor(r) → ちからに合う階（r は4つの国のちからの平均）。state が、塔が開いた時と回が終わるたびに、ここまで引き上げる
+//   startRun({ mode:'stage'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
+//     level は今のレベル（相棒のちからを決める。省くと 1）。assist は「やさしい回」（ステージだけ。全部の問題でヒントを先に出し、★は1まで）
+//     questions はリベンジの問題（前から REVIEW_QUESTIONS 問だけを使う）
+//   runNextQuestion(run, rng, ctx) → run      今の問題 run.q・途中の様子 run.play・run.kira・run.eased（ヒントを先に出す）を入れる。
 //                                             答えていない問題があればそのまま（再読み込みの後に呼んでも同じ問題）
 //     run.play は pf が pfStart の st、ほかは { mistakes }。画面が手のたびに { ...run, play } で入れ替えて保存する
 //   runAnswer(run, { solvedBy }) → run        今の問題の結果を足す（今の問題が無ければそのまま＝二度押しでも増えない）。
-//     足した1問は run.results の最後: { q, d, solvedBy, combo（今のコンボ）, xp（全部の倍率を当てた整数）, kira, eased }
-//   runSummary(run) → { done, cleared, escaped, stars, firstCount, answered, total, combo, comboMax, answersXp, bonusXp, xp, shieldsLeft, items }
-//       ほかに shownCount（解き方を見た数）, needFirst（クリアに要るいっぱつの数）, maxShown（解き方を見てよい数）, climb（塔でのぼる階 0・1・TOWER_SKIP）
-//     ステージ（ボス以外）のクリアは firstCount>=needFirst かつ shownCount<=maxShown。needFirst は塔・ちからだめしにもあり、maxShown はステージだけ。無い物は null
-//     塔で kotowaza のデータが無い時は、里の番を飛ばしてほかの3つの国を順に出す
-//     途中でも呼べる。xp＝answersXp＋bonusXp。escaped はボスがにげた（まもり3枚が割れた。割れるのは 'shown' の問題ごとに1枚で、'retry' では割れない）。shieldsLeft はボス以外 null。
+//     足した1問は run.results の最後: { q, d, solvedBy, combo（今のコンボ）, xp, held:true, kira, eased, lowered（1段やさしくした） }
+//     xp は、クリアした時に入る分（コンボ・キラ・リベンジ・半分まで済み）。答えただけでは入らない
+//   runSummary(run) → { done, cleared, escaped, stars, firstCount, shownCount, needFirst, maxShown, answered, total, climb, combo, comboMax, xp, shields, shieldsLeft, items }
+//     xp ＝ { first, retry, bonus, total }（いっぱつの分・2回目の分・クリアのおまけ・合計）。クリアしていない回と途中は全部 0。このまま runEnd・chest の xp に渡す
+//       リベンジは REVIEW_QUESTIONS 問に足りない回も 0（遊べるが、4択のまぐれで通りやすいので経験値は入らない）
+//     stars は 全部いっぱつ＝3・8割以上＝2・それ未満のクリア＝1（やさしい回は1まで）
+//     needFirst はクリアに要るいっぱつの数、maxShown は解き方を見てよい数（決まりの無い時は null）。
+//       ステージ＝かけ算・分配 3・2、森 5・3、里 7・3 ／ ボス＝BOSS_NEED_FIRST・まもりの数−1 ／ ちからだめし・リベンジ・たからばこ＝全部 ／ 塔＝towerPass
+//     climb は塔でのぼる階（0・1〜perks の towerSkip。番人の階は飛びこせない）
+//     途中でも呼べる。escaped はボスがにげた（まもりが全部割れた。割れるのは 'shown' の問題ごとに1枚）。shields（はじめの数）・shieldsLeft はボス以外 null
+//     塔の5問は4つの国を順に出す（里は1つの階に1問まで）。kotowaza のデータが無い時は、里の番を飛ばしてほかの3つの国を順に出す
 //     items は { primes:{素数:個数}, kiraPrimes, cards, missed:[ref…] }
+//     前の版で始めた回（results に held が無い）の続きも読める。その分の経験値はもう入っているので、xp に数えない
 (function (root) {
   'use strict';
 
@@ -176,6 +198,23 @@
     return solvable ? makePf(d, factors) : null;
   }
 
+  // その段の問題の因数に、素数 p が出ることがあるか（genPf・drawFactors と同じ表から決める）
+  function canMeet(p, d) {
+    const rule = PF_RULES[clampD(d)];
+    if (rule.prime > 0 && creaturePrimes(rule.key).includes(p)) return true;
+    if (p > rule.use) return false;
+    return p * 2 ** (rule.count[0] - 1) <= rule.cap || (rule.bigPair > 0 && p >= 7);
+  }
+  function firstMeet(prime) {
+    if (!PRIMES.includes(prime)) return null;
+    for (let stage = 1; stage <= STAGES; stage++) {
+      if (stage < BOSS_STAGE ? canMeet(prime, stage) : BOSS_DS.some(d => canMeet(prime, d))) return { land: 'pf', stage };
+    }
+    // 森の問題は、どの階にも1問は出る
+    for (let floor = 1; floor <= TOWER_TOP_FROM; floor++) if (canMeet(prime, towerQuestionD(floor))) return { tower: true, floor };
+    return null;
+  }
+
   const divisionText = (n, p) => `${n}÷${p}＝${Math.floor(n / p)}${n % p === 0 ? '' : ` あまり ${n % p}`}`;
   // n が p で割れるかの見分け方
   function divideHint(p, n) {
@@ -243,18 +282,18 @@
       { a: [101, 299], b: [101, 299] }
     ],
     dl: [null,
-      { a: [2, 9], b: [2, 9], c: [2, 9] },                                    // a×(b+c)＝a×b+a×□
+      { a: [2, 9], b: [2, 9], c: [11, 49] },                                  // a×(b+c)＝a×b+a×□（写す段。答えは2けた）
       { a: [2, 9], b: { only: [20, 30, 40, 50, 60, 70, 80, 90] }, c: [2, 9] }, // a×(b+c)
       { a: [2, 9], b: { only: [100] }, c: [2, 12] },                          // (100+c)×a
-      { a: [2, 9], b: { only: [100] }, c: [2, 9] },                           // (100−c)×a
-      { a: [12, 98], b: [2, 89], c: [2, 89], sum: [10, 100] },                // a×b+a×c（b+c が sum のどれか）
-      { a: [12, 49], b: [12, 39], c: [2, 29], diff: 10 },                     // a×b−a×c（b−c が diff）
-      { a: [12, 98], b: { only: [99, 101, 999] }, aFor999: [2, 9] },          // 99×a・101×a・999×a
-      { a: [12, 49], b: [11, 69], c: [11, 69], e: [11, 69], sum: [100] },     // a×b+a×c+a×e
-      { a: [2, 12], b: [2, 12] },                                             // a(x+b)＝ax+□
-      { a: [2, 9], b: [2, 9], c: [2, 9], e: [2, 9] },                         // a(x+b)+c(x+e)＝(a+c)x+□
-      { a: [2, 12], b: [2, 9], c: [2, 9] },                                   // a(bx+c)＝□x+ac
-      { a: [3, 15], b: [3, 15] }                                              // ax+ab＝□(x+b)
+      { a: [2, 9], b: { only: [100] }, c: [2, 12] },                          // (100−c)×a
+      { a: [12, 98], b: [2, 89], c: [2, 89], sum: [20, 40, 50, 60, 80, 90, 25, 75] },   // a×b+a×c（b+c が sum のどれか）
+      { a: [12, 49], b: [22, 89], c: [2, 59], diff: [20, 30, 40, 50, 60, 70, 12, 15] }, // a×b−a×c（b−c が diff のどれか）
+      { a: [12, 199], b: { only: [99, 101, 999] }, aFor999: [12, 98] },       // 99×a・101×a・999×a
+      { a: [12, 49], b: [11, 69], c: [11, 69], e: [11, 69], sum: [80, 90, 100, 120, 150] },   // a×b+a×c+a×e（b+c+e が sum のどれか）
+      { a: [12, 19], b: [7, 19] },                                            // a(x+b)＝ax+□
+      { a: [12, 19], b: [4, 12], c: [2, 9], e: [2, 9] },                      // a(x+b)+c(x+e)＝(a+c)x+□
+      { a: [13, 19], b: [2, 9], c: [12, 29] },                                // a(bx+c)＝abx+□
+      { a: [12, 24], b: [12, 39] }                                            // ax+ab＝a(x+□)
     ]
   };
   function candidates(range) {
@@ -360,10 +399,10 @@
         `どちらにも ${a} が あるね。${b} と ${c} を 先に たしてみよう`];
     },
     (rng, r) => {
-      const a = draw(rng, r.a), cs = candidates(r.c);
-      const b = pick(rng, candidates(r.b).filter(v => cs.includes(v - r.diff))), c = b - r.diff;
-      return [`${a}×${b}−${a}×${c}＝□`, a * r.diff,
-        [`たてが 同じ ${a} だから、よこの 長さだけ ひけば いいよ`, `${a}×${b}−${a}×${c}＝${a}×(${b}−${c})`, `＝${a}×${r.diff}`, `＝${a * r.diff}`],
+      const a = draw(rng, r.a), cs = candidates(r.c), diff = pick(rng, r.diff);
+      const b = pick(rng, candidates(r.b).filter(v => cs.includes(v - diff))), c = b - diff;
+      return [`${a}×${b}−${a}×${c}＝□`, a * diff,
+        [`たてが 同じ ${a} だから、よこの 長さだけ ひけば いいよ`, `${a}×${b}−${a}×${c}＝${a}×(${b}−${c})`, `＝${a}×${diff}`, `＝${a * diff}`],
         `どちらにも ${a} が あるね。${b} から ${c} を 先に ひいてみよう`];
     },
     (rng, r) => {
@@ -393,20 +432,47 @@
     },
     (rng, r) => {
       const a = draw(rng, r.a), b = draw(rng, r.b), c = draw(rng, r.c);
-      return [`${a}(${b}x＋${c})＝□x＋${a * c}`, a * b,
-        [`たて ${a} の 長方形を、よこ ${b}x と よこ ${c} に わけるよ`, `${a}(${b}x＋${c})＝${a}×${b}x＋${a}×${c}`, `＝${a * b}x＋${a * c}`, boxIs(a * b)],
-        `${b}x は、x が ${b}こ。それを ${a}ばい すると、x は 何こに なるかな`];
+      return [`${a}(${b}x＋${c})＝${a * b}x＋□`, a * c,
+        [`たて ${a} の 長方形を、よこ ${b}x と よこ ${c} に わけるよ`, `${a}(${b}x＋${c})＝${a}×${b}x＋${a}×${c}`, `＝${a * b}x＋${a * c}`, boxIs(a * c)],
+        `${a} は、${b}x と ${c} の 両方に かかるよ。${a}×${c} は いくつかな`];
     },
     (rng, r) => {
       const a = draw(rng, r.a), b = draw(rng, r.b);
-      return [`${a}x＋${a * b}＝□(x＋${b})`, a,
-        ['2つの 長方形の、同じ 長さの たてを さがすよ', `${a}x＋${a * b}＝${a}×x＋${a}×${b}`, `＝${a}(x＋${b})`, boxIs(a)],
-        `${a}x と ${a * b} の 両方を わりきれる 数で、くくってみよう`];
+      return [`${a}x＋${a * b}＝${a}(x＋□)`, b,
+        [`たてが 同じ ${a} の 長方形が 2つ。右の 長方形の よこを さがすよ`, `${a}x＋${a * b}＝${a}×x＋${a}×${b}`, `＝${a}(x＋${b})`, boxIs(b)],
+        `${a} に いくつを かけると ${a * b} に なるかな。${a * b}÷${a} を しよう`];
     }
   ];
+  const numbersIn = prompt => prompt.match(/[0-9]+/g).map(Number);
+  // 段2から上は、答えの数が式の中にそのまま書いてある問題を出さない（段1だけは、形を覚えるために写す）
   function genDl(d, rng) {
-    const [prompt, answer, explain, hint] = DL_MAKERS[d](rng, NUMBER_RULES.dl[d]);
-    return { land: 'dl', d, prompt, answer, explain, hint };
+    for (;;) {
+      const [prompt, answer, explain, hint] = DL_MAKERS[d](rng, NUMBER_RULES.dl[d]);
+      if (d === 1 || !numbersIn(prompt).includes(answer)) return { land: 'dl', d, prompt, answer, explain, hint };
+    }
+  }
+  // 答えを出す計算の重さ。かけ算・わり算は、けた数どうしの積（後ろの0は数えない）。たし算・ひき算は、1けたにつき 0.1（ひく時は1けた分たす）
+  const plainDigits = n => String(n).replace(/0+$/, '').length;
+  const times = (a, b) => plainDigits(a) * plainDigits(b);
+  const plus = n => String(n).length / 10;
+  const minus = n => plus(n) + 0.1;
+  // 段ごとの、いちばん楽な道の計算（引数は式に出てくる順の数）
+  const DL_WEIGHTS = [null,
+    () => 0,
+    (a, b, c) => times(a, b) + times(a, c) + plus(a * (b + c)),
+    (b, c, a) => times(b, a) + times(c, a) + plus((b + c) * a),
+    (b, c, a) => times(b, a) + times(c, a) + minus(b * a),
+    (a, b, _a, c) => plus(b + c) + times(a, b + c),
+    (a, b, _a, c) => minus(b) + times(a, b - c),
+    (b, a) => (b === 101 ? times(100, a) + plus(b * a) : times(b + 1, a) + minus((b + 1) * a)),
+    (a, b, _a, c, _a2, e) => plus(b + c) + plus(b + c + e) + times(a, b + c + e),
+    (a, b) => times(a, b),
+    (a, b, c, e) => times(a, b) + times(c, e) + plus(a * b + c * e),
+    (a, _b, c) => times(a, c),
+    (a, ab) => String(ab).length * String(a).length
+  ];
+  function dlWeight(q) {
+    return Math.round(DL_WEIGHTS[q.d](...numbersIn(q.prompt)) * 10) / 10;
   }
 
   // 全角の数字・前後の空白・先頭の0 を受ける
@@ -561,7 +627,7 @@
     return combo >= 3 ? 2 : 0;
   }
   function xpForAnswer(o) {
-    const base = { first: 8 + 4 * o.d + comboBonus(o.combo || 0), retry: 4 + 2 * o.d, shown: 0 }[o.attempt];
+    const base = { first: 8 + 4 * o.d + comboBonus(o.combo || 0) * (o.comboMul || 1), retry: 4 + 2 * o.d, shown: 0 }[o.attempt];
     if (base === undefined) throw new Error(`知らない結果です: ${o.attempt}`);
     const kira = o.kira ? 2 : 1;
     return Math.floor(base * kira * (o.review ? 1.5 : 1) * (o.replayHalf ? 0.5 : 1));
@@ -589,11 +655,35 @@
     { no: 10, level: 80, name: 'でんせつの ぼうけん家' },
     { no: 11, level: 99, name: '数と ことばの 王さま' }
   ];
-  const COMPANION_LEVELS = [1, 4, 10, 18, 28, 40];
-  const UNLOCK_LEVEL = { speed: 2, trial: 3, tower: 5 };
+  const COMPANION_LEVELS = Object.freeze([1, 4, 10, 18, 28, 40]);   // 姿1〜6になるレベル（持ち主はここだけ）
+  const UNLOCK_LEVEL = { speed: 2, trial: 3, tower: 5, solo: 7 };
+  const UNLOCK_NAMES = { speed: '素数スピード', trial: 'ちからだめし', tower: 'むげんの塔', solo: 'ひとりで タイムアタック' };
   const titleFor = level => TITLES.filter(t => t.level <= Math.max(1, level)).pop();
   const companionFormFor = level => Math.max(1, COMPANION_LEVELS.filter(v => v <= level).length);
   const unlocksAt = level => Object.keys(UNLOCK_LEVEL).filter(k => UNLOCK_LEVEL[k] === level);
+
+  const PLAIN = Object.freeze({ comboMul: 1, bossShields: 3, towerSkip: 2, clearMul: 1, xpMul: 1 });
+  // 進化するたびに1つ覚える。gives は PLAIN のどれをいくつにするか
+  const PERK_ROWS = [
+    { form: 2, id: 'combo', name: 'ほのおの コンボ', text: 'コンボの おまけ けいけんちが 2倍', gives: { comboMul: 2 } },
+    { form: 3, id: 'shield', name: 'まもりの たて', text: 'ボスの まもりが 4つに なる', gives: { bossShields: 4 } },
+    { form: 4, id: 'jump', name: '大ジャンプ', text: '塔で 5問とも いっぱつなら 3階 のぼる', gives: { towerSkip: 3 } },
+    { form: 5, id: 'flower', name: 'たからの はな', text: 'クリアの おまけが 1.5倍', gives: { clearMul: 1.5 } },
+    { form: 6, id: 'bond', name: 'でんせつの きずな', text: 'もらえる けいけんちが ぜんぶ 1.1倍', gives: { xpMul: 1.1 } }
+  ];
+  const PERKS = Object.freeze(PERK_ROWS.map(({ form, id, name, text }) => Object.freeze({ form, level: COMPANION_LEVELS[form - 1], id, name, text })));
+  const perks = level => Object.assign({}, PLAIN, ...PERK_ROWS.filter((_, i) => PERKS[i].level <= level).map(p => p.gives));
+  // 1.1倍を小数のまま掛けると 1 ずれる数があるので、10倍の整数で掛ける
+  const withPerk = (xp, mul) => Math.floor(xp * Math.round(mul * 10) / 10);
+
+  function nextMilestone(level) {
+    const ahead = [
+      ...Object.keys(UNLOCK_LEVEL).map(what => ({ level: UNLOCK_LEVEL[what], kind: 'unlock', label: UNLOCK_NAMES[what], what })),
+      ...PERKS.map(perk => ({ level: perk.level, kind: 'evolve', label: `相棒の しんか（${perk.name}）`, form: perk.form, perk })),
+      ...TITLES.map(t => ({ level: t.level, kind: 'title', label: `しょうごう「${t.name}」`, no: t.no }))
+    ].filter(m => m.level > level);
+    return ahead.reduce((a, b) => (a && a.level <= b.level ? a : b), null);
+  }
 
   const RATING_START = 1;
   // ちからに合わない問題（1以上やさしい問題の正解・1以上むずかしい問題のまちがい）では動かさない
@@ -605,41 +695,54 @@
 
   /* ---------- ステージの進行 ---------- */
   const LAND_NAMES = Object.freeze({ pf: '素因数の森', mul: 'かけ算の峠', dl: '分配の塔', kj: 'ことわざの里' });
-  const STAGE_QUESTIONS = Object.freeze({ pf: 6, mul: 6, dl: 6, kj: 8 });
-  const BOSS_STAGE = 8;
+  const STAGES = 8;
+  const STAGE_QUESTIONS = Object.freeze({ pf: 10, mul: 6, dl: 6, kj: 10 });
+  const STAGE_NEED_FIRST = Object.freeze({ pf: 5, mul: 3, dl: 3, kj: 7 });   // 里は4択でまぐれが多いので高い。森の小さい数もまぐれで解けるので、問題を増やして同じ割合にする
+  const STAGE_MAX_SHOWN = Object.freeze({ pf: 3, mul: 2, dl: 2, kj: 3 });
+  const BOSS_STAGE = STAGES;
   const BOSS_QUESTIONS = 10;
-  const BOSS_D = [6, 8];
-  const BOSS_SHIELDS = 3;
+  const BOSS_NEED_FIRST = Object.freeze({ pf: 6, mul: 6, dl: 6, kj: 7 });
+  const BOSS_DS = [6, 7, 8];
   const TRIAL_QUESTIONS = 3;
+  const REVIEW_QUESTIONS = 3;
+  const REVIEW_XP_RUNS_PER_DAY = 3;
   const TOWER_QUESTIONS = 5;
   const TOWER_PASS = 3;
   const TOWER_GUARD_PASS = 4;
   const TOWER_GUARD_EVERY = 5;
   const TOWER_D_MAX = MAX_D;
-  const TOWER_SKIP = 2;
+  // 通過に要る いっぱつの数 [この階から, 数]。大きい階から見る
+  const TOWER_PASS_FROM = [[65, 5], [45, 4], [1, TOWER_PASS]];
+  const TOWER_GUARD_PASS_FROM = [[45, 5], [1, TOWER_GUARD_PASS]];
   const RULES = Object.freeze({
-    STAGE_QUESTIONS, BOSS_STAGE, BOSS_QUESTIONS, BOSS_SHIELDS, TRIAL_QUESTIONS, TOWER_QUESTIONS, TOWER_PASS, TOWER_GUARD_PASS, TOWER_GUARD_EVERY,
-    TOWER_D_MAX, TOWER_SKIP
+    STAGES, D_MAX: MAX_D, STAGE_QUESTIONS, BOSS_STAGE, BOSS_QUESTIONS, BOSS_NEED_FIRST, BOSS_SHIELDS: PLAIN.bossShields,
+    TRIAL_QUESTIONS, REVIEW_QUESTIONS, REVIEW_XP_RUNS_PER_DAY,
+    TOWER_QUESTIONS, TOWER_PASS, TOWER_GUARD_PASS, TOWER_GUARD_EVERY, TOWER_D_MAX, TOWER_SKIP: PLAIN.towerSkip
   });
   const KIRA_RATE = 1 / 20;
 
   // 塔の段は階だけで決まる（ちからでは決めない。下がると、のぼるほど難しいと言えなくなる）
+  const TOWER_TOP_FROM = 4 * (TOWER_D_MAX - 1) + 1;   // ここから上は、ずっといちばん上の段
   const towerD = floor => Math.min(TOWER_D_MAX, 1 + Math.floor((floor - 1) / 4));
   const isGuardFloor = floor => floor % TOWER_GUARD_EVERY === 0;
-  // 塔が開いた時の、はじめの階。r は4つの国のちからの平均
+  const towerQuestionD = floor => Math.min(TOWER_D_MAX, towerD(floor) + (isGuardFloor(floor) ? 1 : 0));
+  const towerPass = floor => (isGuardFloor(floor) ? TOWER_GUARD_PASS_FROM : TOWER_PASS_FROM).find(([from]) => floor >= from)[1];
+  // ちからに合う階。r は4つの国のちからの平均
   const towerStartFloor = r => clamp(4 * (Math.round(r) - 2) + 1, 1, 29);
 
   function startRun(params) {
     const run = {
       mode: params.mode, land: params.land || null, stage: params.stage || null, floor: params.floor || null,
-      rating: params.rating || null, // 控えるだけ。段は決めない
+      assist: params.mode === 'stage' && !!params.assist,
       replayHalf: params.mode === 'stage' && !!params.replayHalf,
-      questions: params.mode === 'review' ? params.questions : null,
-      q: null, play: null, kira: false, eased: false, results: []
+      perks: perks(params.level || 1), // 始めた時のちからで最後まで行く（途中で上がっても、まもりの数などを変えない）
+      questions: params.mode === 'review' ? params.questions.slice(0, REVIEW_QUESTIONS) : null,
+      q: null, play: null, kira: false, eased: false, lowered: false, results: []
     };
     if (!runTotal(run)) throw new Error(`始められない遊び方です: ${params.mode} ${params.land}`);
     return run;
   }
+  const perksOf = run => run.perks || PLAIN; // 前の版で始めた回には無い
   const isBoss = run => run.mode === 'stage' && run.stage === BOSS_STAGE;
   function runTotal(run) {
     switch (run.mode) {
@@ -653,24 +756,27 @@
   }
   const missedFirst = result => result.solvedBy !== 'first';
   // 割れるのは、解き方を見た問題ごとに1枚。ヒントを見て自分で解けた問題では割れない
-  const shieldsLeft = run => isBoss(run) ? BOSS_SHIELDS - run.results.filter(r => r.solvedBy === 'shown').length : null;
+  const shieldsLeft = run => isBoss(run) ? perksOf(run).bossShields - run.results.filter(r => r.solvedBy === 'shown').length : null;
   const isEscaped = run => shieldsLeft(run) === 0;
   const isDone = run => run.results.length >= runTotal(run) || isEscaped(run);
 
   // 2問続けて1回目をまちがえた後の、次の1問だけ。やさしくした1問の次は、またふつうに戻す
   function needsEasier(run) {
     const last2 = run.results.slice(-2);
-    return run.mode === 'stage' && last2.length === 2 && last2.every(missedFirst) && !last2[1].eased;
+    return run.mode === 'stage' && last2.length === 2 && last2.every(missedFirst) && !last2[1].lowered;
   }
   // 次の問題の国と段
   function nextLandAndD(run, rng, ctx) {
     if (run.mode === 'tower') {
       const lands = hasKotowaza(ctx) ? LANDS : LANDS.filter(land => land !== 'kj');
-      const land = lands[((run.floor - 1) * TOWER_QUESTIONS + run.results.length) % lands.length];
-      return [land, Math.min(TOWER_D_MAX, towerD(run.floor) + (isGuardFloor(run.floor) ? 1 : 0))];
+      const at = (run.floor - 1) * TOWER_QUESTIONS + run.results.length;
+      // 4択の里が1つの階に2問あると、でたらめで通りやすくなる。2回目の番は、ほかの国に代える
+      const again = lands[at % lands.length] === 'kj' && run.results.some(r => r.q.land === 'kj');
+      const land = again ? lands[Math.floor(at / lands.length) % (lands.length - 1)] : lands[at % lands.length];
+      return [land, towerQuestionD(run.floor)];
     }
     if (run.mode === 'chest') return [run.land, run.stage + 2];
-    const d = isBoss(run) ? intBetween(rng, BOSS_D[0], BOSS_D[1]) : run.stage;
+    const d = isBoss(run) ? pick(rng, BOSS_DS) : run.stage;
     return [run.land, needsEasier(run) ? d - 1 : d];
   }
   function drawRunQuestion(run, rng, ctx) {
@@ -685,51 +791,58 @@
   function runNextQuestion(run, rng, ctx) {
     if (run.q || isDone(run)) return run;
     const q = drawRunQuestion(run, rng, ctx);
-    const isPf = q.land === 'pf';
+    const isPf = q.land === 'pf', lowered = needsEasier(run);
     return Object.assign({}, run, {
-      q, play: isPf ? pfStart(q) : { mistakes: 0 }, kira: isPf && rng() < KIRA_RATE, eased: needsEasier(run)
+      q, play: isPf ? pfStart(q) : { mistakes: 0 }, kira: isPf && rng() < KIRA_RATE, eased: lowered || !!run.assist, lowered
     });
   }
   const lastCombo = run => run.results.length ? run.results[run.results.length - 1].combo : 0;
   function runAnswer(run, outcome) {
     if (!run.q) return run;
-    const { q, kira, eased } = run;
+    const { q, kira, eased, lowered } = run;
     const solvedBy = outcome.solvedBy;
     const combo = solvedBy === 'first' ? lastCombo(run) + 1 : 0;
-    const xp = xpForAnswer({ d: q.d, attempt: solvedBy, combo, review: run.mode === 'review', replayHalf: run.replayHalf, kira });
+    const xp = xpForAnswer({ d: q.d, attempt: solvedBy, combo, comboMul: perksOf(run).comboMul, review: run.mode === 'review', replayHalf: run.replayHalf, kira });
     return Object.assign({}, run, {
-      q: null, play: null, kira: false, eased: false, results: run.results.concat({ q, d: q.d, solvedBy, combo, xp, kira, eased })
+      q: null, play: null, kira: false, eased: false, lowered: false,
+      results: run.results.concat({ q, d: q.d, solvedBy, combo, xp, held: true, kira, eased, lowered: !!lowered })
     });
   }
 
-  // クリアに要る、いっぱつの数と、解き方を見てよい数（決まりの無い物は null）
+  // クリアに要る、いっぱつの数と、解き方を見てよい数（決まりの無い時は null）
   function clearLine(run) {
-    const total = runTotal(run);
-    if (run.mode === 'trial') return { needFirst: total, maxShown: null };
-    if (run.mode === 'tower') return { needFirst: isGuardFloor(run.floor) ? TOWER_GUARD_PASS : TOWER_PASS, maxShown: null };
-    if (run.mode === 'stage' && !isBoss(run)) return { needFirst: Math.ceil(total / 2), maxShown: Math.floor(total / 3) };
-    return { needFirst: null, maxShown: null };
+    if (isBoss(run)) return { needFirst: BOSS_NEED_FIRST[run.land], maxShown: perksOf(run).bossShields - 1 };
+    if (run.mode === 'stage') return { needFirst: STAGE_NEED_FIRST[run.land], maxShown: STAGE_MAX_SHOWN[run.land] };
+    return { needFirst: run.mode === 'tower' ? towerPass(run.floor) : runTotal(run), maxShown: null };
   }
   function isCleared(run, firstCount, shownCount) {
-    if (!isDone(run) || isEscaped(run)) return false;
-    if (run.mode === 'chest') return shownCount === 0;
     const { needFirst, maxShown } = clearLine(run);
-    return (needFirst === null || firstCount >= needFirst) && (maxShown === null || shownCount <= maxShown);
+    return isDone(run) && firstCount >= needFirst && (maxShown === null || shownCount <= maxShown);
   }
-  // 塔でのぼる階の数。ふつうの階を全部いっぱつなら TOWER_SKIP 階（番人の階は飛びこせない）
+  // 塔でのぼる階の数。全部いっぱつなら とびのぼり（番人の階は飛びこせない）
   function climbOf(run, cleared, firstCount) {
     if (run.mode !== 'tower' || !cleared) return 0;
-    return firstCount === TOWER_QUESTIONS && !isGuardFloor(run.floor) && !isGuardFloor(run.floor + 1) ? TOWER_SKIP : 1;
+    if (firstCount < TOWER_QUESTIONS || isGuardFloor(run.floor)) return 1;
+    return Math.min(perksOf(run).towerSkip, TOWER_GUARD_EVERY - run.floor % TOWER_GUARD_EVERY);
   }
   function starsOf(firstCount, total) {
     if (firstCount === total) return 3;
-    return firstCount * 10 >= total * 7 ? 2 : 1;
+    return firstCount * 10 >= total * 8 ? 2 : 1;
   }
   // クリアのおまけはステージだけ（たからばこは決まった数）
   function bonusOf(run) {
     if (run.mode === 'chest') return CHEST_BONUS;
     if (run.mode !== 'stage') return 0;
-    return Math.floor(clearBonus({ d: run.stage, boss: isBoss(run) }) * (run.replayHalf ? 0.5 : 1));
+    return Math.floor(withPerk(clearBonus({ d: run.stage, boss: isBoss(run) }), perksOf(run).clearMul) * (run.replayHalf ? 0.5 : 1));
+  }
+  // クリアした時に入る経験値。held の無い1問は、前の版が答えた時に入れ終えている
+  function xpOf(run, cleared) {
+    const tooShort = run.mode === 'review' && runTotal(run) < REVIEW_QUESTIONS;   // 1〜2問の回は、4択のまぐれで通りやすい
+    if (!cleared || tooShort) return { first: 0, retry: 0, bonus: 0, total: 0 };
+    const { xpMul } = perksOf(run);
+    const sumOf = by => withPerk(run.results.filter(r => r.held && r.solvedBy === by).reduce((sum, r) => sum + r.xp, 0), xpMul);
+    const first = sumOf('first'), retry = sumOf('retry'), bonus = withPerk(bonusOf(run), xpMul);
+    return { first, retry, bonus, total: first + retry + bonus };
   }
   function itemsOf(run) {
     const items = { primes: {}, kiraPrimes: [], cards: [], missed: run.results.filter(missedFirst).map(r => questionRef(r.q)) };
@@ -749,23 +862,21 @@
     const firstCount = run.results.filter(r => !missedFirst(r)).length;
     const shownCount = run.results.filter(r => r.solvedBy === 'shown').length;
     const cleared = isCleared(run, firstCount, shownCount);
-    const answersXp = run.results.reduce((sum, r) => sum + r.xp, 0);
-    const bonusXp = cleared ? bonusOf(run) : 0;
     return {
-      done: isDone(run), cleared, escaped: isEscaped(run), stars: cleared && run.mode === 'stage' ? starsOf(firstCount, total) : 0,
+      done: isDone(run), cleared, escaped: isEscaped(run), stars: !cleared || run.mode !== 'stage' ? 0 : run.assist ? 1 : starsOf(firstCount, total),
       firstCount, shownCount, ...clearLine(run), answered: run.results.length, total, climb: climbOf(run, cleared, firstCount),
       combo: lastCombo(run), comboMax: Math.max(0, ...run.results.map(r => r.combo)),
-      answersXp, bonusXp, xp: answersXp + bonusXp, shieldsLeft: shieldsLeft(run), items: itemsOf(run)
+      xp: xpOf(run, cleared), shields: isBoss(run) ? perksOf(run).bossShields : null, shieldsLeft: shieldsLeft(run), items: itemsOf(run)
     };
   }
 
   const api = {
-    LANDS, PRIMES, NUMBER_RULES, MISS_LIMIT, TITLES, UNLOCK_LEVEL, RATING_START, CHEST_BONUS, RULES, LAND_NAMES,
+    LANDS, PRIMES, NUMBER_RULES, MISS_LIMIT, TITLES, COMPANION_LEVELS, PERKS, UNLOCK_LEVEL, RATING_START, CHEST_BONUS, RULES, LAND_NAMES,
     makeRng, isPrime, smallestFactor, pfKeysFor,
     genQuestion, questionKey, questionRef, questionFromRef,
-    pfStart, pfAct, pfSolution, checkNumber,
-    xpForAnswer, clearBonus, totalForLevel, levelFromXp, titleFor, companionFormFor, unlocksAt, updateRating,
-    startRun, runNextQuestion, runAnswer, runSummary, towerD, isGuardFloor, towerStartFloor
+    pfStart, pfAct, pfSolution, checkNumber, dlWeight, firstMeet,
+    xpForAnswer, clearBonus, totalForLevel, levelFromXp, titleFor, companionFormFor, unlocksAt, updateRating, perks, withPerk, nextMilestone,
+    startRun, runNextQuestion, runAnswer, runSummary, towerD, isGuardFloor, towerPass, towerStartFloor
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_CORE = api;
