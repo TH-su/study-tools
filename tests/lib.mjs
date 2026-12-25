@@ -18,6 +18,8 @@
 //       opts.dark               端末の設定が暗い時 true ／ opts.reduced  端末が「動きを減らす」の時 true
 //       opts.storage            開く前に入れておく localStorage の中身 {鍵: 文字}（最初の1回だけ入る。再読み込みでは入れ直さない）
 //       opts.block              読み込みを止めるファイル名の配列（例 ['adventure-fx.js']）。止めた分のエラーは数えない
+//       opts.hold               届くのを止めておくファイル名の配列。open は画面の部品がそろった所で返り、返った物の release() で届く
+//       opts.mouse              マウスの端末（hover・fine）として見る時 true。省くと、指で触る端末（hover:none・coarse）。再読み込みすると指に戻る
 //       opts.fontScale          文字の大きさの倍率（例 2 で文字200%）
 //       opts.init               ページのスクリプトより先に中で動かす関数
 //   check(name, ok, detail)     1件の合否。落ちた物だけ画面に出す
@@ -27,6 +29,7 @@
 // ■ SIZES              幅だけの表 [375, 320, 1280]（高さは既定の 812）
 // ■ SHORT              背の低い画面の表 [{width: 375, height: 667}, {width: 320, height: 568}]。open にそのまま渡せる
 //       for (const size of SHORT) { const p = await open('#demo=home-rich&still=1', size); … }
+// ■ TINY               とても低い画面 {width: 320, height: 454}（小さいスマホの拡大表示や、ブラウザの帯が出ている時の中身の高さ）。open にそのまま渡せる
 // ■ inView(page, 部品の配列)   スクロールしていない今の画面に、全部が丸ごと入っているか。入っていない物だけを文で返す（[] なら合格）
 //       部品は CSS の書き方。当たる物が無い・見えない時も「無い」として返す
 //       check('答える物が画面の中', (await inView(p.page, ['.adv-answer', '.adv-keys'])).length === 0)
@@ -47,6 +50,7 @@ const TEMP_PROFILE = path.join(os.homedir(), '.claude/scripts/lib/chrome-temp.mj
 
 export const SIZES = [375, 320, 1280];
 export const SHORT = [{ width: 375, height: 667 }, { width: 320, height: 568 }];
+export const TINY = { width: 320, height: 454 };
 
 export function borrowPlaywright() {
   return createRequire(path.join(PLAYWRIGHT_HOME, 'index.js'))('playwright');
@@ -136,7 +140,11 @@ export async function runChecks(fn) {
     page.on('pageerror', e => log.errors.push('page: ' + (e.stack || e.message)));
     page.on('requestfailed', r => { if (!isBlocked(r.url())) log.errors.push('読み込めない: ' + r.url()); });
     page.on('request', r => { if (!r.url().startsWith(server.url) && !/^(data|blob|about):/.test(r.url())) log.outside.push(r.url()); });
-    await page.route('**/*', route => {
+    let release = () => {};
+    const released = new Promise(done => { release = done; });
+    const isHeld = url => (o.hold || []).some(f => url.includes('/' + f));
+    await page.route('**/*', async route => {
+      if (isHeld(route.request().url())) await released;
       if (!isBlocked(route.request().url())) return route.continue();
       log.blocked += 1;
       return route.abort();
@@ -150,11 +158,13 @@ export async function runChecks(fn) {
       for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v);
     }, o.storage);
     if (o.init) await page.addInitScript(o.init);
-    await page.goto(server.url + '/adventure.html' + (hash || ''));
-    await page.waitForLoadState('load');
+    const ready = o.hold ? 'domcontentloaded' : 'load';
+    await page.goto(server.url + '/adventure.html' + (hash || ''), { waitUntil: ready });
+    await page.waitForLoadState(ready);
+    if (o.mouse) await (await page.context().newCDPSession(page)).send('Emulation.setTouchEmulationEnabled', { enabled: false });
     if (o.fontScale) await page.evaluate(k => { document.documentElement.style.fontSize = k * 100 + '%'; }, o.fontScale);
     await page.evaluate(() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))));
-    return { page, log, close: () => page.close() };
+    return { page, log, release, close: () => page.close() };
   }
 
   async function checkPage(p, name, opts) {

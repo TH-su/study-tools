@@ -15,9 +15,31 @@
   const HURRY_SECONDS = 5;
   const ROPE_FULL = 6;             // 綱の結び目が はしまで届く点差
   const KEY_NAMES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'Q', 'W', 'E', 'R', 'T'];
-  const MISS_RULE = `おてつき${S.MISS_GIFT_EVERY > 1 ? ` ${S.MISS_GIFT_EVERY}かいで` : 'すると'} かけらが 1こ あいてに わたる`;
+  const MISS_RULE = 'おてつきすると かけらが 1こ あいてに わたる';
   const STRENGTH = { easy: 'やさしめ', normal: 'ふつう', hard: 'つよめ' };
   const RIVALS = ART.RIVALS;
+  const openLevel = () => root.ADV_CORE.UNLOCK_LEVEL.speed;
+  // 対戦の途中で閉じた印。このまどだけの物で、戦いのやりかけ（A.session）とは別に置く
+  const MATCH_KEY = 'advcfg_speed_match';
+  const mark = {
+    set(on) {
+      if (A.demo) return;
+      try {
+        if (on) root.sessionStorage.setItem(MATCH_KEY, '1'); else root.sessionStorage.removeItem(MATCH_KEY);
+      } catch (e) {
+        // 置けない端末では「ちゅうだん しました」が出ないだけ。対戦はそのまま続ける
+      }
+    },
+    get() {
+      if (A.demo) return false;
+      try {
+        return root.sessionStorage.getItem(MATCH_KEY) === '1';
+      } catch (e) {
+        return false;   // 読めない端末では、途中だった事は分からない
+      }
+    }
+  };
+  A.onStartOver(() => mark.set(false));
   const POP = 'cubic-bezier(.2,1.5,.4,1)', OUT = 'cubic-bezier(.2,.8,.2,1)';
 
   const suggestFor = i => S.suggestStrength(A.state().speed.rivals[i]);
@@ -79,11 +101,10 @@
     const usable = i => Number.isInteger(i) && sum.rivalsOpen[i];
     let at = [pick, lastPick, openTo].find(usable) || 0, strength = 'easy';
     const recordOf = i => s.speed.rivals[i] || { wins: 0, losses: 0, stars: 0 };
-    const lockText = i => (i === 0 || !sum.unlocks.speed ? 'Lv2 で ひらくよ' : `${RIVALS[i - 1].name}に かつと ひらくよ`);
+    const lockText = i => (i === 0 || !sum.unlocks.speed ? `Lv${openLevel()} で ひらくよ` : `${RIVALS[i - 1].name}に かつと ひらくよ`);
 
-    const run = A.session.get();
-    const stopped = Boolean(run && run.mode === 'speed');
-    if (stopped) A.session.clear();
+    const stopped = mark.get();
+    if (stopped) mark.set(false);
 
     const face = h('div', { class: 'adv-sp-hero-art' });
     const words = h('div', { class: 'adv-sp-hero-words' });
@@ -122,7 +143,7 @@
         h('p', {}, h('b', {}, 'あいての つよさ'), ' ', h('span', {}, `おすすめは ${STRENGTH[best]}`)), h('div', { class: 'adv-sp-levels' }, buttons));
     }
     function heroActs(i) {
-      if (!sum.unlocks.speed) return [h('button', { class: 'adv-btn adv-btn--main', onclick: () => { A.sfx('tap'); A.go('home'); } }, 'ぼうけんで Lv2に なろう')];
+      if (!sum.unlocks.speed) return [h('button', { class: 'adv-btn adv-btn--main', onclick: () => { A.sfx('tap'); A.go('home'); } }, `ぼうけんで Lv${openLevel()}に なろう`)];
       if (!usable(i)) return [h('button', { class: 'adv-btn', onclick: () => { A.sfx('tap'); choose(openTo, true); } }, `${RIVALS[openTo].name}に いどむ`)];
       const best = s.speed.soloBest[i + 1];
       return [
@@ -319,7 +340,7 @@
       count({ n }) {
         A.sfx('count');
         count.textContent = n;
-        move(count, [{ transform: 'scale(2.6)', opacity: 0 }, { transform: 'scale(.9)', opacity: 1, offset: 0.35 }, { transform: 'none', opacity: 1, offset: 0.8 }, { transform: 'scale(.7)', opacity: 0.2 }], { duration: 960, fill: 'backwards' });
+        move(count, [{ transform: 'scale(1.7)', opacity: 1, easing: OUT }, { transform: 'scale(.92)', opacity: 1, offset: 0.24 }, { transform: 'none', opacity: 1, offset: 0.36 }, { transform: 'none', opacity: 1, offset: 0.84 }, { transform: 'scale(.7)', opacity: 0.2 }], { duration: 960, easing: 'linear', fill: 'backwards' });
       },
       number({ n, step: no1 }) {
         A.sfx(no1 === 1 ? 'go' : 'tap');
@@ -366,7 +387,9 @@
           return;
         }
         A.sfx('miss');
-        burst('frost', pad, { count: 18, power: 1.6 });
+        // 氷の結晶は、盤の四すみから。まん中の「おてつき」の字に かからないように
+        const r = pad.getBoundingClientRect();
+        for (const [x, y] of [[r.left, r.top], [r.right, r.top], [r.left, r.bottom], [r.right, r.bottom]]) A.fx.burst('frost', x, y, { count: 6, power: 0.45 });
         move(pad, [0, -7, 6, -4, 2, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 320 });
         move(sides.me.face, [0, -9, 8, -6, 3, 0].map(x => ({ transform: `translateX(${x}%) rotate(${x / 2}deg)` })), { duration: 420 });
         iceSub.textContent = gift ? `1こ ${name}へ` : '';
@@ -478,6 +501,7 @@
       [...sides[who].slots.children].forEach((x, i) => x.toggleAttribute('data-on', i < n));
     }
 
+    let ending = null;   // 決まった後の、結果へ進む待ち {done, stop, going}
     function finish() {
       dropCpu();
       stopTick();
@@ -495,7 +519,7 @@
       count.hidden = false;
       move(count, [{ transform: 'scale(.2) rotate(-14deg)', opacity: 0 }, { transform: 'scale(1.2) rotate(4deg)', opacity: 1, offset: 0.55 }, { transform: 'none' }], { duration: 480 });
       if (cheer) burst('confetti', stage, { count: 90 });
-      A.after(FINISH_MS, () => open(drawResult, done));
+      ending = { done, going: false, stop: A.after(FINISH_MS, () => open(drawResult, done)) };
     }
 
     /* 止める・やめる */
@@ -511,9 +535,17 @@
     async function quit() {
       if (await askQuit() && box.isConnected) openSelect(no);
     }
-    // 対戦中の「戻る」は、離れずに止める。止めた後の「戻る」は、「やめる」と同じ確かめ
+    // 対戦中の「戻る」は、離れずに止める。止めた後の「戻る」は、「やめる」と同じ確かめ。決まった後は、待たずに結果へ進む（星とごほうびを見のがさない）
     A.guardLeave(() => {
-      if (state.phase === 'done') return true;
+      if (state.phase === 'done') {
+        if (!ending) return true;
+        if (!ending.going) {
+          ending.going = true;
+          ending.stop();
+          A.after(0, () => open(drawResult, ending.done));   // 殻が「戻る」を取り消し終えてから
+        }
+        return false;
+      }
       if (state.phase === 'paused') return askQuit();
       pause();
       return false;
@@ -524,10 +556,10 @@
     cleanUp = () => {
       dropCpu();
       doc.removeEventListener('visibilitychange', onHide);
-      A.session.clear();
+      mark.set(false);
     };
 
-    A.session.set({ mode: 'speed', rival: no });
+    mark.set(true);
     A.keys({
       ...Object.fromEntries(state.keys.map((p, i) => [KEY_NAMES[i], () => tap(i)])),
       Enter: declare, p: declare, Escape: () => (state.phase === 'paused' ? resume() : pause())
@@ -554,14 +586,15 @@
       : { type: 'speedEnd', eid, mode: 'vs', rival: setup.rival, strength: setup.strength, shards: res.me, won: res.won, stars: res.stars, ms: res.ms };
     const rewards = A.commit(event);
     if (!rewards) return null;
-    A.session.clear();
+    mark.set(false);
     return { setup, res, rewards, best };
   }
 
   function drawResult(box, { setup, res, rewards, best, quiet }) {
     const vs = setup.mode === 'vs', no = rivalOf(setup), name = RIVALS[no].name, form = A.summary().form;
     const won = vs && res.won, happy = won || !vs;
-    const xp = rewards.filter(r => r.type === 'xp').reduce((n, r) => n + r.n, 0);
+    // クエストの分も足した合計。経験値は、ここでだけ見せる（帯には出ない）
+    const xp = rewards.reduce((n, r) => n + (r.type === 'xp' ? r.n : ['quest', 'questAll'].includes(r.type) ? r.xp : 0), 0);
     const opened = rewards.some(r => r.type === 'unlock' && r.what === 'rival');
     const hasNext = vs && no + 1 < RIVALS.length && A.summary().rivalsOpen[no + 1];
     if (vs) lastPick = opened ? no + 1 : no;

@@ -760,6 +760,77 @@
     return svg([240, 226], s, label);
   }
 
+  // 案内で からから跳ねだす子。からは頭に のった小さい1まいだけで、体は全部見える（companion(1) は ふだんの「からに くるまった姿」）
+  function hatchling(mood, label) {
+    const m = ['idle', 'happy', 'trick'].includes(mood) ? mood : 'happy';
+    const s = { t: 58, b: 182, w: 56, m: 118, kt: 0.6, kb: 0.62 };
+    return svg([240, 226], group('adv-tail', limb('M166 164Q196 170 200 146', PAL.d, 11) + star(200, 142, 12)) +
+      group('adv-feet', ellipse(96, 184, 18, 13, PAL.d) + ellipse(144, 184, 18, 13, PAL.d)) +
+      ears(112, 56, 24) + limb('M72 136Q46 122 40 96', PAL.l, 11) + limb('M168 136Q194 122 200 96', PAL.l, 11) +
+      group('adv-body', shaded(PCX, s, PAL.l, PAL.d) + ellipse(PCX, 158, 32, 20, CREAM, { s: 0 }) +
+        path('M88 74Q90 38 120 36Q150 38 152 74L140 67L130 77L119 68L108 77L98 67Z', PAL.shell, { w: 3.5 }) + star(120, 56, 10)) +
+      face(pair(PCX, 108, 23, 14), { x: PCX, y: 128, w: 12 }, [40, 128, 7], m), label);
+  }
+  // われた からの下半分。後ろのふち（back）と前（front）に分け、間に相棒をはさめる
+  function eggCup(part, label) {
+    const edge = 'L74 158L88 142L104 160L120 143L136 161L152 143L166 158L183 142';
+    return svg([240, 226], part === 'back'
+      ? ground(PCX, 214, 60) + path('M57 144Q120 118 183 144Q176 166 120 168Q64 166 57 144Z', '#d9c08a', { w: 3.5 })
+      : path(`M57 142${edge}Q188 206 120 206Q52 206 57 142Z`, PAL.shell, { s: 0 }) + circle(86, 184, 9, PAL.shellDot, { s: 0 }) + circle(150, 188, 11, PAL.shellDot, { s: 0 }) + circle(124, 172, 6, PAL.shellDot, { s: 0 }) +
+        line(`M57 142${edge}Q188 206 120 206Q52 206 57 142Z`, INK, 3.5), label);
+  }
+
+  /* ---------- むげんの塔の番人 ---------- */
+  // 塔の石と真ちゅうで できた守り手。国のボスと同じ大きさの枠・同じ気持ちなので、そのまま置きかえて使える。
+  // size は りっぱさ 1〜3（既定 2）。上の階の番人ほど、かざりが増える: 1 かぶとと盾・2 羽かざりと肩当て・3 かんむりと肩当てと かぎの杖の光
+  function guard(opts) {
+    const o = opts || {}, k = o.size === undefined ? 2 : indexOf1(o.size, 3);
+    const mood = ['idle', 'hit', 'happy', 'sad'].includes(o.mood) ? o.mood : 'idle';
+    const stone = '#a9a3c9', deep = '#6f688f', brass = '#f0bf55', brassDeep = '#b8842a', plume = '#d85f8c';
+    const block = (x, y, w, h, r) => rect(x, y, w, h, r, stone, { w: 4 }) + rect(x + w * 0.62, y + 4, w * 0.38 - 4, h - 8, Math.max(2, r - 4), deep, { s: 0, op: 0.55 });
+    let s = ground(150, 250, 122);
+    if (k === 3) s += group('adv-glow', halo(258, 44, 20, 42));
+    // かぎの形の杖
+    s += limb('M258 236V70', brass, 8) + circle(258, 44, 20, brass, { w: 4 }) + circle(258, 44, 8, '#2f2a4a', { w: 3 }) + path('M262 84h20v12h-8v8h-12Z', brass);
+    if (k === 2) s += group('adv-horn', path('M150 34Q132 6 158 2Q196 0 206 34Q190 24 178 34Q170 26 160 38Z', plume, { w: 4 }));
+    let b = block(78, 222, 62, 28, 9) + block(160, 222, 62, 28, 9) + block(232, 132, 44, 50, 16);
+    b += path('M64 128Q64 92 100 90H200Q236 92 236 128L228 230Q150 242 72 230Z', stone, { s: 0 }) + path('M212 92Q236 98 236 128L228 230Q210 234 190 236Q206 190 206 150Z', deep, { s: 0, op: 0.55 }) +
+      line('M74 204H226M112 204V234M186 204V236M150 204V218M70 182H92M208 182H231', deep, 4) + line('M64 128Q64 92 100 90H200Q236 92 236 128L228 230Q150 242 72 230Z', INK, 4);
+    if (k >= 2) b += path('M44 122Q48 90 88 92Q92 116 78 130Q58 136 44 122Z', brass, { w: 4 }) + path('M256 122Q252 90 212 92Q208 116 222 130Q242 136 256 122Z', brass, { w: 4 });
+    // かぶと。まびさしの金の帯と、おでこの塔の印
+    b += path('M88 112Q82 34 150 30Q218 34 212 112L196 104Q150 92 104 104Z', '#8f9ab6', { w: 4 }) + path('M192 48Q212 66 210 108L196 103Q198 70 182 42Z', '#66708e', { s: 0 }) +
+      path('M86 108Q150 84 214 108V122Q150 98 86 122Z', brass, { w: 4 }) + circle(98, 112, 3.5, brassDeep, { s: 0 }) + circle(202, 112, 3.5, brassDeep, { s: 0 }) +
+      path('M136 82V60H130V50H139V55H146V50H154V55H161V50H170V60H164V82Z', brass, { w: 3 }) + line('M112 74q4 -20 18 -28', WHITE, 5, 0.6);
+    if (k === 3) b += path('M112 38L106 12L128 26L150 6L172 26L194 12L188 38Q150 26 112 38Z', brass, { w: 4 }) + circle(150, 24, 5, plume, { w: 2.5 });
+    s += group('adv-body', b);
+    s += face(pair(150, 144, 32, 18), { x: 150, y: 182, w: 18 }, [58, 174, 9], mood) + brows(150, 124, 32, 18, mood, '#4a4468', 8);
+    // 前に構えた盾
+    s += group('adv-shield', path('M12 142Q44 146 56 132Q68 146 100 142Q104 206 56 236Q8 206 12 142Z', brass, { w: 4 }) + path('M23 153Q44 154 56 145Q68 154 89 153Q90 198 56 221Q22 198 23 153Z', '#5b4f8c', { w: 3 }) + star(56, 180, 18));
+    return svg(BOSS_BOX, s, o.label);
+  }
+
+  /* ---------- 国の景色（ホームの行） ---------- */
+  const VIEW_BOX = [160, 112];
+  const pine = (x, y, r, fill) => rect(x - 3, y - r * 0.6, 6, r * 0.8, 2, '#a5764c', { w: 2 }) + puff([[x - r * 0.55, y - r, r * 0.55], [x + r * 0.55, y - r, r * 0.55], [x, y - r * 1.55, r * 0.68], [x, y - r * 0.9, r * 0.6]], fill).replace(/stroke-width="6"/g, 'stroke-width="4"');
+  const hut = (x, y, k) => rect(x - 20 * k, y - 22 * k, 40 * k, 22 * k, 2, '#fff1cf', { w: 2.5 }) + path(`M${f(x - 30 * k)} ${f(y - 20 * k)}Q${f(x - 14 * k)} ${f(y - 26 * k)} ${f(x - 9 * k)} ${f(y - 42 * k)}H${f(x + 9 * k)}Q${f(x + 14 * k)} ${f(y - 26 * k)} ${f(x + 30 * k)} ${f(y - 20 * k)}Z`, '#e2775c', { w: 2.5 }) + rect(x - 5 * k, y - 14 * k, 10 * k, 14 * k, 1, GOLD_LIGHT, { w: 2 });
+  const sky = (a, b) => rect(0, 0, 160, 112, 0, a, { s: 0 }) + circle(128, 24, 13, b, { s: 0 }) + circle(128, 24, 19, b, { s: 0, op: 0.3 });
+  const LAND_VIEW = {
+    pf: () => sky('#bfe9f2', '#fff3b0') + path('M0 70Q40 48 84 62T160 54V112H0Z', '#a9dd9b', { s: 0 }) +
+      pine(22, 74, 14, '#5fb37c') + pine(140, 72, 15, '#5fb37c') + pine(100, 70, 12, '#5fb37c') + path('M0 82Q60 66 160 80V112H0Z', '#7cc77a', { s: 0 }) +
+      path('M70 112Q92 100 78 90T92 76L98 76Q92 86 104 94T104 112Z', '#8fd8ea', { s: 0 }) + pine(48, 98, 23, '#7ccf8a') + pine(126, 102, 19, '#7ccf8a') +
+      limb('M84 104v6', WHITE, 3) + path('M76 104Q78 95 84 95Q90 95 92 104Z', '#e8604c', { w: 2 }),
+    mul: () => sky('#ffdcc0', '#fff3b0') + path('M62 100L112 36L160 92V112H62Z', '#d98a6c', { w: 2.5 }) + path('M112 36L98 54L107 52L113 59L120 51L126 53Z', WHITE, { w: 2 }) +
+      path('M-6 112L58 14L122 112Z', '#f0a283', { w: 2.5 }) + path('M58 14L42 39L52 36L59 44L67 35L76 41Z', WHITE, { w: 2 }) + line('M34 112Q66 104 48 92T64 70', CREAM, 5) + line('M64 70V54', INK, 2.5) + path('M64 54L78 59L64 65Z', GOLD_LIGHT, { w: 2 }) +
+      path('M0 104Q50 92 160 104V112H0Z', '#c9d98a', { s: 0 }),
+    dl: () => sky('#cfdcff', '#fff6d0') + puff([[24, 34, 8], [36, 30, 10], [48, 35, 7]], WHITE, '#c3d0f5').replace(/stroke-width="6"/g, 'stroke-width="2"') + path('M0 90Q70 70 160 88V112H0Z', '#a8c8b0', { s: 0 }) +
+      rect(24, 62, 22, 44, 2, '#7c9ce0', { w: 2.5 }) + path('M19 63L35 40L51 63Z', '#e2775c', { w: 2.5 }) + rect(112, 62, 22, 44, 2, '#7c9ce0', { w: 2.5 }) + path('M107 63L123 40L139 63Z', '#e2775c', { w: 2.5 }) +
+      path('M52 108V44H46V30H56V36H64V30H94V36H102V30H112V44H106V108Z', '#a3bef5', { w: 2.5 }) + line('M79 30V10', INK, 2.5) + path('M79 10L97 15L79 21Z', GOLD_LIGHT, { w: 2 }) +
+      path('M68 108V90Q79 76 90 90V108Z', GOLD_LIGHT, { w: 2.5 }) + rect(63, 52, 9, 13, 4, GOLD_LIGHT, { w: 2 }) + rect(86, 52, 9, 13, 4, GOLD_LIGHT, { w: 2 }),
+    kj: () => sky('#ffeabf', '#ffd0a0') + path('M0 66Q46 40 96 58T160 50V112H0Z', '#e6d28c', { s: 0 }) + hut(28, 82, 0.8) + hut(136, 80, 0.85) + path('M0 84Q70 72 160 86V112H0Z', '#c9d592', { s: 0 }) + hut(80, 100, 1.25) +
+      line('M14 112V66', '#8f6540', 4) + puff([[8, 62, 8], [20, 60, 9], [14, 52, 9]], '#f28b74').replace(/stroke-width="6"/g, 'stroke-width="4"') + line('M122 112V88H136', '#8f6540', 4) + ellipse(136, 97, 7, 8, '#ffb05c', { w: 2 })
+  };
+  function landView(land, label) { return svg(VIEW_BOX, LAND_VIEW[landOf(land)](), label); }
+
   /* ---------- 小物 ---------- */
   const ICON = [100, 100];
   const SHARD_COLOR = [['#ffc4b5', '#ef8a72'], ['#ffe08a', '#e8b53a'], ['#bfe8a0', '#7fbf62'], ['#a6e3ea', '#55b3c2'], ['#bccdf8', '#7893dd'], ['#f6c1dc', '#d984b0']];
@@ -833,7 +904,7 @@
   }
 
   const api = {
-    creature, boss, rival, companion, egg, RIVALS, COMPANION_FORMS,
+    creature, boss, guard, rival, companion, egg, hatchling, eggCup, landView, RIVALS, COMPANION_FORMS,
     shard, star: starIcon, chest, lockIcon, ticket, medal, landEmblem, titleBadge
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

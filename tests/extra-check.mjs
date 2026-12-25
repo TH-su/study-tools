@@ -3,7 +3,7 @@
 // 戦いと素数スピードの画面は読みこまず、仮の画面を差し込む（作りかけや不具合に引きずられないように）。
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
-import { runChecks, SIZES, SHORT } from './lib.mjs';
+import { runChecks, SIZES, SHORT, TINY } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const STATE = require('../adventure-state.js'), CORE = require('../adventure-core.js'), SPEED = require('../adventure-speed.js');
@@ -214,7 +214,7 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     check(name + ': 「のぼる」と相棒がスクロールなしで見える', out.length === 0, out);
     await p.close();
   }
-  for (const size of SHORT) for (const scene of ['zukan', 'settings', 'parent']) {
+  for (const size of [...SHORT, TINY]) for (const scene of ['zukan', 'settings', 'parent']) {   // 21節: 320×454 も
     const p = await open(`#demo=${scene}&still=1`, { ...size, block });
     await checkPage(p, `20節 ${scene} ${size.width}×${size.height}`);
     const out = await inView(p.page, ['.adv-head .adv-btn', scene === 'zukan' ? '.adv-tab' : 'h1']);
@@ -234,6 +234,14 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     await p.close();
   }
 
+  /* 21節（S4）: 対戦の部品だけ読めなくても、おうちの方へ は開く */
+  {
+    const p = await start(record(), { block: ['adventure-speed.js'] });
+    await go(p, 'parent');
+    const text = await p.page.locator('.adv-parent').textContent();
+    check('21節 対戦の部品が無くても おうちの方へ が開く・おてつきの行だけ出さない', await p.page.evaluate(() => document.documentElement.dataset.view) === 'parent' && /クリアの決まり/.test(text) && !/おてつき|undefined|NaN/.test(text));
+    await p.close();
+  }
   /* せってい: すぐ効く・残る・名前 */
   {
     const p = await start(record({ settings: { ...record().settings, cpu: 'hard' } }));   // cpu は、前の版で選んだ値

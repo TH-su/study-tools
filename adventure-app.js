@@ -37,9 +37,8 @@
 //     ブラウザの「戻る」と leave() の前に聞く。go() を直に呼んだ時と、殻が記録の都合でホームへ移す時は聞かない。画面が変わると外れる。
 //     play は、何も登録しなくても「ぼうけんを ここで やめる？」が入っている（やりかけがある間だけ聞き、「やめる」なら clear もする）。
 //     対戦を止めて見せるなら、fn の中で「とめる」の画面を出して false を返す
-// depart(fn, {from, land}) → Promise<bool>     押した所から円が広がり、おおい終わった所で fn() を呼んで、円を開く。from は押した要素か {x, y}
-//     （省くと、いまフォーカスのある所）、land は円の色（省くと 'dl'）。動きを控える時は円を出さない。円が出ている間の2度目は false
-// enterPlay(params, from) → Promise<bool>      円の切り替えで play へ。1日の上限なら円を出さずに「きょうは ここまで」を出す
+// enterPlay(params, from) → Promise<bool>      押した所から国の色の円が広がり、おおい終わった所で play を開いて、円を開く。from は押した要素か {x, y}
+//     （省くと、いまフォーカスのある所）。1日の上限なら円を出さずに「きょうは ここまで」を出す。動きを控える時は円を出さない。円が出ている間の2度目は false
 // showLimit()                                  「きょうは ここまで。また あした」の窓。「ずかんを 見る」なら図鑑へ移る
 // limitText → {title, body}                    その窓の文。同じ事を画面の中で知らせる時に使う
 // commit(ev) → rewards の配列 か null          保存へ渡す。eid を省くと殻が付ける（answer・runEnd など2度入っては困る物は自分で付ける）。
@@ -48,9 +47,10 @@
 //     先に進めた。このまどが自分で2度送った時は、増えないだけで空の配列）／その2つの後、ホームへ移り終えるまで。書けない時（full）は null でなく、帯を出して配列を返す（遊び続けてよい）。
 //     settings の出来事なら、テーマ・動き・音へすぐ反映する。
 //     ADV_STORE の replace・restoreFrom で記録を入れかえた後は、go するだけでよい（画面を開くたびに殻が設定を当て直す）
-// session.get()・set(obj)・clear()             やりかけ。戦いは {runId, mode, params, run, seq}、素数スピードの対戦中は {mode:'speed', rival}。
-//     再読み込みで play へ戻すのは mode が stage・trial・tower・review・chest の時だけ。speed の時は speed の画面へ戻す
-//     （「ちゅうだん しました」を出して clear するのは speed の画面）
+// session.get()・set(obj)・clear()             戦いの やりかけ。{runId, mode, params, run, seq, tally}。素数スピードの対戦は置かない（対戦をしても、戦いの続きは残る）。
+//     再読み込みで play へ戻すのは mode が stage・trial・tower・review・chest の時だけ。
+//     play を開く時、このやりかけの次の答えか終わりがもう記録に入っていれば（ほかのまどが先に進めた）、殻が捨てて resume を外し、新しく始める
+// hasKotowaza() → 真偽                         ことわざのデータが読めているか。後から届く事があるので、値を取っておかず、そのつど呼ぶ
 // h(tag, attrs, …子) → 要素                    子の文字は textContent で入る。attrs は class・id・aria-…・data-…・disabled など。
 //     onclick など on… は関数だけ。vars:{'--adv-x': 1} で CSS の変数。true は属性だけ付ける、false・null は付けない
 // art(svg文字列) → 要素                        ADV_ART が返した絵だけを入れる（外から来た文字を渡さない）。大きさは class で決める
@@ -79,13 +79,14 @@
 // onCover(fn)                                  「たてに してね」の案内が画面をおおった時に fn(true)、消えた時に fn(false) を呼ぶ。画面が変わると外れる。
 //     登録した時には呼ばないので、始める前に covered() も見る（はじめから横向きの時）
 // covered() → 真偽                             今、その案内が画面をおおっているか
-// keyHints() → 真偽                            キーの割り当ての小さい印を出すか（マウスのある端末か、キーを1回押した後）。
-//     CSS では html[data-keys] が同じ意味。押した時に付くので、CSS で出し分けると描き直さなくてよい
+// html[data-keys]                              キーの割り当ての小さい印を出してよい時に付く（マウスのある端末か、キーを1回押した後）。CSS で出し分ける
 // after(ms, fn)・every(ms, fn) → 止める関数    今の画面に結び付き、離れると止まる。画面の中で setTimeout・setInterval を直接使わない
 // keys({Enter: fn, a: fn, '1': fn}) → 外す関数  英字は大小を区別しない・全角の英数字も受ける。押しっぱなし・入力欄の中・窓や
 //     ごほうびが出ている間は呼ばれない。ボタンにフォーカスがある時の Enter と空白は、そのボタンを押す方が優先
 // motion() → 'full'|'reduced'                  設定・端末・見本の still をまとめた答え。粒は fx が自分で控える
-// celebrate(rewards) → Promise                 commit が返した物をそのまま渡す。小さい物は下の帯、大きい物は画面いっぱいで順に見せる。
+// celebrate(rewards) → Promise                 commit が返した物をそのまま渡す。画面いっぱいの札になるのは、レベルアップ・進化・遊びが開いた時だけで、
+//     多くても3枚。ほかの物は、札がある時は最後の「まとめて ひらいたよ」に入り、無い時は上の小さい帯に1つずつ出て自分で消える（帯は待たせない）。
+//     経験値・図鑑・キラ・ほし・宝箱・そつぎょうは出さない（それぞれの画面が自分で見せる）
 //     画面を離れても、とばされても必ず終わる（celebrate の後に await せず go すると、見せる前に終わる。先に go するか、await してから go する）
 // demo                                         見本の時 {scene, still}、ふだんは null
 // demoScene(name, fn)                          見本の場面の登録。fn(use) が呼ばれる前に「rich」の記録が入っている。
@@ -102,7 +103,7 @@
 
   const doc = root.document;
   const CORE = root.ADV_CORE, STATE = root.ADV_STATE, STORE = root.ADV_STORE, ART = root.ADV_ART;
-  const hasKotowaza = () => typeof KOTOWAZA !== 'undefined';   // const なので window には付かない
+  const hasKotowaza = () => typeof KOTOWAZA !== 'undefined';   // const なので window には付かない。後から届く事がある
 
   const VIEW_LABELS = {
     home: 'ホーム', map: '国の地図', play: 'ぼうけん', zukan: 'ずかん', tower: 'むげんの塔', speed: '素数スピード',
@@ -394,8 +395,7 @@
   }
   const mouseQuery = root.matchMedia('(hover: hover) and (pointer: fine)');
   let keyUsed = false;
-  const keyHints = () => keyUsed || mouseQuery.matches;
-  const markKeys = () => doc.documentElement.toggleAttribute('data-keys', keyHints());
+  const markKeys = () => doc.documentElement.toggleAttribute('data-keys', keyUsed || mouseQuery.matches);
   function onKey(e) {
     // 名前を打つ画面の中のキーボードは、キーで遊べる端末のしるしにならない
     if (!keyUsed && !(e.target instanceof Element && e.target.closest('input, textarea'))) { keyUsed = true; markKeys(); }
@@ -458,14 +458,28 @@
     draw(box, params);
     focusView(box, label);
   }
-  function show(name, params) {
+  // やりかけの次の答えか終わりが、もう記録に入っている（ほかのまどが先に進めた・書いた直後に閉じた）なら、続きからは答えが入らない。
+  // 捨てて新しく始める。終わりまで済んだやりかけ（tally.ended）は、結果を見せるための物なので残す
+  function freshPlay(params) {
+    const run = STORE.session.get();
+    if (!run || !run.runId || !RUN_MODES.includes(run.mode)) return params;
+    const { applied } = state(), ended = Boolean(run.tally && run.tally.ended);
+    if (ended || !(applied.includes(`${run.runId}:${(run.seq || 0) + 1}`) || applied.includes(`${run.runId}:end`))) return params;
+    STORE.session.clear();
+    const { resume, ...fresh } = params;
+    if (resume) toast(RESTART);
+    return fresh;
+  }
+  const RESTART = 'つづきから できなかったから、さいしょから はじめるね';
+  function show(name, wanted) {
+    const params = name === 'play' ? freshPlay(wanted) : wanted;
     try {
       mount(name, params, views.get(name).enter, VIEW_LABELS[name]);
     } catch (e) {
       if (name === 'play' && STORE.session.get()) {
         // 続きの形が今の版と合わない。残しておくと同じ行き先が開かないままなので、消して新しく始める
         STORE.session.clear();
-        toast('つづきから できなかったから、さいしょから はじめるね');
+        toast(RESTART);
         const { resume, ...fresh } = params;
         show('play', fresh);
         return;
@@ -474,6 +488,7 @@
       if (name !== 'home') { show('home', {}); return; }
     }
     if (current && VIEW_LABELS[current.name]) STORE.viewName.set(current.name);
+    if (name === 'play' || name === 'speed') clearRibbon();   // 帯が、次の問題や秒読みに かぶらないように
   }
 
   const entry = (name, params) => ({ adv: true, name, params });
@@ -482,11 +497,12 @@
   }
   function go(name, params) {
     const to = VIEW_LABELS[name] ? name : 'home';
-    const p = params || {};
+    let p = params || {};
     if (!views.has(to)) {
       toast(`「${VIEW_LABELS[to]}」は じゅんび中だよ。もうすこし まってね`);
       return false;
     }
+    if (to === 'play') p = freshPlay(p);
     if (to === 'play' && p.mode !== 'chest' && !p.resume && summary().limitReached) {
       showLimit();
       return false;
@@ -587,14 +603,14 @@
   let eidNo = 0;
   const newEid = type => `${type}:${clock().toString(36)}:${Math.random().toString(36).slice(2, 8)}:${(eidNo += 1)}`;
   const sent = new Set();   // このまどが入れた eid。2度送っても、ほかのまどと取り違えない
-  let goingHome = false;   // 記録が食い違った後、ホームへ移り終えるまで。前の記録の答えを、新しい記録に入れない
+  let goingHome = false;   // 記録が食い違った後、ホーム（やり直した記録なら、はじめての案内）へ移り終えるまで。前の記録の答えを、新しい記録に入れない
   function toHomeSoon(dropSession) {
     if (goingHome) return;
     goingHome = true;
     // 呼んだ画面の処理が終わってから移る（その画面のタイマーも、移る時にまとめて止まる）
     root.setTimeout(() => {
       try {
-        go('home');
+        go(state() && !state().onboarded ? 'onboard' : 'home');
         if (dropSession) STORE.session.clear();   // 離れる時に画面が書いた分も消えるよう、移った後で
       } finally {
         goingHome = false;
@@ -644,6 +660,14 @@
     endScope();
     box.replaceChildren();
     views.get(name).enter(box, params);
+  }
+  // ことわざのデータが、始めた後に届いた。見ている画面が「おやすみ」のままにならないよう、描き直す
+  function wordsArrived() {
+    if (!hasKotowaza() || !current || closeDialog || celebration) return;
+    const { name, params, root: box } = current;
+    if (name === 'play' && box.querySelector('.adv-trouble') && STORE.session.get()) show('play', { ...params, resume: true });
+    else if (name === 'zukan' || name === 'tower') show(name, params);
+    else redraw();
   }
 
   /* ---------- 景色の絵（時刻と国の色は CSS が class に当てる） ---------- */
@@ -789,12 +813,12 @@
       class: 'adv-land', 'aria-disabled': closed ? 'true' : null,
       onclick: () => { sfx('tap'); if (closed) toast('ことわざの データが 読みこめなかったよ。ひらき直すと 入れるかも'); else go('map', { land }); }
     },
-      art(ART.landEmblem(land), 'adv-land-mark'),
+      h('span', { class: 'adv-land-mark' }, art(ART.landView(land), 'adv-land-view'), art(ART.landEmblem(land), 'adv-land-emblem')),
+      h('span', { class: 'adv-land-name' }, rt(LANDS[land].name)),
+      h('span', { class: 'adv-land-road', 'aria-hidden': 'true' }, stages.map((x, i) => h('i', { 'data-on': x.clears > 0 ? '1' : null, 'data-boss': i === BOSS - 1 ? '1' : null }))),
       h('span', { class: 'adv-land-line' },
-        h('span', { class: 'adv-land-name' }, rt(LANDS[land].name)),
-        h('span', { class: 'adv-land-count' }, closed ? 'いまは おやすみ' : `${cleared}/${STAGES.length} クリア`)),
-      h('span', { class: 'adv-land-line' }, h('span', { class: 'adv-land-road', 'aria-hidden': 'true' }, stages.map((x, i) => h('i', { 'data-on': x.clears > 0 ? '1' : null, 'data-boss': i === BOSS - 1 ? '1' : null }))),
-      h('span', { class: 'adv-land-stars' }, art(ART.star(stars > 0, 'ほし'), 'adv-inline'), `${stars}`))));
+        h('span', { class: 'adv-land-count' }, closed ? 'いまは おやすみ' : `${cleared}/${STAGES.length} クリア`),
+        h('span', { class: 'adv-land-stars' }, art(ART.star(stars > 0, 'ほし'), 'adv-inline'), `${stars}`))));
   }
 
   // クエストの中身ができる画面へ。どの遊びかは、ADV_STATE のクエストの表（cost）から読む
@@ -905,7 +929,7 @@
     return { boss, line: lines[land]() };
   }
   const stageTotal = (land, stage) => CORE.runSummary(CORE.startRun({ mode: 'stage', land, stage, rating: state().rating })).total;
-  const starRow = n => h('span', { class: 'adv-stars3', role: 'img', 'aria-label': `ほし ${n}こ` }, [1, 2, 3].map(i => art(ART.star(i <= n))));
+  const starRow = n => h('span', { class: 'adv-stars3', role: 'img', 'aria-label': `ほし ${n}こ` }, [1, 2, 3].map(i => art(ART.star(i <= n), i <= n ? null : 'adv-star-off')));
 
   function stageSheet(land, stage) {
     const info = state().lands[land], mine = info.stages[stage], sum = summary();
@@ -983,16 +1007,21 @@
 
   /* ---------- はじめての案内 ---------- */
   // 1枚の絵は空の下（stage）、文は下の紙（words）に置く
+  // からの中から高くとび出し、空で一回転して、からの前に下りる
   const LEAP = [
-    { transform: 'translateY(8%) scale(.7,.5)' }, { transform: 'translateY(-62%) scale(.92,1.14) rotate(-14deg)', offset: 0.34 }, { transform: 'translateY(-70%) scale(1) rotate(200deg)', offset: 0.5 },
-    { transform: 'translateY(0) scale(1.24,.72) rotate(360deg)', offset: 0.74 }, { transform: 'translateY(-14%) scale(.95,1.06) rotate(360deg)', offset: 0.88 }, { transform: 'rotate(360deg)' }
+    { transform: 'translateY(6%) scale(.62,.46)' }, { transform: 'translateY(4%) scale(.78,.4)', offset: 0.12 }, { transform: 'translateY(-66%) scale(.86,1.12) rotate(-14deg)', offset: 0.38 }, { transform: 'translateY(-74%) scale(.96) rotate(200deg)', offset: 0.54 },
+    { transform: 'translateY(0) scale(1.24,.72) rotate(360deg)', offset: 0.76 }, { transform: 'translateY(-14%) scale(.95,1.06) rotate(360deg)', offset: 0.89 }, { transform: 'rotate(360deg)' }
   ];
+  // からは、中に相棒がいる間は まん中。とび出した後で、左の後ろへ ころがる（CSS の置き場所が、ころがった後）
+  const CUP_ROLL = [{ transform: 'none' }, { transform: 'none', offset: 0.3 }, { transform: 'translate(-14%,-7%) rotate(-20deg)', offset: 0.62 }, { transform: 'translate(-22%,0)' }];
   function cardEgg() {
     let step = 0;   // 0 まだ・1〜2 ひび・3 とび出した
     const body = h('span', { class: 'adv-buddy-body' }, art(ART.egg(0)));
     const egg = h('button', { class: 'adv-buddy adv-buddy--egg', 'aria-label': 'たまごを つつく', onclick: () => { if (step < 3) crack(); else trick(); } }, body);
     const stage = h('div', { class: 'adv-onb-stage adv-onb-stage--egg' }, egg);
     const hint = h('p', { class: 'adv-card-hint', role: 'status' }, 'つついてみよう');
+    // 相棒だと分かるのは、生まれてから。場所は先に取っておく（出た時に紙の高さが変わらない）
+    const hello = h('p', { class: 'adv-card-hello', 'data-wait': '1' }, 'きみの ', rt('相棒'), 'だよ。', h('span', {}, 'いっしょに 4つの国を ぼうけんしよう。'));
     const show = svg => body.firstChild.replaceWith(art(svg));
     function crack() {
       step += 1;
@@ -1004,13 +1033,16 @@
       if (motion() === 'full') body.animate([0, -13, 11, -9, 6, 0].map(d => ({ transform: `rotate(${d * side * (0.7 + step * 0.3)}deg)` })), { duration: 560 });
       hint.textContent = step === 1 ? 'あれ？ なにか いるみたい' : 'もう すこし！';
     }
-    // 光がふくらみ、からのかけらが飛び、相棒が空へとび上がって一回転して下りる
+    // 光がふくらみ、からの上半分がかけらになって飛び、相棒が からの外へとび出す。ここから先は、もう たまごに戻らない
     function hatch() {
-      const c = centerOf(egg);
-      show(ART.companion(1, 'trick'));
+      const c = centerOf(egg), cup = ['back', 'front'].map(part => art(ART.eggCup(part), 'adv-onb-cup adv-onb-cup--' + part));
+      show(ART.hatchling('trick'));
+      egg.prepend(cup[0]);
+      egg.append(cup[1]);
       egg.classList.remove('adv-buddy--egg');
       egg.setAttribute('aria-label', '相棒を つつく');
-      hint.textContent = 'こんにちは！ これから いっしょに そだつよ';
+      hint.textContent = 'こんにちは！ ふだんは からに かくれているよ';
+      hello.removeAttribute('data-wait');
       sfx('chest');
       fx.burst('shards', c.x, c.y, { count: 44, power: 1.7, colors: ['#fff6df', '#ecd9ae', '#ffc36b', '#ffffff'] });
       fx.burst('star', c.x, c.y, { count: 26, power: 1.7 });
@@ -1018,29 +1050,33 @@
         const glow = h('i', { class: 'adv-onb-glow' });
         stage.prepend(glow);
         glow.animate([{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(2.6)', opacity: 0 }], { duration: 900, easing: 'ease-out', fill: 'both' }).onfinish = () => glow.remove();
-        body.classList.add('adv-leap');
-        body.animate(LEAP, { duration: 1500, easing: 'cubic-bezier(.3,.6,.5,1)' }).onfinish = () => body.classList.remove('adv-leap');
+        egg.classList.add('adv-leap');
+        for (const node of cup) node.animate(CUP_ROLL, { duration: 1500, easing: 'ease-in-out' });
+        body.animate(LEAP, { duration: 1500, easing: 'cubic-bezier(.3,.6,.5,1)' }).onfinish = () => egg.classList.remove('adv-leap');
+        after(560, () => cup[1].classList.add('adv-onb-cup--left'));   // 空にいる間に、からを相棒の後ろへ回す
+      } else {
+        cup[1].classList.add('adv-onb-cup--left');
       }
-      after(motion() === 'full' ? 1120 : 0, () => {
+      after(motion() === 'full' ? 1140 : 0, () => {
         const d = centerOf(egg);
         sfx('levelup');
         fx.burst('confetti', d.x, d.top + 40, { count: 80 });
         fx.burst('firework', innerWidth * 0.2, innerHeight * 0.18);
         fx.burst('firework', innerWidth * 0.8, innerHeight * 0.14);
       });
-      after(2600, () => show(ART.companion(1, 'happy')));
+      after(2600, () => show(ART.hatchling('happy')));
     }
     function trick() {
       const c = centerOf(egg);
-      show(ART.companion(1, 'trick'));
+      show(ART.hatchling('trick'));
       sfx('star');
       fx.burst('star', c.x, c.top + 20);
       if (motion() === 'full') body.animate(TRICKS[1].frames, { duration: TRICKS[1].ms, easing: 'ease-in-out' });
-      after(1200, () => show(ART.companion(1, 'happy')));
+      after(1200, () => show(ART.hatchling('happy')));
     }
     // さわらなくても、少しずつひびが入って生まれる。動きを控える時は、つついた時だけ
     if (motion() === 'full') [1500, 2900, 4100].forEach((ms, i) => after(ms, () => { if (step === i && egg.isConnected) crack(); }));
-    return { stage, words: [h('h1', {}, 'ふしぎな たまごを 見つけた'), hint, h('p', {}, 'きみの ', rt('相棒'), 'だよ。', h('span', {}, 'いっしょに 4つの国を ぼうけんしよう。'))] };
+    return { stage, words: [h('h1', {}, 'ふしぎな たまごを 見つけた'), hint, hello] };
   }
   function cardPrime() {
     const q = { n: 12, keys: [2, 3] };
@@ -1071,7 +1107,7 @@
       stage: h('div', { class: 'adv-onb-stage' }, picture),
       words: [
         h('h1', {}, rt('素数って どんな数？')),
-        h('p', { class: 'adv-prime-what' }, h('span', {}, '1と じぶんでしか'), ' ', h('span', {}, 'われない数。')),
+        h('p', { class: 'adv-prime-what' }, h('span', {}, '2いじょうで、'), h('span', {}, '1と じぶんでしか'), ' ', h('span', {}, 'われない数。'), h('span', {}, rt('1は 素数じゃないよ'))),
         h('p', { class: 'adv-prime-list' }, '2・3・5・7・11…'),
         hint, keysRow
       ]
@@ -1194,7 +1230,7 @@
     };
     box.append(h('div', { class: 'adv-trouble' },
       art(ART.companion(3, 'sleepy'), 'adv-trouble-art'),
-      h('h1', {}, 'きろくを読めませんでした'),
+      h('h1', {}, h('span', {}, 'きろくを'), h('span', {}, '読めませんでした')),
       h('p', {}, 'いまの きろくには まだ 何も 書いていないよ。おうちの人と いっしょに えらんでね。'),
       h('ul', {},
         h('li', {}, h('button', { class: 'adv-btn adv-btn--main', 'aria-label': '控えから もどす', onclick: fromCopy }, rt('控えから もどす')), h('p', {}, 'この端末に のこしてある、まえの きろくを さがすよ。')),
@@ -1204,13 +1240,13 @@
   function drawNewer(box) {
     box.append(h('div', { class: 'adv-trouble' },
       art(ART.companion(3, 'idle'), 'adv-trouble-art'),
-      h('h1', {}, 'このアプリを新しくしてください'),
+      h('h1', {}, h('span', {}, 'このアプリを'), h('span', {}, '新しく'), h('span', {}, 'してください')),
       h('p', {}, 'きろくは もっと 新しい版の アプリで 書かれているよ。こわさないように、ここでは 何も 書いていないよ。'),
       h('button', { class: 'adv-btn adv-btn--main', onclick: reopen }, 'もういちど ひらく')));
   }
 
   /* ---------- ごほうびの演出 ---------- */
-  let celebration = null;   // 今見せている物 {next(), skip()}
+  let celebration = null;   // 今見せている札 {next(), skip()}
   let celebrateLine = Promise.resolve(), celebrateRound = 0;
 
   // 時刻つきの筋書き。とばした時は、残りをその場で全部終わった形にする
@@ -1409,30 +1445,6 @@
       };
     },
 
-    // 盾が何回も回りながら近づき、名前の上に「どん」と押される
-    title({ no }) {
-      const t = CORE.TITLES[no - 1], badge = art(ART.titleBadge(no), 'adv-cel-badge'), name = letters(t.name), glow = rays();
-      return {
-        words: `新しい 称号「${t.name}」`,
-        nodes: [glow, h('p', { class: 'adv-cel-kicker' }, '新しい 称号'), badge, h('h2', {}, name)],
-        play(tl) {
-          glow.style.opacity = '0'; name.style.opacity = '0';
-          tl.move(badge, [{ transform: 'perspective(700px) translateY(-40vh) rotateY(-1080deg) scale(.3)', opacity: 0 }, { transform: 'perspective(700px) translateY(-24px) rotateY(0) scale(1.5)', opacity: 1, offset: 0.78 }, { transform: 'perspective(700px) rotateY(0) scale(1)', opacity: 1 }], { duration: 1300, easing: 'cubic-bezier(.3,.5,.4,1)' });
-          [0, 260, 520, 780].forEach((ms, i) => tl.at(ms, () => tl.sound('combo', i)));
-          tl.at(1300, () => {
-            const [x, y] = at(badge);
-            glow.style.opacity = ''; name.style.opacity = '';
-            tl.sound('boss'); tl.sound('kira');
-            tl.burst('star', x, y, { count: 28, power: 1.6 });
-            tl.move(badge, [{ transform: 'scale(1.2,.8)' }, { transform: 'scale(.94,1.06)', offset: 0.5 }, { transform: 'none' }], { duration: 420 });
-            tl.move(glow, [{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 600 });
-            dropLetters(tl, name, 60);
-          });
-          tl.at(1900, () => tl.burst('confetti', innerWidth / 2, innerHeight * 0.35, { count: 70 }));
-        }
-      };
-    },
-
     // かぎがふるえて外れ、とびらが左右に開く
     unlock(r) {
       const { name, line, picture } = UNLOCKS[r.what](r);
@@ -1469,124 +1481,62 @@
       };
     },
 
-    // クエストの紙に、はなまるを押す
-    quest(r) { return stamp(STATE.QUESTS.find(q => q.id === r.id).text, 'クエスト できた！', r.xp); },
-    questAll(r) { return stamp('きょうの 3つ ぜんぶ', 'クエスト コンプリート！', r.xp, true); },
-
-    // あしあとが1つずつ ともって、今日の分に とどく
-    streak({ count, milestone, ticketUsed, ticketGained, restart }) {
-      const shown = Math.min(count, 7), marks = Array.from({ length: shown }, (_, i) => h('i', { vars: { '--adv-i': i } }, art(ART.star(true))));
-      const notes = [
-        restart ? 'また きょうから かぞえよう。おかえり！' : null,
-        ticketUsed ? `お休み券を ${ticketUsed}まい つかって、つづきを まもったよ` : null,
-        ticketGained ? 'お休み券を 1まい もらったよ' : null
-      ].filter(Boolean);
-      const number = h('b', { class: 'adv-streak-number' }, String(count)), title = h('h2', {}, number, '日 つづいたよ'), glow = rays();
-      const pass = ticketUsed || ticketGained ? art(ART.ticket(), 'adv-cel-ticket') : null;
+    // 残りを1枚に並べる。1つずつ飛びこむ
+    rest({ list }) {
+      const items = list.map(r => NOTES[r.type](r)), title = letters('まとめて ひらいたよ'), glow = rays();
+      const rows = items.map(i => h('li', {}, art(i.picture), h('span', {}, i.text)));
       return {
-        words: `${count}日 つづいたよ。${notes.join('。')}`,
-        nodes: [glow, h('div', { class: 'adv-steps', 'aria-hidden': 'true' }, marks), title, pass, notes.map(n => h('p', { class: 'adv-cel-line' }, n))],
+        long: true,
+        words: `まとめて ひらいたよ。${items.map(i => i.text).join('。')}`,
+        nodes: [glow, h('h2', { class: 'adv-cel-rest' }, title), h('ul', { class: 'adv-chips' }, rows)],
         play(tl) {
-          glow.style.opacity = '0';
-          marks.forEach(m => { m.style.opacity = '0'; });
-          marks.forEach((m, i) => tl.at(200 + i * 200, () => {
-            m.style.opacity = '';
-            tl.sound('combo', i);
-            tl.burst('sparkle', ...at(m), { count: 6 });
-            tl.move(m, [{ transform: 'translateY(-60px) scale(2) rotate(-90deg)', opacity: 0 }, { transform: 'scale(.86)', opacity: 1, offset: 0.7 }, { transform: 'none', opacity: 1 }], { duration: 420 });
-          }));
-          const end = 300 + shown * 200;
-          tl.at(end, () => {
-            glow.style.opacity = '';
-            tl.move(glow, [{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 600 });
-            tl.move(number, [{ transform: 'scale(2.4)' }, { transform: 'scale(.9)', offset: 0.6 }, { transform: 'none' }], { duration: 520 });
-            tl.sound('win');
-            tl.burst('star', ...at(number), { count: 22 });
+          dropLetters(tl, title, 40);
+          rows.forEach((row, i) => {
+            row.style.opacity = '0';
+            tl.at(420 + i * 220, () => {
+              row.style.opacity = '';
+              tl.sound('combo', i);
+              tl.move(row, [{ transform: `translate(${i % 2 ? 60 : -60}px,-70px) rotate(${i % 2 ? 14 : -14}deg) scale(.5)`, opacity: 0 }, { transform: 'scale(1.06)', opacity: 1, offset: 0.65 }, { transform: 'none', opacity: 1 }], { duration: 440 });
+              tl.burst('sparkle', ...at(row.firstChild), { count: 7 });
+            });
           });
-          if (pass) tl.move(pass, [{ transform: 'translateX(80vw) rotate(40deg)' }, { transform: 'translateX(80vw) rotate(40deg)', offset: 0.6 }, { transform: 'rotate(-6deg)' }], { duration: end + 900 });
-          if (milestone) fireworks(tl, [end + 300, end + 750, end + 1200, end + 1650, end + 2100]);
-        }
-      };
-    },
-
-    secret({ mark }) {
-      const { n, line } = SECRETS.find(s => s.mark === mark), who = art(ART.creature({ n, land: 'pf', mood: 'happy', showNumber: true }), 'adv-cel-buddy'), text = letters('ひみつを 見つけた！'), words = h('p', { class: 'adv-cel-line' }, line), glow = rays();
-      return {
-        words: `ひみつを 見つけた！ ${line}`,
-        nodes: [glow, h('h2', {}, text), who, words],
-        play(tl) {
-          words.style.opacity = '0';
-          dropLetters(tl, text);
-          tl.sound('kira');
-          tl.move(who, [{ transform: 'translateY(60vh) scale(.6)' }, { transform: 'translateY(-26px) scale(1.1,.96)', offset: 0.6 }, { transform: 'scale(1.12,.88)', offset: 0.8 }, { transform: 'none' }], { duration: 1000 });
-          tl.at(1000, () => { words.style.opacity = ''; tl.burst('sparkle', ...at(who), { count: 28, power: 2 }); tl.sound('star'); tl.move(words, [{ opacity: 0 }, { opacity: 1 }], { duration: 400 }); });
-        }
-      };
-    },
-
-    towerUp({ floor, best }) {
-      const number = reel(floor - 1, floor), place = art(PLACE.dl, 'adv-cel-tower'), glow = rays();
-      return {
-        words: `むげんの塔 ${floor}階へ。いちばん 高く のぼったのは ${best}階`,
-        nodes: [glow, place, h('h2', { class: 'adv-cel-floor' }, number.node, '階へ！'), h('p', { class: 'adv-cel-line' }, `いちばん 高く のぼったのは ${best}階`)],
-        play(tl) {
-          tl.move(place, [{ transform: 'translateY(50vh)' }, { transform: 'none' }], { duration: 900 });
-          tl.at(700, () => { number.spin(tl); tl.sound('levelup'); });
-          tl.at(1500, () => { tl.burst('firework', innerWidth / 2, innerHeight * 0.25); tl.sound('shard'); });
+          tl.at(500 + rows.length * 220, () => { tl.sound('win'); tl.burst('confetti', innerWidth / 2, innerHeight * 0.3, { count: 70 }); });
         }
       };
     }
   };
-  function stamp(text, head, xp, all) {
-    const mark = art(scene(120, 120, '<path class="sc-maru" d="M61 63q-11 -2 -9 -12q4 -12 17 -7q15 7 8 24q-10 19 -32 12q-25 -11 -17 -39q12 -29 45 -22q33 10 28 45q-3 12 -11 20"/><path class="sc-maru" d="M60 8q12 -10 20 4q16 -6 19 10q17 2 13 18q12 9 1 21q9 15 -6 22q2 17 -15 16q-6 15 -20 7q-12 11 -22 -1q-16 5 -20 -10q-17 -2 -14 -18q-14 -8 -5 -21q-9 -14 6 -21q-2 -17 15 -17q7 -15 28 -10Z"/>'), 'adv-maru');
-    const paper = h('div', { class: 'adv-paper' }, h('p', {}, text), mark), title = letters(head), gain = h('p', { class: 'adv-cel-line' }, `けいけんち ＋${xp}`);
-    return {
-      words: `${head} ${text}。けいけんち ${xp}`,
-      nodes: [all ? rays() : null, h('h2', {}, title), paper, gain],
-      play(tl) {
-        mark.style.opacity = '0'; gain.style.opacity = '0';
-        dropLetters(tl, title, 45);
-        tl.move(paper, [{ transform: 'translateY(50vh) rotate(16deg)' }, { transform: 'rotate(-2deg)' }], { duration: 560 });
-        tl.at(780, () => {
-          mark.style.opacity = '';
-          tl.move(mark, [{ transform: 'scale(2.8) rotate(-40deg)', opacity: 0 }, { transform: 'scale(.92) rotate(-8deg)', opacity: 1, offset: 0.7 }, { transform: 'rotate(-8deg)', opacity: 1 }], { duration: 300, easing: 'ease-in' });
-        });
-        tl.at(1080, () => {
-          gain.style.opacity = '';
-          tl.sound('hit'); tl.sound('correct');
-          tl.move(paper, [{ transform: 'rotate(-2deg) scale(1.05,.93)' }, { transform: 'rotate(-2deg)' }], { duration: 260 });
-          tl.burst(all ? 'confetti' : 'sparkle', ...at(mark), { count: all ? 110 : 26, power: 1.4 });
-          tl.move(gain, [{ transform: 'translateY(14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 360 });
-        });
-        if (all) fireworks(tl, [1500, 1950, 2400]);
-      }
-    };
-  }
 
-  // 小さい物は、下の帯に1つずつ飛びこんで並ぶ
-  const SMALL = {
-    xp: r => ({ picture: ART.shard(2), text: `けいけんち ＋${r.n}`, tone: 'shard' }),
-    zukan: r => ({ picture: r.kind === 'prime' ? ART.shard(Number(r.key)) : ART.medal('bronze'), text: r.kind === 'prime' ? `ずかんに 素数 ${r.key}` : `ずかんに「${r.key}」`, tone: 'star' }),
-    kira: r => ({ picture: ART.creature({ n: r.p, land: 'pf', kira: true }), text: `キラの ${r.p}を 見つけた`, tone: 'kira' }),
-    stars: r => ({ picture: ART.star(true), text: `${LANDS[r.land].name} ${stageName(r.stage)} ほし${r.stars}`, tone: 'star' }),
-    chestReady: r => ({ picture: ART.chest(false), text: `${stageName(r.stage)}に たからばこ！`, tone: 'chest' }),
-    unlock: r => ({ picture: ART.landEmblem(r.land), text: `${LANDS[r.land].name} ${stageName(r.stage)}が ひらいたよ`, tone: 'chest' }),
-    graduate: () => ({ picture: ART.medal('gold'), text: 'リベンジ そつぎょう！', tone: 'win' }),
-    streak: r => ({ picture: ART.star(true), text: `${r.count}日 つづいているよ`, tone: 'star' })
+  // 小さい帯と「まとめて ひらいたよ」に出す1行。ここに無い種類（経験値・図鑑・ほし など）は、結果の画面が自分で見せるので出さない
+  const NOTES = {
+    levelup: r => ({ picture: ART.star(true), text: `レベル${r.to}に なったよ` }),
+    evolve: r => ({ picture: ART.companion(r.to, 'happy'), text: `相棒が ${ART.COMPANION_FORMS[r.to - 1].name}に そだったよ` }),
+    title: r => ({ picture: ART.titleBadge(r.no), text: `新しい 称号「${CORE.TITLES[r.no - 1].name}」` }),
+    quest: r => ({ picture: ART.medal('silver'), text: `クエスト できた！ 「${STATE.QUESTS.find(q => q.id === r.id).text}」` }),
+    questAll: () => ({ picture: ART.medal('gold'), text: 'きょうの クエスト ぜんぶ できた！' }),
+    towerUp: r => ({ picture: PLACE.dl, text: `むげんの塔 ${r.floor}階へ` }),
+    unlock: r => {
+      if (r.what === 'stage') return { picture: ART.landEmblem(r.land), text: `${LANDS[r.land].name} ${stageName(r.stage)}が ひらいたよ` };
+      const { name, picture } = UNLOCKS[r.what](r);
+      return { picture, text: r.what === 'rival' ? `${name}と きょうそう できるよ` : `${name}が ひらいたよ` };
+    },
+    streak: r => ({
+      picture: r.ticketUsed || r.ticketGained ? ART.ticket() : ART.star(true),
+      text: [r.restart ? 'おかえり！ また きょうから かぞえよう' : `${r.count}日 つづいているよ`,
+        r.ticketUsed ? `お休み券を ${r.ticketUsed}まい つかったよ` : '', r.ticketGained ? 'お休み券を 1まい もらったよ' : ''].filter(Boolean).join('・')
+    })
   };
-  const isSmall = r => (r.type === 'streak' ? !(r.milestone || r.ticketUsed || r.ticketGained || r.restart)
-    : r.type === 'unlock' ? r.what === 'stage'   // 次のマスが開いただけの時。塔・素数スピード・ライバルなどは大きい札
-      : Boolean(SMALL[r.type]));
+  const isBig = r => ['levelup', 'evolve'].includes(r.type) || (r.type === 'unlock' && ['speed', 'trial', 'tower'].includes(r.what));
+  const MOST_CARDS = 3;
 
-  // 帯か札を1つ見せて、「つぎへ」か「とばす」まで待つ
-  function present({ cls, label, build, more, auto }) {
+  // 札を1枚見せて、「つぎへ」か「とばす」まで待つ
+  function present(card, more) {
+    const label = card.words;
     return new Promise(done => {
       const tl = timeline(), before = doc.activeElement;
       const nextButton = h('button', { class: 'adv-btn adv-btn--main', onclick: e => { e.stopPropagation(); mine.next(); } }, more ? 'つぎへ' : 'とじる');
       const skipButton = more ? h('button', { class: 'adv-btn adv-cel-skip', onclick: e => { e.stopPropagation(); mine.skip(); } }, 'とばす') : null;
-      const content = build(tl);
-      const box = h('div', { class: 'adv-cel ' + cls, role: 'dialog', 'aria-modal': 'true', 'aria-label': label, onclick: () => mine.next() },
-        content.nodes, h('div', { class: 'adv-cel-acts' }, skipButton, nextButton));
+      const box = h('div', { class: `adv-cel adv-cel--big${more ? '' : ' adv-cel--last'}${card.long ? ' adv-cel--rest' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': label, onclick: () => mine.next() },
+        card.nodes, h('div', { class: 'adv-cel-acts' }, skipButton, nextButton));
       const end = how => {
         if (celebration !== mine) return;
         celebration = null;
@@ -1619,46 +1569,59 @@
       root.addEventListener('keydown', onKeys);
       nextButton.focus({ preventScroll: true });
       say(label);
-      content.play(tl);
-      if (auto && motion() === 'full') tl.at(auto, () => end('next'));
+      card.play(tl);
     });
   }
 
-  function presentSmall(list, more) {
-    const items = list.map(r => SMALL[r.type](r));
-    const words = items.map(i => i.text).join('。');
-    return present({
-      cls: 'adv-cel--small', label: words, more, auto: 1500 + items.length * 380,
-      build: () => {
-        const chips = items.map(i => h('li', {}, art(i.picture), h('span', {}, i.text)));
-        return {
-          nodes: [h('ul', { class: 'adv-chips' }, chips)],
-          play(tl) {
-            chips.forEach((c, i) => {
-              c.style.opacity = '0';
-              tl.at(120 + i * 260, () => {
-                c.style.opacity = '';
-                tl.sound(items[i].tone);
-                tl.move(c, [{ transform: `translate(${i % 2 ? 60 : -60}px,-90px) rotate(${i % 2 ? 20 : -20}deg) scale(.4)`, opacity: 0 }, { transform: 'scale(1.08)', opacity: 1, offset: 0.65 }, { transform: 'none', opacity: 1 }], { duration: 460 });
-                tl.burst('sparkle', ...at(c.firstChild), { count: 7 });
-              });
-            });
-          }
-        };
-      }
-    });
+  /* 小さい帯。画面の上に1つずつ出て、自分で消える。押す物は無く、下の画面はそのまま押せる */
+  let ribbon = null;   // {items: 残り, stop()}
+  const RIBBON_MS = 2400;
+  function clearRibbon() {
+    if (ribbon) ribbon.stop();
+  }
+  function showRibbon(items) {
+    if (!items.length) return;
+    if (ribbon) { ribbon.add(items); return; }
+    const all = [...items], label = () => all.map(i => i.text).join('。');
+    const box = h('div', { class: 'adv-cel adv-cel--band', role: 'group', 'aria-label': label() });
+    let timerId = 0, no = 0;
+    const mine = {
+      add(more) { all.push(...more); box.setAttribute('aria-label', label()); say(more.map(i => i.text).join('。')); },
+      stop() { root.clearTimeout(timerId); box.remove(); if (ribbon === mine) ribbon = null; }
+    };
+    function step() {
+      const item = all[no];
+      if (!item) { mine.stop(); return; }
+      no += 1;
+      const row = h('p', { class: 'adv-chip' }, art(item.picture), h('span', {}, item.text));
+      box.style.setProperty('--adv-y', `${Math.max(0, el('adv-bands').getBoundingClientRect().bottom)}px`);
+      box.replaceChildren(row);
+      sfx('star');
+      if (motion() === 'full') row.animate([{ transform: 'translateY(-140%) scale(.8)', opacity: 0 }, { transform: 'translateY(8%) scale(1.03)', opacity: 1, offset: 0.12 }, { transform: 'none', opacity: 1, offset: 0.18 }, { transform: 'none', opacity: 1, offset: 0.92 }, { transform: 'translateY(-60%)', opacity: 0 }], { duration: RIBBON_MS, fill: 'both' });
+      timerId = root.setTimeout(step, RIBBON_MS);
+    }
+    ribbon = mine;
+    over.append(box);
+    say(label());
+    step();
   }
 
+  // 札は多くて3枚。入りきらない札と小さい物は、最後の1枚にまとめる。レベルアップと進化は、開いた物より先に選ぶ
+  function planCards(list) {
+    const cards = list.filter(isBig), small = list.filter(r => !isBig(r) && NOTES[r.type]);
+    if (!cards.length) return { cards: [], small };
+    const keep = cards.length + (small.length ? 1 : 0) > MOST_CARDS ? MOST_CARDS - 1 : cards.length;
+    const first = [...cards.filter(r => r.type !== 'unlock'), ...cards.filter(r => r.type === 'unlock')].slice(0, keep);
+    const shown = cards.filter(r => first.includes(r)), rest = [...cards.filter(r => !first.includes(r)), ...small];
+    return { cards: rest.length ? [...shown, { type: 'rest', list: rest }] : shown, small: [] };
+  }
   async function playRewards(list, round) {
-    const small = list.filter(isSmall), big = list.filter(r => !isSmall(r) && BIG[r.type]);
     if (round !== celebrateRound) return;
-    if (small.length && await presentSmall(small, big.length > 0) === 'skip') return;
-    for (let i = 0; i < big.length; i++) {
+    const { cards, small } = planCards(list);
+    showRibbon(small.map(r => NOTES[r.type](r)));
+    for (let i = 0; i < cards.length; i++) {
       if (round !== celebrateRound) return;
-      let words = '';
-      const card = BIG[big[i].type](big[i]);
-      words = card.words;
-      if (await present({ cls: 'adv-cel--big', label: words, more: i < big.length - 1, build: () => card }) === 'skip') return;
+      if (await present(BIG[cards[i].type](cards[i]), i < cards.length - 1) === 'skip') return;
     }
   }
   function celebrate(rewards) {
@@ -1701,10 +1664,9 @@
     if (!state().onboarded) { go('onboard'); return; }
     const saved = STORE.viewName.get(), run = STORE.session.get();
     const kept = root.history.state && root.history.state.adv ? root.history.state : null;
-    if (run && run.mode === 'speed' && ['play', 'speed'].includes(saved) && views.has('speed')) { go('speed'); return; }
     if (saved === 'play') {
-      if (run && RUN_MODES.includes(run.mode) && views.has('play')) go('play', { ...run.params, mode: run.mode, resume: true });
-      else go('home');
+      if (run && RUN_MODES.includes(run.mode) && views.has('play') && go('play', { ...run.params, mode: run.mode, resume: true })) return;
+      go('home');
       return;
     }
     if (saved === 'onboard' || !views.has(saved)) { go('home'); return; }
@@ -1727,7 +1689,7 @@
     }
   }
   function openStore() {
-    const { status, state: s } = STORE.open({ storage: demo ? STORE.memoryStorage() : localStore(), now: clock() });
+    const { status, state: s, fixed } = STORE.open({ storage: demo ? STORE.memoryStorage() : localStore(), now: clock() });
     applySettings();
     if (demo) { startDemo(); return; }
     if (status === 'newer') { mount('trouble', {}, drawNewer, 'このアプリを新しくしてください'); return; }
@@ -1735,14 +1697,15 @@
     if (!s) { mount('trouble', {}, drawCorrupt, 'きろくを読めませんでした'); return; }
     start();
     if (status === 'restored') toast('ひとつ前の きろくから もどしたよ');
+    if (fixed && fixed.length) showRibbon([{ picture: ART.medal('silver'), text: 'きろくの 一部を なおしたよ' }]);
     if (status === 'unavailable') band('save', 'この端末では きろくを ほぞん できないみたい。このまま あそべるけれど、とじると 消えるよ', null, ASK_GROWNUP);
     if (root.navigator.storage && root.navigator.storage.persist) {
       // 断られても遊べる。消えにくくなるだけなので、画面には出さない
       root.navigator.storage.persist().then(nothing, nothing);
     }
   }
-  // スマホを横にした時の案内。出すかどうかは CSS が決める。下の条件は adventure.css の .adv-turn と同じにする
-  const turnQuery = root.matchMedia('(orientation: landscape) and (max-height: 480px)');
+  // スマホを横にした時の案内。低いだけのパソコンのまどでは出さない。出すかどうかは CSS が決める。下の条件は adventure.css の .adv-turn と同じにする
+  const turnQuery = root.matchMedia('(orientation: landscape) and (max-height: 480px) and (hover: none) and (pointer: coarse)');
   const covered = () => turnQuery.matches;
   const onCover = fn => { scope.covers.push(fn); };
   function tellCover() {
@@ -1758,6 +1721,7 @@
     art(scene(150, 150, '<g class="adv-turn-phone"><rect x="44" y="16" width="62" height="118" rx="12" fill="#1b2440"/><rect x="50" y="28" width="50" height="90" rx="4" fill="#cdeeff"/>' +
       '<path d="M50 92Q75 74 100 92V114Q100 118 96 118H54Q50 118 50 114Z" fill="#8fd07a"/><circle cx="86" cy="44" r="7" fill="#ffd95e"/><path d="M68 126h14" stroke="#fff6df" stroke-width="3"/></g>'), 'adv-turn-art'),
     h('p', { role: 'status' }, 'たてに してね'));
+  const WORDS_WAIT = 800, WORDS_WAIT_DEMO = 9000;
   function boot() {
     root.addEventListener('hashchange', () => { if (demo || readDemo()) reopen(); });
     if (!CORE || !STATE || !STORE || !ART) { root.ADV_BOOT.failed(); return; }
@@ -1775,8 +1739,18 @@
     root.addEventListener('popstate', onBack);
     root.addEventListener('storage', onOtherTab);
     for (const q of [darkQuery, calmQuery]) if (q.addEventListener) q.addEventListener('change', () => { applySettings(); redraw(); });
-    openStore();
-    watchBreak();
+    const waitWords = root.ADV_BOOT.words || (fn => fn());   // 前の版の頁が残っていても始められるように
+    let opened = false;
+    const begin = () => {
+      if (opened) return;
+      opened = true;
+      root.clearTimeout(late);
+      openStore();
+      watchBreak();
+    };
+    // ことわざのデータは大きいので、少しだけ待って先に始める。見本は、毎回同じ絵にするため届くまで待つ
+    const late = root.setTimeout(begin, demo ? WORDS_WAIT_DEMO : WORDS_WAIT);
+    waitWords(() => { if (opened) wordsArrived(); else begin(); });
   }
 
   /* ---------- 見本の場面 ---------- */
@@ -1786,6 +1760,8 @@
   demoScene('onboard', use => { const s = demoState('new'); use({ ...s, name: '', onboarded: false }); go('onboard'); });
   demoScene('levelup', () => { go('home'); celebrate([{ type: 'levelup', from: 19, to: 20 }, { type: 'title', no: 5 }]); });
   demoScene('evolve', () => { go('home'); celebrate([{ type: 'evolve', from: 3, to: 4 }]); });
+  demoScene('guard', () => mount('demo', {}, box => box.append(h('div', { class: 'adv-guards' }, h('h1', {}, 'むげんの塔の 番人'),
+    [1, 2, 3].map(size => art(ART.guard({ size }))), ['hit', 'happy', 'sad'].map(mood => art(ART.guard({ mood }))), LAND_KEYS.map(land => art(ART.boss(land))))), '見本'));
   demoScene('save-error', () => {
     // 読めるけれど書けない保存で開き直し、本物の道で帯を出す
     const full = STORE.memoryStorage(), text = STORE.exportText();
@@ -1803,8 +1779,8 @@
   });
 
   root.ADV_APP = {
-    view, go, state, summary, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, keyHints, onCover, covered,
-    nextStop, guardLeave, leave, depart, enterPlay, showLimit, limitText: LIMIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, clock, demo, demoScene, demoState, motion, celebrate
+    view, go, state, summary, hasKotowaza, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, onCover, covered,
+    nextStop, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, clock, demo, demoScene, demoState, motion, celebrate
   };
   // ほかの画面のファイルが全部読まれてから始める
   if (doc.readyState === 'complete') boot();

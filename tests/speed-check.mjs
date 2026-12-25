@@ -4,7 +4,7 @@
 // 90秒を待たないよう、ページの時計とタイマーを試験の手で進める（go(ミリ秒)）。画面のコードは何も知らない。
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { runChecks, SIZES, SHORT } from './lib.mjs';
+import { runChecks, SIZES, SHORT, TINY } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const STORE = require('../adventure-store.js');
@@ -55,6 +55,7 @@ const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29];
 const go = (p, ms) => p.page.evaluate(x => window.go(x), ms);
 const saved = p => p.page.evaluate(() => JSON.parse(localStorage.getItem('adv_state_v1')));
 const session = p => p.page.evaluate(() => localStorage.getItem('adv_session_v1'));
+const matchMark = p => p.page.evaluate(() => sessionStorage.getItem('advcfg_speed_match'));   // 21節（S13）: 対戦の印は、戦いのやりかけと別の鍵
 const text = (p, css) => p.page.locator(css).first().textContent();
 const numberOf = async p => Number(await text(p, '.adv-sp-number'));
 const score = (p, who) => p.page.locator(`[data-who="${who}"] .adv-sp-score`).textContent().then(Number);
@@ -172,7 +173,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   {
     const p = await start({ reduced: true });
     check('秒読みの間は数を出さない', await numberOf(p) === 0 && await text(p, '.adv-sp-count') === '3');
-    check('対戦の印がある', JSON.parse(await session(p)).data.mode === 'speed');
+    check('21節 対戦の印がある・戦いのやりかけは置かない', await matchMark(p) === '1' && await session(p) === null);
     await winMatch(p, byMouse(p));
     check('10こで 勝ち', await score(p, 'me') === 10);
     await go(p, 2000);
@@ -180,7 +181,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     const s1 = await saved(p), r0 = s1.speed.rivals[0];
     check('記録: 勝ちが1つ', r0.wins === 1 && r0.losses === 0 && r0.stars >= 1, r0);
     check('記録: 経験値が増えた', s1.xp >= 60 + 10 * 6 + 80, s1.xp);
-    check('対戦の印が消えた', await session(p) === null);
+    check('21節 対戦の印が消えた', await matchMark(p) === null);
     check('送ったのは1回', await p.page.evaluate(() => window.sent.length) === 1);
     await p.page.evaluate(() => window.ADV_APP.commit(window.sent[0]));
     check('同じ結果をもう一度送っても増えない', (await saved(p)).xp === s1.xp && (await saved(p)).speed.rivals[0].wins === 1);
@@ -425,7 +426,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await reload(p);
     check('再読み込み: ちゅうだんの知らせ', await text(p, '.adv-sp-stopped') === 'さっきの たいけつは ちゅうだん しました');
     check('再読み込み: 記録は変わらない', JSON.stringify(await saved(p)) === before);
-    check('再読み込み: 印が消えた', await session(p) === null);
+    check('21節 再読み込み: 印が消えた', await matchMark(p) === null);
     await reload(p);
     check('もう一度開くと知らせは無い', await p.page.locator('.adv-sp-stopped').count() === 0 && await text(p, 'h1') === '素数スピード');
     await p.close();
@@ -576,6 +577,43 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await side.close();
   }
 
+  /* 21節（S6）: 決まった直後の「戻る」は、結果の画面へ進む */
+  for (const times of [1, 2]) {
+    const p = await open('', { init: handClock, storage: record(), reduced: true });
+    await p.page.evaluate(() => { window.ADV_APP.go('home'); window.ADV_APP.go('speed'); });
+    await button(p, 'もちたと たいけつ').click();
+    await winMatch(p, byMouse(p));
+    for (let i = 0; i < times; i++) await p.page.evaluate(() => { history.back(); });
+    const came = await p.page.waitForFunction(() => { window.go(20); return document.querySelector('.adv-sp-end'); }, null, { timeout: 4000 }).then(() => true, () => false);
+    await go(p, 50);
+    const seen = [await p.page.locator('.adv-sp-end').count(), await p.page.locator('.adv-sp-end-acts .adv-btn--main').count()].join();
+    check(`21節 決まった後の「戻る」${times}回: 結果へ進む・記録は1回`, came && seen === '1,1' && await p.page.evaluate(() => window.sent.length) === 1, seen);
+    await go(p, 5000);
+    check(`21節 決まった後の「戻る」${times}回: 結果のまま・エラー0`, await p.page.locator('.adv-sp-end').count() === 1 && p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  /* 21節（S13）: 対戦をしても、戦いのやりかけは消えない */
+  {
+    const keep = { runId: 'k', mode: 'stage', params: { land: 'pf', stage: 1 }, run: {}, seq: 0, tally: {} };
+    const p = await open('', { init: handClock, storage: record(), reduced: true });
+    await p.page.evaluate(k => window.ADV_APP.session.set(k), keep);
+    const before = (await saved(p)).xp;
+    await p.page.locator('.adv-sp-hero-acts .adv-btn--main').click();
+    await winMatch(p, byMouse(p));
+    await go(p, 2000);
+    check('21節 対戦の後も、戦いのやりかけが残る', JSON.stringify(await p.page.evaluate(() => window.ADV_APP.session.get())) === JSON.stringify(keep));
+    const xp = (await saved(p)).xp, shown = Number((await text(p, '.adv-sp-gain b')).replace(/\D/g, ''));
+    check('21節 結果の「けいけんち」は、増えた分の全部', shown === xp - before, { shown, xp, before });
+    await p.close();
+  }
+  /* 21節（D4）: 秒読みの数字は、0.8秒まで消えない */
+  {
+    const p = await start({});
+    const least = await p.page.evaluate(() => { const a = document.querySelector('.adv-sp-count').getAnimations()[0], out = []; a.pause(); for (let t = 0; t <= 800; t += 50) { a.currentTime = t; out.push(Number(getComputedStyle(document.querySelector('.adv-sp-count')).opacity)); } return Math.min(...out); });
+    check('21節 秒読みの数字は 0〜0.8秒 の間 不透明', least === 1, least);
+    await p.close();
+  }
+
   /* 1日の回数の上限 */
   {
     const p = await open('', { init: handClock, storage: record({ wins: [0, 1, 2], settings: { dailyLimit: 3 } }), reduced: true });
@@ -586,7 +624,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
 
   /* いちばん多い並び（8人目）・小さい画面・動く時の絵 */
   // 20節: 低い画面（375×667・320×568）と、文字200%（375×812・320×700）でも、数・キー全部・「素数だ！」がスクロールなしで見える
-  for (const [width, height, fontScale] of [[375, 812], [375, 640], [320, 640], ...SHORT.map(s => [s.width, s.height]), [900, 500], [1280, 720], [375, 812, 2], [320, 700, 2]]) {
+  for (const [width, height, fontScale] of [[375, 812], [375, 640], [320, 640], ...[...SHORT, TINY].map(s => [s.width, s.height]), [900, 500], [1280, 720], [375, 812, 2], [320, 700, 2]]) {
     const p = await start({ width, height, fontScale, reduced: true, record: { wins: [0, 1, 2, 3, 4, 5, 6] } }, 'ソスキングと たいけつ');
     await go(p, 3100);
     const name = `8人目 ${width}×${height}${fontScale ? ' 文字200%' : ''}`;
@@ -640,8 +678,8 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     }
     await p.close();
   }
-  /* 20節 相手えらびと結果も、低い画面で主ボタンがスクロールなしで見える。相手の名前は1行 */
-  for (const size of SHORT) for (const scene of ['speed-select', 'speed-match', 'speed-result']) {
+  /* 20節 相手えらびと結果も、低い画面で主ボタンがスクロールなしで見える。相手の名前は1行（21節: 320×454 も） */
+  for (const size of [...SHORT, TINY]) for (const scene of ['speed-select', 'speed-match', 'speed-result']) {
     const p = await open(`#demo=${scene}&still=1`, size), name = `${scene} ${size.width}×${size.height}`;
     const out = await inView(p.page, scene === 'speed-match' ? PLAY_PARTS : ['.adv-btn--main']);
     check(name + ': 20節 押す物が画面の中', out.length === 0, out);
