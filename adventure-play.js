@@ -53,6 +53,7 @@
   const POP = [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1.18)', opacity: 1, offset: 0.6 }, { transform: 'none', opacity: 1 }];
   const SQUASH = [{ transform: 'none' }, { transform: 'scale(1.24,.68)', offset: 0.25 }, { transform: 'scale(.9,1.14)', offset: 0.6 }, { transform: 'none' }];
   const SHAKE = [0, -7, 6, -4, 3, 0].map(x => ({ transform: `translateX(${x}px)` }));
+  const CHEER = [{ transform: 'none' }, { transform: 'scale(1.12,.84)', offset: 0.15 }, { transform: 'translateY(-22%) scale(.94,1.08)', offset: 0.4 }, { transform: 'scale(1.1,.88)', offset: 0.65 }, { transform: 'translateY(-10%)', offset: 0.82 }, { transform: 'none' }];
   function center(node) {
     const r = node.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, width: r.width };
@@ -61,6 +62,13 @@
     const c = center(node);
     A.fx.burst(kind, c.x, c.y, options);
   }
+  // 粒は画面いっぱいの canvas に出るので、戦いの間は絵の枠（札の下から）だけが見えるように切る。box が null なら切らない
+  const sparks = document.getElementById('adv-fx');
+  function clipSparks(box) {
+    if (sparks) sparks.style.clipPath = box ? `inset(${Math.max(0, box.top)}px ${Math.max(0, innerWidth - box.right)}px ${Math.max(0, innerHeight - box.bottom)}px ${Math.max(0, box.left)}px)` : '';
+  }
+  let unwatch = () => {};   // 戦いの間だけ見ている、画面の大きさと流し
+
   /* ---------- 始められるか・新しい挑戦 ---------- */
   const closed = (title, body) => ({ closed: { title, body } });
   function dueRefs() {
@@ -89,6 +97,9 @@
   function resumable(params) {
     const box = A.session.get();
     if (!box || !box.run || !box.tally || !box.params || box.mode !== params.mode) return null;
+    // 次の答えか終わりがもう記録に入っている時は、ほかのまどが先に進めた残り。続けても同じ所で止まるので使わない
+    const { applied } = A.state();
+    if (Array.isArray(box.run.results) && !box.tally.ended && [box.run.results.length + 1, 'end'].some(x => applied.includes(`${box.runId}:${x}`))) return null;
     const same = ['land', 'stage', 'floor'].every(k => box.params[k] === params[k]);
     return params.resume || same ? box : null;
   }
@@ -111,6 +122,45 @@
     return marked.split('\n').filter(Boolean).map(t => h('span', {}, t));
   }
   const formulaSize = text => (text.length > 15 ? 'long' : text.length > 9 ? 'mid' : 'short');
+
+  /* ---------- ことわざの読みと、折る所 ---------- */
+  let yomiOf = null;   // ことわざ → 読み
+  // 読みは殻の rt と同じに CSS が描く（文字の比べ・読み上げの名前には入らない）
+  function yomiLine(text) {
+    if (A.state().settings.furigana === false || !hasKotowaza()) return null;
+    yomiOf = yomiOf || new Map(KOTOWAZA.map(k => [k.t, k.y]));
+    const y = yomiOf.get(text);
+    return y ? h('span', { class: 'adv-play-yomi', 'aria-hidden': 'true', 'data-yomi': y }) : null;
+  }
+  // 日本語の文を、折ってよい所で分ける: ひらがなから漢字・カタカナ・かっこへ移る所と、「、」「。」の後。
+  // それでも長い所は、語の切れ目で 長さがそろうように分ける（前の語に付く字は離さない）
+  const PIECE_MAX = 8;   // 文字200%・幅320 の答えの1行に入る字数
+  const splitWords = typeof Intl !== 'undefined' && Intl.Segmenter ? (seg => text => Array.from(seg.segment(text), x => x.segment))(new Intl.Segmenter('ja', { granularity: 'word' })) : text => [text];
+  const CLINGS = /^[をはがにでとものへやかばてただれずるなえ]$|^[、。」〕っゃゅょーん]|^(?:ない|なく|なけ|なか|にし|にす|にな|られ|れる|れて|せる|せて|たら|まし|ます|です|でし)/;
+  const clings = (before, w) => before.length === 1 || (CLINGS.test(w) && !(/[をに]$/.test(before) && /^[のへやかたな]$/.test(w)));
+  const GOOD_END = /[をにはがへとでもて、。]$/;   // ここで終わる切れ目を先に選ぶ（助詞の後）
+  function phrases(text) {
+    const out = [];
+    for (const rough of text.replace(/[ぁ-ん」〕](?=[一-龠々ァ-ヶ「〔])|[、。](?![、。」])/g, '$&\n').split('\n').filter(Boolean)) {
+      if (rough.length <= PIECE_MAX) { out.push(rough); continue; }
+      const words = [];
+      for (const w of splitWords(rough)) if (words.length && clings(last(words), w)) words[words.length - 1] += w; else words.push(w);
+      const best = Array(words.length + 1).fill(Infinity), cut = [];   // best[i]: i 番目の語から後ろの、余りの2乗の和がいちばん小さい分け方
+      best[words.length] = 0;
+      for (let i = words.length - 1; i >= 0; i--) for (let j = i, len = 0; j < words.length; j++) {
+        len += words[j].length;
+        const cost = (len > PIECE_MAX ? 100 * (len - PIECE_MAX) : (PIECE_MAX - len) ** 2) + (j + 1 < words.length && !GOOD_END.test(words[j]) ? 12 : 0) + best[j + 1];
+        if (cost < best[i]) { best[i] = cost; cut[i] = j + 1; }
+      }
+      for (let i = 0; i < words.length; i = cut[i]) out.push(words.slice(i, cut[i]).join(''));
+    }
+    // 1字だけの切れはし（「お」「影」）は、隣につなぐ
+    return out.reduce((list, t) => {
+      if (list.length && (last(list).length === 1 || (t.length === 1 && last(list).length < PIECE_MAX))) list[list.length - 1] += t; else list.push(t);
+      return list;
+    }, []);
+  }
+  const breakable = text => phrases(text).flatMap((t, i) => (i ? [h('wbr'), t] : [t]));
 
   function praise(q, solvedBy) {
     if (solvedBy === 'shown') return ['いっしょに 見てみよう', 'とき方が わかれば、つぎは きっと できるよ'];
@@ -151,6 +201,9 @@
   }
 
   const FOE_MIN = 50;   // 答えを画面に入れるために絵を小さくする時、これより低くなるなら出さない（px）
+  const BIG_TEXT = 22;   // 端末の文字の大きさがこれ以上（px）の時は、たたんでも文節の所でだけ折る
+  const PAD_END = { pf: '.adv-play-declare', mul: '.adv-play-numbers', dl: '.adv-play-numbers', kj: '.adv-play-choices' };   // いちばん下の、答える物
+  const TIGHT = [null, 'small', 'fold', 'fold-bare', 'fold-none'];   // 絵のたたみ方。後ろほど小さい（形は CSS の data-tight）
 
   /* ---------- あそびかた ---------- */
   const HOW_KEY = 'advcfg_howto';
@@ -182,15 +235,18 @@
   const splitBox = (a, b, c, right) => h('div', { class: 'adv-play-how-box' },
     h('div', { class: 'adv-play-how-area', 'aria-hidden': 'true' }, h('b', {}, String(a)), h('span', {}, String(b)), h('span', {}, String(c)), h('i', {}, `${a}×${b}`), h('i', {}, `${a}×${c}`)),
     h('p', { class: 'adv-play-how-line' }, right));
+  // 12 ÷2 → 6 ÷2 → 3。数は体の絵の中だと小さいので、下に字で書く
   function pfPicture() {
-    const steps = [];
+    const steps = [], foe = (n, mood) => h('span', { class: 'adv-play-how-foe' }, art(ART.creature({ n, seed: 12, land: 'pf', mood })), h('b', {}, String(n)));
     let n = 12;
-    for (; !C.isPrime(n); n /= C.smallestFactor(n)) steps.push(h('span', { class: 'adv-play-how-foe' }, art(ART.creature({ n, seed: 12, land: 'pf', showNumber: true }))), h('span', { class: 'adv-play-how-cut' }, art(ART.shard(C.smallestFactor(n)))));
-    steps.push(h('span', { class: 'adv-play-how-foe' }, art(ART.creature({ n, seed: 12, land: 'pf', showNumber: true, mood: 'happy' })), h('b', {}, '素数だ！')));
+    for (; !C.isPrime(n); n /= C.smallestFactor(n)) steps.push(foe(n, 'idle'), h('span', { class: 'adv-play-how-cut' }, h('b', {}, '÷', art(ART.shard(C.smallestFactor(n)))), h('i')));
+    steps.push(foe(n, 'happy'));
     steps.forEach((x, i) => x.style.setProperty('--adv-i', i));
     return [
-      h('div', { class: 'adv-play-how-what' }, h('p', {}, rt('素数＝1と じぶんでしか われない数')), h('div', { class: 'adv-play-how-primes', 'aria-hidden': 'true' }, C.PRIMES.slice(0, 5).map(p => art(ART.shard(p))), '…')),
-      h('div', { class: 'adv-play-how-row', 'aria-hidden': 'true' }, steps)
+      h('div', { class: 'adv-play-how-what' },
+        h('p', {}, [['素数＝', '2いじょうで、', '1と', ' ', 'じぶんでしか', ' ', 'われない数。'], ['1は', ' ', '素数じゃないよ']].map(line => h('span', { class: 'adv-play-how-say' }, line.map(t => (t === ' ' ? t : h('span', {}, rt(t))))))),
+        h('div', { class: 'adv-play-how-primes', 'aria-hidden': 'true' }, C.PRIMES.slice(0, 5).map(p => art(ART.shard(p))), '…')),
+      h('div', { class: 'adv-play-how-row', 'aria-hidden': 'true' }, steps, h('span', { class: 'adv-play-how-done', vars: { '--adv-i': steps.length } }, rt('素数だ！')))
     ];
   }
   function kjPicture() {
@@ -246,6 +302,8 @@
     // 書けない時の知らせは commit が出す。やりかけだけが残らなくても、答えた分の記録は残る
     function save() {
       countTime();
+      const kept = A.session.get();
+      if (kept && kept.runId === runId && kept.seq > run.results.length) return;   // ほかのまどが先へ進めた物を、前の番号へもどさない
       A.session.set({ runId, mode, params, run, seq: run.results.length, tally });
     }
     // やりかけの間は、殻が「ここで やめる？」を聞いてから移る
@@ -255,6 +313,7 @@
     }
     function finishUp() {
       phase = 'done';
+      unwatch();
       showResult(root, box, run);
     }
 
@@ -292,14 +351,18 @@
       ui.combo.replaceChildren(h('i', { class: 'adv-play-flame', 'aria-hidden': 'true' }), h('b', {}, String(combo)), 'コンボ');
       if (!born) return;
       move(ui.combo, POP);
-      if (combo >= 3) burstAt(ui.combo, 'flame', { count: 12 + combo * 2 });
+      if (combo >= 3) later(0, () => {   // 絵の枠の下の両わきから上がる
+        clipScene();
+        const r = scene.getBoundingClientRect();
+        for (const x of [0.16, 0.84]) A.fx.burst('flame', r.left + r.width * x, r.bottom - 14, { count: 8 + combo, power: 1.3 });
+      });
       if (combo % 5 !== 0) return;
       const pop = h('b', { class: 'adv-play-times', 'aria-hidden': 'true' }, `×${combo}`);
       const flight = move(pop, [{ transform: 'scale(.2) rotate(-24deg)', opacity: 0 }, { transform: 'scale(1.25) rotate(6deg)', opacity: 1, offset: 0.3 }, { transform: 'scale(1) rotate(-4deg)', opacity: 1, offset: 0.75 }, { transform: 'scale(1.5) translateY(-50px)', opacity: 0 }], { duration: 1300 });
       if (!flight) return;   // 動きを控える時は、上のコンボの札だけで伝わる
       scene.append(pop);
       flight.onfinish = () => pop.remove();
-      burstAt(scene, 'star', { count: 26, power: 1.6 });
+      burstIn(scene, 'star', { count: 26, power: 1.6 });
     }
     function drawBossBar(hurt) {
       const sum = C.runSummary(run), left = sum.total - sum.answered, { shieldsLeft } = sum;
@@ -357,9 +420,12 @@
 
     /* ---- 相棒のふきだし（問いかけ・ヒント・ほめ言葉） ---- */
     // 里のヒントは ことばの一部（「千里」など）に ちがう読みが付くので、ふりがなを付けない
+    // mood の 'cheer' は「がんばれ」。はげます表情の絵がまだ無いので、うでを上げる絵で はねる
     function speak(title, text, mood) {
-      ui.talk.replaceChildren(art(ART.companion(buddyForm, mood || 'idle'), 'adv-play-buddy'),
-        h('div', { class: 'adv-play-words', 'data-tone': mood === 'happy' || mood === 'trick' ? 'good' : null }, title ? h('b', {}, rt(title)) : null, text ? h('p', {}, ui.q.land === 'kj' ? text : rt(text)) : null));
+      const buddy = art(ART.companion(buddyForm, mood === 'cheer' ? 'trick' : mood || 'idle'), 'adv-play-buddy');
+      if (mood === 'cheer') move(buddy, CHEER, { duration: 700 });
+      ui.talk.replaceChildren(buddy,
+        h('div', { class: 'adv-play-words', 'data-tone': mood === 'happy' || mood === 'trick' ? 'good' : null }, title ? h('b', {}, rt(title)) : null, text ? h('p', {}, ui.q.land === 'kj' ? breakable(text) : rt(text)) : null));
       move(ui.talk.lastChild, [{ transform: 'translateY(10px) scale(.96)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260 });
     }
 
@@ -378,6 +444,7 @@
       scene.replaceChildren(...[backdrop(), behind,
         h('div', { class: 'adv-play-chips' }, ui.combo, run.kira ? h('p', { class: 'adv-play-chip' }, 'キラの 生き物！') : null, run.eased ? h('p', { class: 'adv-play-chip' }, 'ヒントつき') : null, ui.pips),
         stands() ? ui.boss : null, ui.foe].filter(Boolean));
+      delete scene.dataset.foot;
       scene.dataset.behind = !behind ? '' : stands() ? 'boss' : 'chest';
       scene.toggleAttribute('data-bar', stands());
       if (bossIsFoe(q)) ui.foe.dataset.size = 'big'; else if (behind) ui.foe.dataset.size = 'small';
@@ -390,7 +457,8 @@
       panel.replaceChildren(ui.talk, ...pad.nodes);
       const known = q.land !== 'pf' && run.play.mistakes > 0;   // 再読み込みの前に出ていたヒントを、もういちど出す
       if (run.eased || known) speak('ヒント', q.hint); else speak(null, q.land === 'kj' ? KJ_ASK[q.form] : LANDS[q.land].ask);
-      foldScene();
+      foldScene(true);
+      clipScene();
       offKeys = A.keys(pad.keys);
       save();
       keepFocus(pad.head);
@@ -398,20 +466,39 @@
       if (!entering) return;
       window.scrollTo(0, 0);
       move(ui.foe, [{ transform: 'translateX(70vw) rotate(14deg)' }, { transform: 'translateX(-5%) scale(1.06,.94)', offset: 0.6 }, { transform: 'translateX(0) scale(.96,1.05)', offset: 0.8 }, { transform: 'none' }], { duration: 560 });
-      if (run.kira) { A.sfx('kira'); A.after(420, () => burstAt(ui.foe, 'sparkle', { count: 30, power: 1.8 })); }
+      if (run.kira) { A.sfx('kira'); A.after(420, () => burstIn(ui.foe, 'sparkle', { count: 30, power: 1.8 })); }
     }
-    // ことわざの4つの答えが画面の下へ出る時だけ、絵を小さくし、足りなければたたむ。それでも入らない時（文字200%など）は、どのみち流して読むので元のまま
-    function foldScene() {
-      delete root.dataset.tight;
-      const out = () => last([...panel.querySelectorAll('.adv-play-choice')]).getBoundingClientRect().bottom + window.scrollY > window.innerHeight;
-      if (run.q.land !== 'kj' || !out()) return;
-      for (const way of ['small', 'fold']) {
-        root.dataset.tight = way;
-        if (out()) continue;
-        if (way === 'fold' && panel.parentNode.querySelector('.adv-play-foe svg').getBoundingClientRect().height < FOE_MIN) root.dataset.tight = 'fold-bare';
+    // 答える物が画面の下へ出る時だけ、絵を小さくし、足りなければ たたむ。1問の間は、たたんだ絵を戻さない（割るたびに大きさが変わると目が迷う）。
+    // それでも入らない時（文字200%など）は、どのみち流して読むので元のまま
+    function foldScene(fresh) {
+      if (phase === 'after') return;
+      const big = parseFloat(getComputedStyle(document.documentElement).fontSize) >= BIG_TEXT;
+      root.toggleAttribute('data-big', big);
+      const pad = panel.querySelector(PAD_END[run.q.land]), foe = () => ui.foe.clientHeight * (run.q.land === 'pf' ? bodySize(run.q, run.play.rem) : 1);
+      const from = fresh || !root.dataset.tight ? 0 : TIGHT.indexOf(root.dataset.tight);
+      for (const way of TIGHT.slice(from, big ? -1 : undefined)) {   // 大きい字では、見出しの所にチャンスの丸が入らない
+        if (way) root.dataset.tight = way; else delete root.dataset.tight;
+        if (pad.getBoundingClientRect().bottom + window.scrollY > window.innerHeight) continue;
+        if (way === 'fold' && foe() < FOE_MIN) continue;
         return;
       }
       delete root.dataset.tight;
+    }
+    /* ---- 粒の枠 ---- */
+    function clipScene() {
+      const r = scene.getBoundingClientRect(), bars = [...scene.querySelectorAll('.adv-play-chips, .adv-play-boss')].map(x => x.getBoundingClientRect().bottom);
+      clipSparks({ top: Math.max(r.top, ...bars), right: r.right, bottom: Math.max(r.top, r.bottom), left: r.left });
+    }
+    function burstIn(node, kind, options) {
+      clipScene();
+      burstAt(node, kind, options);
+    }
+    // 画面の高さは、Safari の帯が出たり消えたりするだけでも変わる
+    function watch() {
+      const onSize = () => { if (phase === 'done') return; foldScene(true); layFoot(); if (phase !== 'intro') clipScene(); }, onScroll = () => { if (phase === 'ask' || phase === 'after') clipScene(); };
+      window.addEventListener('resize', onSize);
+      window.addEventListener('scroll', onScroll, { passive: true });
+      unwatch = () => { window.removeEventListener('resize', onSize); window.removeEventListener('scroll', onScroll); clipSparks(null); unwatch = () => {}; };
     }
     // 押していたボタンが消えた時だけ、新しい中身の頭へ移す（h1 にいる時は動かさない）
     function keepFocus(head) {
@@ -448,13 +535,14 @@
         ui.foe.style.setProperty('--adv-size', bodySize(q, r.st.rem));
         dropMarks(before);
         move(ui.foe, SQUASH, { duration: 460 });
-        burstAt(ui.foe, 'shards', { count: 16 });
+        burstIn(ui.foe, 'shards', { count: 16 });
         A.sfx('hit');
         if (r.result === 'finished') { settle(); return; }   // 袋は片づき、かけらは絵の中に全部ならぶ
         flyShard(p, last([...bag.querySelectorAll('.adv-play-shard')]));
         save();
         A.after(140, () => A.sfx('shard'));
         speak(`${rem}÷${p}＝${r.st.rem}`, `小さく なったよ。${r.st.rem}は まだ われるかな？`);
+        foldScene();
         A.say(`${rem} わる ${p} は ${r.st.rem}`);
       }
       const cols = q.keys.length <= 5 ? q.keys.length : q.keys.length <= 8 ? 4 : 5;
@@ -483,12 +571,13 @@
         typed = typed === '0' ? d : typed + d;
         A.sfx('tap');
         draw();
+        foldScene();   // けたが増えると、式が2段になる事がある
       };
       const erase = () => { if (phase === 'ask') { typed = typed.slice(0, -1); A.sfx('tap'); draw(); } };
       const send = () => {
         if (phase !== 'ask') return;
         const r = C.checkNumber(q, typed);
-        if (r.empty) { speak(null, '数を 入れてから「こたえる」を おしてね'); A.say('数を 入れてから こたえてね'); move(out, SHAKE); return; }
+        if (r.empty) { speak(null, '数を 入れてから「こたえる」を おしてね'); foldScene(); A.say('数を 入れてから こたえてね'); move(out, SHAKE); return; }
         if (r.ok) { settle(); return; }
         const tried = typed;
         typed = '';
@@ -510,7 +599,7 @@
     /* ---- ことわざの里 ---- */
     function padChoice(q) {
       const wrong = run.play.wrong || [];
-      const ask2 = h('p', { class: 'adv-play-word', 'data-long': q.prompt.length > 16 ? '1' : null }, q.prompt);
+      const ask2 = h('p', { class: 'adv-play-word', 'data-long': q.prompt.length > 16 ? '1' : null }, breakable(q.prompt), yomiLine(q.prompt));
       const choose = i => {
         if (phase !== 'ask' || wrong.includes(i)) return;
         if (i === q.answerIndex) { settle(); return; }
@@ -520,7 +609,7 @@
         miss(q.hint, buttons[i]);
       };
       const buttons = q.choices.map((text, i) => h('button', { class: 'adv-btn adv-play-choice', 'aria-disabled': wrong.includes(i) ? 'true' : null, onclick: () => choose(i), onmousedown: stay },
-        h('span', { class: 'adv-play-choice-no' }, String(i + 1)), h('span', {}, text)));
+        h('span', { class: 'adv-play-choice-no' }, String(i + 1)), h('span', {}, breakable(text), yomiLine(text))));
       const keys = {};
       buttons.forEach((_, i) => { keys[String(i + 1)] = () => choose(i); });
       return { nodes: [ask2, h('div', { class: 'adv-play-choices' }, buttons)], keys, head: ask2, words: `${KJ_ASK[q.form]} ${q.prompt}` };
@@ -532,10 +621,10 @@
       move(node, SHAKE, { duration: 380 });
       if (run.play.mistakes >= C.MISS_LIMIT[run.q.land]) { settle(); return; }
       save();
-      setMood('happy', 900);
-      move(ui.foe, [{ transform: 'none' }, { transform: 'rotate(-7deg)', offset: 0.3 }, { transform: 'rotate(7deg)', offset: 0.65 }, { transform: 'none' }], { duration: 460 });
+      setMood('sad', 900);
+      move(ui.foe, [{ transform: 'none' }, { transform: 'rotate(-4deg)', offset: 0.2 }, { transform: 'rotate(4deg)', offset: 0.45 }, { transform: 'rotate(-2deg)', offset: 0.7 }, { transform: 'none' }], { duration: 520 });
       drawPips();
-      speak(first ? `おしい！ ${first}` : 'おしい！ もういちど', hint);
+      speak(first ? `おしい！ ${first}` : 'おしい！ もういちど', hint, 'cheer');
       foldScene();
       A.say(`おしい！ もういちど。ヒント。${hint}`);
     }
@@ -599,7 +688,7 @@
         if (combo > 1) A.sfx('combo', combo); else A.sfx('correct');
         defeat(q, light);
       } else {
-        setMood('happy');
+        setMood('idle');
       }
     }
     // つぶれてから、はじける。ボスだけは最後の1問まで残る
@@ -607,19 +696,33 @@
       const sum = C.runSummary(run), gone = !bossIsFoe(q) || (guard ? sum.cleared : sum.done), { foe } = ui;
       if (q.land !== 'pf') setMood('hit');
       const xp = light.filter(r => r.type === 'xp').reduce((n, r) => n + r.n, 0);
-      if (q.land !== 'pf') { move(foe, SQUASH, { duration: 460 }); burstAt(foe, 'star', { count: 14 }); }
-      const trophy = h('p', { class: 'adv-play-trophy', 'data-size': formulaSize(answerLine(q)) }, q.land === 'kj' ? art(ART.medal(S.cardRank(A.state().cards[q.t]) || 1), 'adv-play-medal')
-        : q.land === 'pf' && !q.isPrimeCreature ? [h('b', {}, `${q.n}＝`), q.factors.map(p => art(ART.shard(p), 'adv-play-shard'))] : h('b', {}, formulaParts(answerLine(q))));
+      if (q.land !== 'pf') { move(foe, SQUASH, { duration: 460 }); burstIn(foe, 'star', { count: 14 }); }
+      const trophy = !gone ? null : h('p', { class: 'adv-play-trophy', 'data-size': formulaSize(answerLine(q)) }, q.land === 'kj' ? art(ART.medal(S.cardRank(A.state().cards[q.t]) || 1), 'adv-play-medal')
+        : h('b', {}, q.land === 'pf' && !q.isPrimeCreature ? [h('span', {}, `${q.n}＝`), q.factors.map((p, i) => h('span', {}, i ? '×' : null, art(ART.shard(p), 'adv-play-shard')))] : formulaParts(answerLine(q))));
+      const float = xp ? h('p', { class: 'adv-play-gain' }, `けいけんち ＋${xp}`) : null;
+      ui.foot = h('div', { class: 'adv-play-foot', 'data-wait': true }, trophy, float);   // 場所だけ先にとり、はじけた時に見せる
+      scene.append(ui.foot);
+      layFoot(true);
       later(calm() ? 0 : 380, () => {
-        burstAt(foe, 'shards', { count: 34, power: 1.5 });
-        burstAt(foe, gone && stands() && sum.done ? 'firework' : 'confetti', { count: 40 });
+        burstIn(foe, 'shards', { count: 34, power: 1.5 });
+        burstIn(foe, gone && stands() && sum.done ? 'firework' : 'confetti', { count: 40 });
         if (gone) foe.hidden = true; else setMood('idle');
-        if (gone) { scene.append(trophy); move(trophy, POP, { duration: 460 }); }
-        if (!xp) return;
-        const float = h('p', { class: 'adv-play-gain' }, `けいけんち ＋${xp}`);
-        scene.append(float);
-        move(float, [{ transform: 'translateY(56px) scale(.6)', opacity: 0 }, { transform: 'translateY(0) scale(1.12)', opacity: 1, offset: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 620 });
+        ui.foot.removeAttribute('data-wait');
+        if (trophy) move(trophy, POP, { duration: 460 });
+        if (float) move(float, [{ transform: 'translateY(56px) scale(.6)', opacity: 0 }, { transform: 'translateY(0) scale(1.12)', opacity: 1, offset: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 620 });
       });
+    }
+    // 式の札が出る時、後ろに立つボスは 札の上へ よける（札が2段でも、ボスの絵に重ならない）
+    function layFoot(hop) {
+      const boss = scene.querySelector('.adv-play-behind');
+      if (scene.dataset.behind !== 'boss' || !ui.foot || !ui.foot.querySelector('.adv-play-trophy')) return;
+      const r = scene.getBoundingClientRect(), was = boss.getBoundingClientRect();
+      const top = ui.boss.getBoundingClientRect().bottom - r.top + 4, bottom = r.bottom - ui.foot.getBoundingClientRect().top + 4;
+      scene.style.setProperty('--adv-top', `${top}px`);
+      scene.style.setProperty('--adv-foot', `${bottom}px`);
+      scene.dataset.foot = r.height - top - bottom < FOE_MIN ? 'bare' : '1';
+      const now = boss.getBoundingClientRect();
+      if (hop && now.height) move(boss, [{ transform: `translateY(${was.bottom - now.bottom}px) scale(${Math.min(was.width, was.height) / Math.min(now.width, now.height)})` }, { transform: 'none' }], { duration: 380 });
     }
     function drawAfter(q, solvedBy, light) {
       const shown = solvedBy === 'shown', [title, text] = praise(q, solvedBy);
@@ -649,6 +752,7 @@
       panel.querySelectorAll('.adv-play-lights li').forEach((li, i) => move(li, RISE, { delay: 500 + i * 260 }));
       offKeys = A.keys({ Enter: next, ' ': next });
       window.scrollTo(0, 0);
+      clipScene();
       keepFocus(ui.talk);
     }
     function next() {
@@ -666,6 +770,7 @@
       A.say(`${kicker}、${name}が あらわれた！ ${line}`);
       if (calm()) { teachOnce(); return; }
       phase = 'intro';
+      clipSparks(null);
       const band = h('div', { class: 'adv-play-intro-band' }, h('span', {}, rt(kicker)), h('b', {}, rt(name)));
       const beast = art(ART.boss(land, 'idle'), 'adv-play-intro-boss'), rule = h('p', {}, line);
       const box2 = h('div', { class: 'adv-play-intro', 'data-land': land, onclick: () => finish() }, beast, band, rule);
@@ -676,6 +781,7 @@
         phase = 'ask';
         off();
         box2.remove();
+        clipScene();
         teachOnce();
       };
       const off = A.keys({ Enter: finish, ' ': finish });
@@ -700,6 +806,8 @@
       if (tally.ended || endRun()) finishUp();
       return;
     }
+    unwatch();
+    watch();
     ask(fresh);
     if (fresh && stands()) entrance(); else teachOnce();
   }
@@ -845,9 +953,10 @@
     // 進化はごほうびの演出で見せるので、それまでは遊ぶ前の姿で立つ
     const oldForm = C.companionFormFor(C.levelFromXp(A.state().xp - tally.xp).level), form = A.summary().form;
     const stairs = sum.climb ? towerStairs(params.floor, sum.climb, oldForm) : null;
-    const hero = stairs ? stairs.hero : mode === 'chest' ? art(ART.chest(false), 'adv-play-hero adv-play-hero--chest')
-      : sum.escaped ? art(ART.boss(land, 'happy'), 'adv-play-hero') : art(ART.companion(oldForm, 'happy'), 'adv-play-hero');
     const almost = !sum.cleared && sum.needFirst !== null;   // もうすこしの時は、相棒がはげまして、あと何問かを丸で見せる
+    const mood = almost ? 'trick' : 'happy';
+    const hero = stairs ? stairs.hero : mode === 'chest' ? art(ART.chest(false), 'adv-play-hero adv-play-hero--chest')
+      : sum.escaped ? art(ART.boss(land, 'happy'), 'adv-play-hero') : art(ART.companion(oldForm, mood), 'adv-play-hero');
     const cheer = almost ? h('p', { class: 'adv-play-cheer' }, sum.shownCount ? 'とき方は もう 見たね。つぎは きっと できるよ！' : 'よく 考えたね。もういちど いってみよう！') : null;
     const meter = almost ? needPips(sum) : null;
     const xp = tally.xp > 0 ? xpBlock(tally.xp) : null;
@@ -855,7 +964,7 @@
 
     let party = null;   // 大きいごほうび。先にボタンを押されても、見せてから移る
     const celebrate = () => party || (party = A.demo ? Promise.resolve() : A.celebrate(tidy(tally.held)).then(() => {
-      if (form !== oldForm && root.isConnected) hero.replaceChildren(...art(ART.companion(form, 'happy')).childNodes);
+      if (form !== oldForm && root.isConnected) hero.replaceChildren(...art(ART.companion(form, mood)).childNodes);
     }));
     const leave = async (button, to) => {
       A.sfx('tap');
@@ -949,7 +1058,7 @@
       if (no) { notice(root, no.closed); return; }
       battle(root, saved || newBox(params), !saved);
     },
-    leave() { live = null; }
+    leave() { live = null; unwatch(); }
   });
 
   /* ---------- 見本の場面 ---------- */
