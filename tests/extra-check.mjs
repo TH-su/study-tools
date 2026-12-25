@@ -117,7 +117,7 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     await p.page.locator('#adv-tab-prime').click();
     check('見た後は NEW が消える', await p.page.locator('.adv-new').count() === 0);
     await go(p, 'home');
-    await p.page.evaluate(() => window.ADV_APP.commit({ type: 'answer', eid: 'n:1', mode: 'stage', land: 'pf', d: 3, solvedBy: 'first', xp: 5, combo: 1, primes: [2, 11] }));
+    await p.page.evaluate(() => window.ADV_APP.commit({ type: 'answer', eid: 'n:1', mode: 'stage', land: 'pf', d: 3, solvedBy: 'first', primes: [2, 11] }));
     await go(p, 'zukan');
     check('増えた1つだけ NEW', await p.page.locator('.adv-new').count() === 1 && await p.page.getByRole('button', { name: '素数 11、NEW' }).count() === 1);
     const desk = await p.page.evaluate(() => localStorage.getItem('advcfg_zukan'));
@@ -178,7 +178,7 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     await go(p, 'home');
     await p.page.evaluate(() => {
       window.ADV_APP.commit({ type: 'settings', patch: { dailyLimit: 3 } });
-      for (let i = 0; i < 3; i++) window.ADV_APP.commit({ type: 'runEnd', eid: 'e' + i, mode: 'stage', land: 'pf', stage: 1, cleared: true, stars: 1, bonusXp: 0, comboMax: 0, ms: 1000 });
+      for (let i = 0; i < 3; i++) window.ADV_APP.commit({ type: 'runEnd', eid: 'e' + i, mode: 'stage', land: 'pf', stage: 1, cleared: true, stars: 1, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 1000 });
     });
     await go(p, 'tower');
     check('上限: 先に知らせる', /きょうの 回数は ここまで/.test(await p.page.locator('#adv-climb-note').textContent()));
@@ -193,25 +193,38 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     await low.close();
   }
 
-  /* 20節: 塔の段・次の番人・とびのぼり・はじめの階。期待値は決まりの部品から作る */
-  for (const [floor, best, step, guard, said] of [[1, 0, 1, 5, '1階に ちょうせん'], [7, 6, 2, 10, '7階に ちょうせん'], [16, 15, 4, 20, '16階に ちょうせん'], [20, 19, 6, 20, '番人の 階'], [17, 0, 5, 20, 'きみの ちからなら 17階から！'], [100, 99, 12, 100, '番人の 階']]) {
-    const p = await start(record({ tower: { floor, best } })), name = `20節 塔 ${floor}階（最高${best}）`;
+  /* 20節・21節: 塔の段・要る数・次の番人・とびのぼり・引き上げ。段と階は手で書いた値、決まりの部品とも合う事を見る */
+  // [階, 最高, 段, 要る数, 次の番人, 番人に要る数, ひとこと, レベル, とびのぼり]
+  const FLOORS = [
+    [1, 0, 1, 3, 5, 4, '1階に ちょうせん', 12, 2], [5, 4, 3, 4, 5, 4, '番人の 階', 12, 2], [7, 6, 2, 3, 10, 4, '7階に ちょうせん', 17, 2],
+    [16, 15, 4, 3, 20, 4, '16階に ちょうせん', 18, 3], [20, 19, 6, 4, 20, 4, '番人の 階', 18, 3],
+    [17, 0, 5, 3, 20, 4, 'ちからが ついたので 17階から！', 12, 2], [25, 7, 8, 4, 25, 4, 'ちからが ついたので 25階から！', 12, 2],
+    [45, 44, 12, 5, 45, 5, '番人の 階', 40, 3], [46, 45, 12, 4, 50, 5, '46階に ちょうせん', 40, 3], [64, 63, 12, 4, 65, 5, '64階に ちょうせん', 40, 3],
+    [65, 64, 12, 5, 65, 5, 'さいごの うでだめし', 40, 3], [66, 65, 12, 5, 70, 5, 'さいごの うでだめし', 40, 3], [100, 99, 12, 5, 100, 5, 'さいごの うでだめし', 40, 3]
+  ];
+  for (const [floor, best, step, need, guard, guardNeed, said, level, skip] of FLOORS) {
+    const p = await start(record({ xp: CORE.totalForLevel(level), tower: { floor, best } })), name = `21節 塔 ${floor}階（最高${best}・レベル${level}）`, R = CORE.RULES;
     await go(p, 'tower');
-    check(name + ': 段', step === Math.min(12, CORE.towerD(floor) + (CORE.isGuardFloor(floor) ? 1 : 0)) && await p.page.locator('.adv-tower-now .adv-power-step').textContent() === `${step}/${CORE.RULES.TOWER_D_MAX}` && await p.page.locator('.adv-tower-now i[data-on]').count() === step);
-    const now = await p.page.locator('.adv-tower-now').textContent(), note = await p.page.locator('#adv-climb-note').textContent();
-    check(name + ': 次の番人', guard === floor ? now.includes(`${CORE.RULES.TOWER_GUARD_PASS}問 いっぱつで、番人に かてるよ`) : now.includes(`番人は ${guard}階（あと ${guard - floor}階）`), now);
+    check(name + ': 決まりの部品と合う', need === CORE.towerPass(floor) && guardNeed === CORE.towerPass(guard) && skip === CORE.perks(level).towerSkip && step === Math.min(R.TOWER_D_MAX, CORE.towerD(floor) + (CORE.isGuardFloor(floor) ? 1 : 0)));
+    check(name + ': 段', await p.page.locator('.adv-tower-now .adv-power-step').textContent() === `${step}/${R.TOWER_D_MAX}` && await p.page.locator('.adv-tower-now i[data-on]').count() === step);
+    const now = await p.page.locator('.adv-tower-now').textContent(), note = await p.page.locator('#adv-climb-note').textContent(), goal = await p.page.locator('.adv-tower-goal').textContent();
+    check(name + ': 要る数', goal === (floor >= 65 ? 'いちばん むずかしい問題を 5問とも いっぱつ' : `5問中 ${need}問 いっぱつで、${guard === floor ? '番人に かてるよ' : 'つぎの 階へ'}`), goal);
+    check(name + ': 次の番人', guard === floor ? !/つぎの 番人/.test(now) : now.includes(`番人は ${guard}階（あと ${guard - floor}階）。${guardNeed}問 いっぱつで`), now);
     check(name + ': ひとこと', note.includes(said), note);
+    check(name + ': 今の階に番人がいるのは、番人の階だけ', await p.page.locator('.adv-floor[data-now] .adv-floor-guard svg').count() === (guard === floor ? 1 : 0));
     check(name + ': 明かりは のぼった階だけ', await p.page.locator('.adv-floor[data-done]').count() === Array.from({ length: 9 }, (_, i) => floor + 5 - i).filter(n => n >= 1 && n <= best).length);
-    const rules = await p.page.locator('.adv-tower-rules').textContent(), R = CORE.RULES;
-    check(name + ': のぼりかた', [`${R.TOWER_QUESTIONS}問とも いっぱつなら ${R.TOWER_SKIP}かい のぼれる`, '番人の 階は とびこせない', `${R.TOWER_PASS}問 いっぱつ`, `${R.TOWER_GUARD_EVERY}階ごと`, `${R.TOWER_GUARD_PASS}問 いっぱつ`].every(t => rules.includes(t)), rules);
+    const rules = await p.page.locator('.adv-tower-rules').textContent();
+    check(name + ': のぼりかた', [`${R.TOWER_QUESTIONS}問とも いっぱつなら ${skip}かい のぼれる`, '番人の 階は とびこせない', `${R.TOWER_GUARD_EVERY}階ごと`].every(t => rules.includes(t)) && rules.includes('大ジャンプ') === (skip === 3), rules);
+    check(name + ': エラー0', p.log.errors.length === 0, p.log.errors);
     await p.close();
   }
-  for (const size of SHORT) for (const over of [{ floor: 16, best: 15 }, { floor: 1, best: 0 }]) {
+  for (const size of [...SHORT, TINY]) for (const over of [{ floor: 16, best: 15 }, { floor: 1, best: 0 }, { floor: 20, best: 19 }, { floor: 66, best: 65 }]) {   // 21節: 番人の階・320×454 も
     const p = await start(record({ tower: over }), size), name = `20節 塔 ${over.floor}階 ${size.width}×${size.height}`;
     await go(p, 'tower');
     await settled(p.page);
-    const out = await inView(p.page, ['.adv-climb', '.adv-floor-me']);
-    check(name + ': 「のぼる」と相棒がスクロールなしで見える', out.length === 0, out);
+    const out = await inView(p.page, ['.adv-climb', '.adv-floor-me', ...(over.floor === 20 ? ['.adv-floor[data-now] .adv-floor-guard'] : [])]);
+    check(name + ': 「のぼる」と相棒（番人）がスクロールなしで見える', out.length === 0, out);
+    await checkPage(p, name);
     await p.close();
   }
   for (const size of [...SHORT, TINY]) for (const scene of ['zukan', 'settings', 'parent']) {   // 21節: 320×454 も
@@ -222,15 +235,62 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     await p.close();
   }
 
-  /* 20節: おうちの方へ の説明が、決まりの部品の数と合う */
+  /* 21節: 図鑑の「つぎの ねらい」が core の firstMeet と合う */
+  for (const [next, said] of [[2, '素因数の森 ステージ1で 会えるかも'], [11, '素因数の森 ステージ4で 会えるかも'], [103, null], [997, 'むげんの塔 35階から 会えるかも']]) {
+    const primes = Object.fromEntries(CORE.PRIMES.filter(p => p < next).map(p => [p, { first: ago(1), count: 1, kira: false }]));
+    const p = await start(record({ primes })), at = CORE.firstMeet(next);
+    await go(p, 'zukan');
+    const aim = await p.page.locator('.adv-aim').textContent();
+    const want = at.tower ? `むげんの塔 ${at.floor}階から` : `素因数の森 ${at.stage === CORE.RULES.BOSS_STAGE ? 'ボス' : 'ステージ' + at.stage}で`;
+    check(`21節 つぎの ねらい ${next}: はじめて会える所を案内する`, aim.includes(want) && (!said || aim.includes(said)), aim);
+    await p.close();
+  }
+  {
+    const p = await start(record({ primes: Object.fromEntries(CORE.PRIMES.map(n => [n, { first: ago(1), count: 1, kira: false }])) }));
+    await go(p, 'zukan');
+    check('21節 つぎの ねらい: 全部あつめたら場所を出さない', /ぜんぶ あつめた/.test(await p.page.locator('.adv-aim').textContent()) && !/会えるかも/.test(await p.page.locator('.adv-aim').textContent()));
+    await p.page.evaluate(() => { window.ADV_CORE.firstMeet = () => null; window.ADV_APP.state().primes = {}; window.ADV_APP.go('home'); window.ADV_APP.go('zukan'); });
+    const aim = await p.page.locator('.adv-aim').textContent();
+    check('21節 つぎの ねらい: 会える所が無い数は、場所を出さない', /なんだろう/.test(aim) && !/会える|undefined|null/.test(aim), aim);
+    await p.close();
+  }
+
+  /* 21節: 相棒の ちから。覚えた物・つぎの1つ・その先 */
+  for (const [level, learned, next] of [[1, 0, 'レベル4で ほのおの コンボ'], [4, 1, 'レベル10で まもりの たて'], [18, 3, 'レベル28で たからの はな'], [40, 5, null]]) {
+    const p = await start(record({ xp: CORE.totalForLevel(level) })), name = `21節 ちから レベル${level}`;
+    await go(p, 'zukan');
+    await p.page.locator('#adv-tab-walk').click();
+    const rows = await p.page.locator('.adv-perks li').evaluateAll(list => list.map(li => ({ met: li.dataset.met === '1', next: li.dataset.next === '1', text: li.textContent })));
+    check(name + ': 覚えたちからの名前と説明', rows.length === CORE.PERKS.length && rows.filter(r => r.met).length === learned && CORE.PERKS.slice(0, learned).every((k, i) => rows[i].text === k.name + k.text), rows);
+    check(name + ': つぎのちから', next ? rows[learned].next && rows[learned].text.startsWith(next) : rows.every(r => !r.next), rows);
+    check(name + ': その先は名前を出さない', rows.slice(learned + 1).every((r, i) => r.text === `レベル${CORE.PERKS[learned + 1 + i].level}で ？？？`), rows);
+    check(name + ': エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+
+  /* 20節・21節: おうちの方へ の説明が、決まりの部品の数と合う */
   {
     const p = await start(record());
     await go(p, 'parent');
-    const text = await p.page.locator('.adv-parent').textContent();
-    const run = CORE.runSummary(CORE.startRun({ mode: 'stage', land: 'pf', stage: 1 }));
-    const says = ['問題の段（難しさ）が上がるほど、1問の経験値も多く', '番号が大きいほど難しく', '上の階ほど難しく', '後に出てくるほど強く', '対戦の前に「やさしめ・ふつう・つよめ」から強さを選べ', `${run.total}問なら${run.needFirst}問`, `見た問題が${run.maxShown}問を超えた時も`, `${CORE.RULES.BOSS_SHIELDS}枚のまもり`, `${SPEED.FREEZE_MS / 1000}秒休み`, '自分のかけら1こが相手に'];
-    check('20節 おうちの方へ: 4つの結び付き・クリア・おてつき', SPEED.MISS_GIFT_EVERY === 1 && says.every(t => text.includes(t)), says.filter(t => !text.includes(t)));
-    check('20節 おうちの方へ: 前の説明が残っていない', !/先へ進むほど/.test(text));
+    const text = await p.page.locator('.adv-parent').textContent(), R = CORE.RULES;
+    const line = (land, stage) => CORE.runSummary(CORE.startRun({ mode: 'stage', land, stage }));
+    const says = ['問題の段（難しさ）が上がるほど、1問の経験値も多く', '番号が大きいほど難しく', '上の階ほど難しく', '後に出てくるほど強く', '対戦の前に「やさしめ・ふつう・つよめ」から強さを選べ',
+      'まぐれではほとんど進めない', 'クリアした回の終わりにまとめて', `${R.BOSS_SHIELDS}枚のまもり`, '6問なら2問、10問なら3問まで', '2回続けて届かないと、初めからヒントが出る', '2回続けて届かないと手前のステージの練習を、4回からは',
+      '「いっぱつ」は3問、46階からは4問', '番人の階は4問、45階からは5問', '65階から上は', `${SPEED.FREEZE_MS / 1000}秒休み`, '自分のかけら1こが相手に', '勝った時だけ', `「とめる」は${SPEED.PAUSE_FREE}回まで`, `止めるたびに相手に${SPEED.PAUSE_COST}こ`,
+      `${R.REVIEW_QUESTIONS}問とも「いっぱつ」の時だけ`, `1日${R.REVIEW_XP_RUNS_PER_DAY}回まで`, '新しい方から8つまで', ...CORE.PERKS.map(k => `レベル${k.level} ${k.name}${k.text}`)];
+    check('21節 おうちの方へ: 決まりの説明がそろっている', SPEED.MISS_GIFT_EVERY === 1 && says.every(t => text.includes(t)), says.filter(t => !text.includes(t)));
+    const rows = await p.page.locator('.adv-rule .adv-tbl tbody tr').evaluateAll(list => list.map(tr => [...tr.children].map(c => c.textContent)));
+    const want = ['pf', 'mul', 'dl', 'kj'].map(l => [CORE.LAND_NAMES[l], ...[1, R.BOSS_STAGE].map(n => `${line(l, n).total}問中 ${line(l, n).needFirst}問`)]);
+    check('21節 おうちの方へ: 国ごとの要る数の表', JSON.stringify(rows) === JSON.stringify(want), rows);
+    check('21節 おうちの方へ: 前の説明が残っていない', !/先へ進むほど|クリアできなくても残ります|半分以上でクリア|undefined|NaN|null/.test(text));
+    await p.close();
+  }
+  // 8つの控えの数は、保存の部品で実際に入れかえた数と合う
+  {
+    const p = await start(record());
+    const kept = await p.page.evaluate(() => { for (let i = 1; i <= 12; i++) window.ADV_STORE.replace({ ...window.ADV_STATE.newState(Date.now(), 'k'), onboarded: true, xp: i }, Date.now() + i, 'import'); return window.ADV_STORE.backups().length; });
+    await go(p, 'parent');
+    check('21節 おうちの方へ: 控えの数が本当の数と同じ', (await p.page.locator('.adv-parent').textContent()).includes(`新しい方から${kept}つまで`) && await p.page.locator('.adv-past .adv-copy').count() === kept, kept);
     await p.close();
   }
 
