@@ -1,0 +1,353 @@
+// 冒険モードの保存の出し入れ。渡された storage だけを使う（localStorage を名指ししない）。触る鍵は adv_ と advcfg_ で始まる物だけ。
+// storage の読み書きが投げる例外は全部ここで受け、結果の problem で返す。
+//
+// ADV_STORE は1つの保存を受け持つ物。create(deps?) で別の1つを作れる（試験で2つのタブの代わりにする）。
+//   deps は {state, core, speed, tz, newId}。ふだんは省く。newId は記録の番号（saveId）を作る関数
+//
+// ■ 公開する物
+// open({storage, now}) → {status, state, fixed}
+//   'new'         何も無かったので新しく作って書いた
+//   'ok'          読めた（fixed は形が合わず既定へ戻した項目の名前。ふつうは空）
+//   'restored'    本体が壊れていた（または本体だけ無かった）ので、1つ前の控えから戻して書いた
+//   'corrupt'     どちらも読めない。何も書き換えない（壊れた中身の写しだけ残す）。state は null
+//   'newer'       新しい版の保存。書かない。state は null
+//   'unavailable' storage が使えない。state は新しい物で、この画面の間だけ遊べる
+// get() → 今の state（読めていない時は null）
+// commit(ev, now) → {ok, state, rewards, applied, problem, dropped, backup}
+//   ok      保存まで済んだ（2度目の同じ eid や形の合わない出来事も、保存と食い違わないので ok:true・applied:false）
+//   problem null
+//     'full'     書けなかった。出来事はメモリの中では当たっていて（applied:true）、次の commit で先に書く。遊び続けてよい
+//     'conflict' ほかのタブがやり直し・読み込みをした。当てずに読み直した（state は新しい記録）。
+//                画面は遊びを中断してホームへ戻す（続けると、前の記録の問題の結果が新しい記録に入る）
+//     'gone'     起動した後に、保存が空か壊れた形に変わった（または open が 'corrupt'）。書かない。
+//                メモリの分は残るので replace(get(), now, 'restore') で書き直せる
+//     'newer'    新しい版の保存になっていた。書かない
+//   dropped 'conflict' の時に、書けずに貯めていて捨てた出来事の数（ほかは 0）
+//   backup  1つ前の控え・その日の控えを書けなかった時だけ false（本体が書けていれば ok は true）
+// pending() → 書けずに貯めている出来事の数
+// replace(state, now, why:'reset'|'import'|'restore') → {ok, state, problem:null|'invalid'|'full'|'newer'}
+//   丸ごと置き換える（新しい saveId・やりかけは消す）。前の版を prev に残せない時は置き換えない
+//   storage が使えない間（open が 'unavailable'）は、メモリの中だけ置き換えて problem:'full'
+// restoreFrom('bak'|'day'|'prev', now) → replace と同じ形（無い・読めない時は problem:'none'）。prev は新しい方。now を忘れると 'invalid'
+// exportText() → 書き出す文字（JSON。state が無い時は ''）
+// importCheck(text) → {ok, state, lessXp, error:null|'json'|'shape'|'newer'}   lessXp は経験値が今より少ない時
+// session.get() → 控えた物か null ／ session.set(obj)・session.clear() → {ok, problem}
+//   別の記録（やり直しの前など）のやりかけは返さない
+// viewName.get() → 画面の名前（無い・知らない時は 'home'） ／ viewName.set(name) → {ok, problem}
+// externalChange(key) → {changed, state, problem:null|'conflict'|'gone'|'newer'}
+//   window の storage の出来事の key（全部消された時は null）を渡す。problem の意味は commit と同じ
+// memoryStorage() → 外へ何も書かない storage（見本・試験用）
+(function (root) {
+  'use strict';
+
+  const MAIN = 'adv_state_v1';
+  const BAK = MAIN + '_bak', DAY = MAIN + '_day';
+  const PREV = MAIN + '_prev_', CORRUPT = MAIN + '_corrupt_';
+  const PREV_KEEP = 2, CORRUPT_KEEP = 3;
+  const SESSION = 'adv_session_v1', VIEW = 'advcfg_view';
+  const VIEWS = ['home', 'map', 'play', 'zukan', 'tower', 'speed', 'settings', 'parent', 'onboard'];
+
+  function stateOf(deps) {
+    if (deps && deps.state) return deps.state;
+    if (root && root.ADV_STATE) return root.ADV_STATE;
+    if (typeof require === 'function') return require('./adventure-state.js');
+    throw new Error('adventure-state.js が読み込まれていません');
+  }
+
+  function memoryStorage() {
+    const items = new Map();
+    return {
+      get length() { return items.size; },
+      key: i => (i < items.size ? Array.from(items.keys())[i] : null),
+      getItem: k => (items.has(String(k)) ? items.get(String(k)) : null),
+      setItem(k, v) { items.set(String(k), String(v)); },
+      removeItem(k) { items.delete(String(k)); }
+    };
+  }
+
+  // 同じ時刻に開いた2つの記録でも番号が重ならないように、乱数も足す
+  const randomId = now => now.toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+
+  function create(deps) {
+    const newId = (deps && deps.newId) || randomId;
+    let storage = null;
+    let state = null;        // 今の記録（書けていない分も当ててある）
+    let saveId = '';         // どの記録を遊んでいるか
+    let status = 'corrupt';  // open の結果。state が null の時の理由に使う
+    let neverSaved = false;  // この記録がまだ一度も storage に入っていない（空でも「消えた」と見なさない）
+    let swapped = false;     // neverSaved のまま、メモリの中だけで置き換えた（見つけた保存の続きではない）
+    let queue = [];          // 書けずに貯めた {ev, now}
+
+    /* ---------- storage の読み書き ---------- */
+    function read(key) {
+      try {
+        return { ok: true, text: storage.getItem(key) };
+      } catch (e) {
+        return { ok: false, text: null };
+      }
+    }
+    // 書いた後に読み返す（例外を出さずに捨てる設定の端末があるため）
+    function write(key, text) {
+      try {
+        storage.setItem(key, text);
+        return storage.getItem(key) === text;
+      } catch (e) {
+        return false;
+      }
+    }
+    function remove(key) {
+      try {
+        storage.removeItem(key);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+    // 名前の後ろの時刻が新しい順。一覧が読めない時は null
+    function stamped(prefix) {
+      try {
+        const keys = [];
+        for (let i = 0; i < storage.length; i++) {
+          const k = storage.key(i);
+          if (k.startsWith(prefix) && /^\d+$/.test(k.slice(prefix.length))) keys.push(k);
+        }
+        return keys.sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)));
+      } catch (e) {
+        return null;
+      }
+    }
+    // 時刻つきの名前で残し、多い分は古い物から消す。残せたら true
+    function keep(prefix, text, now, max) {
+      const keys = stamped(prefix);
+      if (!keys) return false;
+      if (keys.some(k => read(k).text === text)) return true;   // 同じ中身で古い退避を押し出さない
+      // 時計が戻されていても、今の分がいちばん新しい名前になるようにする
+      const newest = keys.length ? Number(keys[0].slice(prefix.length)) : 0;
+      if (!write(prefix + Math.max(Math.floor(now), newest + 1), text)) return false;
+      keys.slice(max - 1).forEach(remove);
+      return true;
+    }
+
+    // 文字を記録として読む。kind は 'none' 無い・'ok'・'newer'・'broken'
+    function parse(text) {
+      if (text === null) return { kind: 'none' };
+      let obj;
+      try {
+        obj = JSON.parse(text);
+      } catch (e) {
+        return { kind: 'broken', notJson: true };
+      }
+      const r = stateOf(deps).validateState(obj, deps);
+      if (r.ok) return { kind: 'ok', state: r.state, fixed: r.fixed, text };
+      return { kind: r.newer ? 'newer' : 'broken' };
+    }
+
+    /* ---------- 開く ---------- */
+    function open(opts) {
+      storage = opts.storage;
+      queue = [];
+      neverSaved = false;
+      swapped = false;
+      const result = (kind, s, fixed) => {
+        status = kind;
+        state = s;
+        saveId = s ? s.saveId : '';
+        return { status, state, fixed: fixed || [] };
+      };
+      const { now } = opts;
+      const fresh = () => stateOf(deps).newState(now, newId(now));
+      const main = read(MAIN), bak = read(BAK);
+      if (!main.ok || !bak.ok) {
+        neverSaved = true;
+        return result('unavailable', fresh());
+      }
+      const cur = parse(main.text);
+      if (cur.kind === 'ok') return result('ok', cur.state, cur.fixed);
+      if (cur.kind === 'newer') return result('newer', null);
+
+      const old = parse(bak.text);
+      if (cur.kind === 'none' && old.kind === 'none') {
+        const s = fresh();
+        neverSaved = !write(MAIN, JSON.stringify(s));
+        return result(neverSaved ? 'unavailable' : 'new', s);
+      }
+      const kept = cur.kind === 'none' || keep(CORRUPT, main.text, now, CORRUPT_KEEP);
+      if (old.kind === 'newer') return result('newer', null);
+      if (old.kind === 'broken' || old.kind === 'none') return result('corrupt', null);
+      // 壊れた中身を退避できた時だけ上書きする。書けない時もメモリで遊べ、commit が 'gone' を返して知らせる
+      if (kept) write(MAIN, JSON.stringify(old.state));
+      return result('restored', old.state, old.fixed);
+    }
+
+    /* ---------- 出来事を当てる ---------- */
+    const applyTo = (s, item) => stateOf(deps).applyEvent(s, item.ev, item.now, deps);
+    const answer = o => ({ ok: false, state, rewards: [], applied: false, problem: null, dropped: 0, backup: true, ...o });
+
+    // 書けない・書いてはいけない時。メモリの中だけで当て、出来事を貯める
+    function applyInMemory(item, problem) {
+      const r = applyTo(state, item);
+      if (r.applied) queue.push(item);
+      state = r.state;
+      return answer({ state, rewards: r.rewards, applied: r.applied, problem });
+    }
+    function adopt(next) {
+      const dropped = queue.length;
+      state = next;
+      saveId = next.saveId;
+      queue = [];
+      neverSaved = false;
+      swapped = false;
+      return dropped;
+    }
+
+    // その日の最初の保存の前の版と、1つ前の版を残す。両方残せたら true
+    function backUp(cur, now) {
+      const today = stateOf(deps).dayKey(now, deps && deps.tz);
+      const firstToday = !Object.prototype.hasOwnProperty.call(cur.state.days, today);   // その日の出来事は必ず days[今日] を作る
+      const dayOk = !firstToday || write(DAY, cur.text);
+      return write(BAK, cur.text) && dayOk;
+    }
+
+    function commit(ev, now) {
+      const item = { ev, now };
+      if (!state) return answer({ problem: status === 'newer' ? 'newer' : 'gone' });
+      const main = read(MAIN);
+      if (!main.ok) return applyInMemory(item, 'full');
+      const cur = parse(main.text);
+      if (cur.kind === 'newer') return applyInMemory(item, 'newer');
+      if (cur.kind === 'broken' || (cur.kind === 'none' && !neverSaved)) return applyInMemory(item, 'gone');
+      if (cur.kind === 'ok' && neverSaved && !swapped) saveId = cur.state.saveId;   // 使えなかった storage が戻り、本当の記録があった。続きとして足す
+      if (cur.kind === 'ok' && cur.state.saveId !== saveId) {
+        const dropped = adopt(cur.state);
+        return answer({ state, problem: 'conflict', dropped });
+      }
+
+      // メモリの state でなく、今の保存に当てる（ほかのタブの分を消さないため）
+      // まだ一度も書けていない時だけは、貯めた分も当て済みのメモリの state がそのまま元になる。
+      let next = state;
+      if (cur.kind === 'ok') {
+        next = cur.state;
+        for (const waiting of queue) next = applyTo(next, waiting).state;
+      }
+      const r = applyTo(next, item);
+      next = r.state;
+      if (!r.applied && queue.length === 0 && cur.kind === 'ok') {
+        state = next;
+        neverSaved = false;
+        return answer({ ok: true, state });
+      }
+      // 書く前に形を確かめる。直した所があれば直した方を書く（読めない物を保存に残さない）
+      const check = stateOf(deps).validateState(next, deps);
+      if (!check.ok) return applyInMemory(item, 'gone');
+      next = check.state;
+
+      const failed = () => {
+        if (r.applied) queue.push(item);
+        state = next;
+        return answer({ state, rewards: r.rewards, applied: r.applied, problem: 'full' });
+      };
+      let backup = true;
+      if (cur.kind === 'ok') {
+        // 一部の項目を直して読んだ版は、控えに写さず元の文字を退避する（前の正しい控えを残す）
+        if (cur.fixed.length === 0) backup = backUp(cur, now);
+        else if (!keep(CORRUPT, cur.text, now, CORRUPT_KEEP)) return failed();
+      }
+      if (!write(MAIN, JSON.stringify(next))) return failed();
+      state = next;
+      queue = [];
+      neverSaved = false;
+      return answer({ ok: true, state, rewards: r.rewards, applied: r.applied, backup });
+    }
+
+    /* ---------- 丸ごと置き換える ---------- */
+    function replace(nextState, now, why) {
+      const no = problem => ({ ok: false, state, problem });
+      const checked = stateOf(deps).validateState(nextState, deps);
+      if (!checked.ok || !Number.isFinite(now) || !['reset', 'import', 'restore'].includes(why)) return no('invalid');
+      const next = { ...checked.state, saveId: newId(now) };
+      const main = read(MAIN);
+      const cur = main.ok ? parse(main.text) : { kind: 'none' };
+      if (cur.kind === 'newer') return no('newer');
+
+      if (cur.kind === 'ok' && !keep(PREV, cur.text, now, PREV_KEEP)) return no('full');
+      if (cur.kind === 'broken' && !keep(CORRUPT, main.text, now, CORRUPT_KEEP)) return no('full');
+      // 保存が消えた・壊れた後は、メモリにある分が最後の正しい版
+      if (cur.kind !== 'ok' && state && !neverSaved && !keep(PREV, JSON.stringify(state), now, PREV_KEEP)) return no('full');
+      const written = main.ok && write(MAIN, JSON.stringify(next));
+      if (!written && !neverSaved) return no('full');
+      adopt(next);
+      status = 'ok';
+      neverSaved = !written;
+      swapped = !written;
+      if (written) remove(SESSION);
+      return { ok: written, state, problem: written ? null : 'full' };
+    }
+
+    function restoreFrom(source, now) {
+      const newestPrev = () => (stamped(PREV) || [])[0];
+      const key = { bak: () => BAK, day: () => DAY, prev: newestPrev }[source];
+      const name = key && key();
+      const found = name ? parse(read(name).text) : { kind: 'none' };
+      if (found.kind !== 'ok') return { ok: false, state, problem: 'none' };
+      return replace(found.state, now, 'restore');
+    }
+
+    /* ---------- 書き出し・読み込み ---------- */
+    const exportText = () => (state ? JSON.stringify(state) : '');
+    function importCheck(text) {
+      const no = error => ({ ok: false, state: null, lessXp: false, error });
+      const r = parse(String(text).replace(/^\uFEFF/, ''));
+      if (r.kind === 'newer') return no('newer');
+      if (r.kind !== 'ok') return no(r.notJson ? 'json' : 'shape');
+      return { ok: true, state: r.state, lessXp: Boolean(state) && r.state.xp < state.xp, error: null };
+    }
+
+    /* ---------- ほかのタブの書き込み ---------- */
+    function externalChange(key) {
+      const out = (changed, problem) => ({ changed, state, problem });
+      if ((key !== null && key !== MAIN) || !storage) return out(false, null);
+      const main = read(MAIN);
+      if (!main.ok) return out(false, null);
+      const cur = parse(main.text);
+      if (cur.kind === 'newer') return out(false, 'newer');
+      if (cur.kind !== 'ok') return out(false, neverSaved && cur.kind === 'none' ? null : 'gone');
+      if (state && !neverSaved && cur.state.saveId === saveId) {
+        state = queue.reduce((s, item) => applyTo(s, item).state, cur.state);
+        return out(true, null);
+      }
+      if (neverSaved) return out(false, null);   // まだ一度も書けていない分は、次の commit が続きとして足す
+      adopt(cur.state);
+      status = 'ok';
+      return out(true, 'conflict');
+    }
+
+    /* ---------- やりかけと、最後の画面 ---------- */
+    const wrote = ok => ({ ok, problem: ok ? null : 'full' });
+    const session = {
+      get() {
+        let box;
+        try {
+          box = JSON.parse(read(SESSION).text);
+        } catch (e) {
+          return null;   // 読めないやりかけは、無いのと同じ（経験値は1問ごとに保存済み）
+        }
+        return box && box.saveId === saveId && box.data ? box.data : null;
+      },
+      set: obj => wrote(write(SESSION, JSON.stringify({ saveId, data: obj }))),
+      clear: () => wrote(remove(SESSION))
+    };
+    const viewName = {
+      get() {
+        const { text } = read(VIEW);
+        return VIEWS.includes(text) ? text : 'home';
+      },
+      set: name => (VIEWS.includes(name) ? wrote(write(VIEW, name)) : { ok: false, problem: 'invalid' })
+    };
+
+    return { open, get: () => state, commit, pending: () => queue.length, replace, restoreFrom, exportText, importCheck, session, viewName, externalChange };
+  }
+
+  const api = { ...create(), create, memoryStorage };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root) root.ADV_STORE = api;
+})(typeof window !== 'undefined' ? window : null);

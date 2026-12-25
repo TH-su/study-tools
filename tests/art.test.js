@@ -1,0 +1,211 @@
+'use strict';
+// 絵の部品の試験。回し方: node --test tests/art.test.js
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const ART = require('../adventure-art.js');
+const FX = require('../adventure-fx.js');
+
+const LANDS = ['pf', 'mul', 'dl', 'kj'];
+const count = (s, cls) => s.split(`class="${cls}"`).length - 1;
+
+// 実装とは別の数え方（ふるい）で、ちがう素数の個数を出す
+const MAX = 3000;
+const omega = new Array(MAX + 1).fill(0);
+for (let p = 2; p <= MAX; p++) if (omega[p] === 0) for (let k = p; k <= MAX; k += p) omega[k]++;
+
+function checkSvg(s, name) {
+  assert.equal(typeof s, 'string', name);
+  assert.ok(s.startsWith('<svg') && s.endsWith('</svg>'), `${name}: svg で囲まれていない`);
+  assert.match(s, /^<svg viewBox="0 0 \d+ \d+"/, `${name}: viewBox`);
+  const stack = [];
+  for (const m of s.matchAll(/<(\/?)([a-zA-Z]+)([^<>]*?)(\/?)>/g)) {
+    if (m[1]) assert.equal(stack.pop(), m[2], `${name}: 閉じタグが合わない`);
+    else if (!m[4]) stack.push(m[2]);
+  }
+  assert.equal(stack.length, 0, `${name}: 閉じていないタグ`);
+  assert.equal(s.split('<').length, s.split('>').length, `${name}: 山かっこの数`);
+  for (const bad of [/<script/i, /\son[a-z]+\s*=/i, /\sid\s*=/i, /http/i, /<style/i, /\sstyle\s*=/i, /NaN|undefined|Infinity|null/]) {
+    assert.doesNotMatch(s, bad, `${name}: ${bad}`);
+  }
+  // CSS で動かす部品に transform 属性があると、CSS を掛けた時に位置が飛ぶ
+  assert.doesNotMatch(s, /\stransform=/, `${name}: transform 属性`);
+}
+
+test('全部の関数が、閉じた SVG の文字列を返す', () => {
+  for (const land of LANDS) {
+    for (const mood of ['idle', 'hit', 'happy', 'sad']) {
+      checkSvg(ART.boss(land, mood), `boss ${land} ${mood}`);
+      for (let n = 1; n <= 40; n++) for (const shadow of [false, true]) for (const kira of [false, true]) {
+        checkSvg(ART.creature({ n, land, shadow, kira, mood, showNumber: true }), `creature ${land} ${n} ${mood}`);
+      }
+    }
+    checkSvg(ART.landEmblem(land), `emblem ${land}`);
+  }
+  for (let i = 1; i <= 8; i++) for (const mood of ['idle', 'happy', 'sad', 'frozen']) checkSvg(ART.rival(i, mood), `rival ${i} ${mood}`);
+  for (let i = 1; i <= 6; i++) for (const mood of ['idle', 'happy', 'sleepy', 'trick']) checkSvg(ART.companion(i, mood), `companion ${i} ${mood}`);
+  for (const p of [2, 3, 5, 7, 11, 47, 101, 997]) checkSvg(ART.shard(p), `shard ${p}`);
+  for (const on of [true, false]) { checkSvg(ART.star(on), 'star'); checkSvg(ART.chest(on), 'chest'); }
+  checkSvg(ART.lockIcon(), 'lock');
+  checkSvg(ART.ticket(), 'ticket');
+  for (const r of ['bronze', 'silver', 'gold', 1, 2, 3]) checkSvg(ART.medal(r), `medal ${r}`);
+  for (let i = 1; i <= 11; i++) checkSvg(ART.titleBadge(i), `badge ${i}`);
+});
+
+test('同じ数なら同じ絵・ちがう数なら別の絵', () => {
+  for (const land of LANDS) {
+    for (const n of [6, 97, 2310]) assert.equal(ART.creature({ n, land }), ART.creature({ n, land }));
+    assert.ok(new Set(Array.from({ length: 12 }, (_, i) => ART.creature({ n: i + 20, land }))).size >= 6, land);
+  }
+});
+
+test('数の体のひみつ: 2〜3000 の目・つの・しっぽ・もよう', () => {
+  for (let n = 2; n <= MAX; n++) {
+    const s = ART.creature({ n, land: 'pf' });
+    assert.equal(count(s, 'adv-eye'), Math.min(4, omega[n]), `${n} の目`);
+    assert.equal(count(s, 'adv-horn'), n % 2 === 0 ? 1 : 0, `${n} のつの`);
+    assert.equal(count(s, 'adv-tail'), n % 3 === 0 ? 1 : 0, `${n} のしっぽ`);
+    assert.equal(count(s, 'adv-spot'), n % 5 === 0 ? 1 : 0, `${n} のもよう`);
+    assert.equal(count(s, 'adv-body'), 1, `${n} の体`);
+    const isPrime = omega[n] === 1 && ![2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53].some(p => n !== p && n % p === 0);
+    assert.equal(count(s, 'adv-glow'), isPrime ? 1 : 0, `${n} の光`);
+    const dark = ART.creature({ n, land: 'pf', shadow: true });
+    for (const cls of ['adv-horn', 'adv-tail', 'adv-spot', 'adv-glow']) assert.equal(count(dark, cls), 0, `${n} のかげ ${cls}`);
+    assert.equal(count(dark, 'adv-eye'), Math.min(4, omega[n]), `${n} のかげの目`);
+  }
+});
+
+test('気持ちが変わっても目の数は変わらない', () => {
+  for (const n of [7, 12, 30, 210]) for (const mood of ['idle', 'hit', 'happy', 'sad']) {
+    assert.equal(count(ART.creature({ n, land: 'pf', mood }), 'adv-eye'), omega[n]);
+  }
+});
+
+test('ほかの国は1つの国に3種類以上の体がある', () => {
+  for (const land of ['mul', 'dl', 'kj']) {
+    // 色を抜いて形だけで数える
+    const shapes = new Set(Array.from({ length: 24 }, (_, n) => ART.creature({ n: n + 1, land }).replace(/#[0-9a-f]{6}/g, '').replace(/[\d.]+/g, '')));
+    assert.ok(shapes.size >= 3, `${land}: ${shapes.size}`);
+  }
+});
+
+test('体の数字: 欠けない大きさで、地との差が 4.5:1 以上', () => {
+  const lum = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const n of [6, 30, 210, 1024, 99991, 100000, 999999]) {
+    const s = ART.creature({ n, land: 'pf', showNumber: true });
+    const [, size, fill] = s.match(/<text[^>]*font-size="([\d.]+)"[^>]*fill="(#[0-9a-f]{6})">\d+<\/text>/);
+    assert.ok(s.includes(`>${n}</text>`));
+    assert.ok(Number(size) * 0.62 * String(n).length <= 113, `${n} の幅`);
+    const plate = s.match(/<ellipse cx="120" cy="150"[^>]*fill="(#[0-9a-f]{6})"/)[1];
+    assert.ok(ratio(fill, plate) >= 4.5, `${n}: ${ratio(fill, plate)}`);
+  }
+  assert.ok(ratio('#ffffff', '#4a5680') >= 4.5 && ratio('#ffffff', '#38425f') >= 4.5);
+  assert.doesNotMatch(ART.creature({ n: 6, land: 'pf' }), /<text/);
+});
+
+test('label: 渡した時だけ読み上げの名前になり、危ない字でも壊れない', () => {
+  assert.match(ART.creature({ n: 6 }), /aria-hidden="true"/);
+  assert.doesNotMatch(ART.creature({ n: 6 }), /role=/);
+  const bad = `"><img src=x onerror="a()"> & 'q'`;
+  for (const s of [ART.creature({ n: 6, label: bad }), ART.boss('pf', 'idle', bad), ART.rival(1, 'idle', bad), ART.companion(1, 'idle', bad), ART.shard(7, bad), ART.star(true, bad), ART.chest(true, bad), ART.lockIcon(bad), ART.ticket(bad), ART.medal('gold', bad), ART.landEmblem('kj', bad), ART.titleBadge(1, bad)]) {
+    assert.ok(s.includes('role="img" aria-label="&quot;&gt;&lt;img src=x onerror=&quot;a()&quot;&gt; &amp; &#39;q&#39;"'));
+    assert.doesNotMatch(s, /<img|aria-hidden/);
+    checkSvg(s.replace(/ aria-label="[^"]*"/, ''), 'label');
+  }
+});
+
+test('おかしな引数でも例外にせず、既定の絵を返す', () => {
+  for (const s of [ART.creature(), ART.creature({ n: 'x', land: 'zz', mood: 'zz' }), ART.creature({ n: -3 }), ART.creature({ n: Infinity }), ART.boss(), ART.rival(99, 'zz'), ART.rival(), ART.companion(0), ART.companion(99), ART.shard(), ART.medal('constructor'), ART.landEmblem(), ART.titleBadge(99)]) checkSvg(s, '既定');
+});
+
+test('ライバル8人・相棒6つの姿', () => {
+  assert.deepEqual(ART.RIVALS.map(r => r.id), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(new Set(ART.RIVALS.map(r => r.name)).size, 8);
+  for (const r of ART.RIVALS) { assert.match(r.name, /^[ぁ-んァ-ヶー]{2,6}$/); assert.ok(r.tagline.length > 0); }
+  assert.deepEqual(ART.COMPANION_FORMS.map(c => c.form), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(ART.COMPANION_FORMS.map(c => c.level), [1, 5, 12, 25, 45, 70]);
+  assert.equal(new Set(Array.from({ length: 6 }, (_, i) => ART.companion(i + 1))).size, 6);
+});
+
+test('季節の粒: 月ごとの種類', () => {
+  const want = ['snow', 'snow', 'sakura', 'sakura', null, 'firefly', 'firefly', 'hanabi', null, 'momiji', 'momiji', 'snow'];
+  want.forEach((kind, i) => {
+    assert.equal(FX.ambientForDate(new Date(2026, i, 1)), kind, `${i + 1}月1日`);
+    assert.equal(FX.ambientForDate(new Date(2026, i + 1, 0, 23, 59)), kind, `${i + 1}月の終わり`);
+    assert.equal(FX.ambientForDate(`2026-${String(i + 1).padStart(2, '0')}-01`), kind);
+  });
+  for (const bad of [null, undefined, '', 'x', new Date(NaN)]) assert.equal(FX.ambientForDate(bad), null);
+});
+
+test('演出: 画面が無い所で呼んでも例外を出さない', () => {
+  FX.init(null); FX.configure({ motion: 'reduced', volume: 0.4 }); FX.burst('star', 1, 1); FX.ambient('snow'); FX.ambient(null);
+  FX.unlockAudio(); FX.sfx('tap'); FX.sfx('constructor'); FX.pause(); FX.resume(); FX.destroy();
+  assert.equal(FX.status().audio, 'none');
+});
+
+test('かけら: 大きい素数の色も1色にかたよらない', () => {
+  const colors = [17, 19, 23, 29, 31, 37, 41, 43, 47].map(p => ART.shard(p).match(/fill="(#[0-9a-f]{6})"/)[1]);
+  assert.ok(new Set(colors).size >= 4, colors.join());
+});
+
+// 体の形と色だけを抜き出す（最初の3つ＝暗い方・明るい方・輪郭）
+function bodyOf(s) {
+  const outline = s.match(/<path d="([^"]+)" fill="none" stroke="#[0-9a-f]{6}" stroke-width="3.5"\/>/)[1];
+  const at = s.indexOf(`<path d="${outline}"`);
+  return s.slice(at).match(/^(?:<path[^>]*>){3}/)[0];
+}
+
+test('seed: 割っていっても同じ子で、印だけが取れていく', () => {
+  for (const chain of [[60, 30, 15, 5], [2310, 210, 42, 14, 7], [72, 36, 12, 4, 2], [90, 45, 9, 3], [350, 70, 10, 2]]) {
+    const seed = chain[0];
+    const pics = chain.map(n => ART.creature({ n, seed, land: 'pf' }));
+    assert.equal(new Set(pics.map(bodyOf)).size, 1, `${seed} の体`);
+    chain.forEach((n, i) => {
+      assert.equal(count(pics[i], 'adv-eye'), Math.min(4, omega[n]), `${seed}→${n} の目`);
+      for (const [p, cls] of [[2, 'adv-horn'], [3, 'adv-tail'], [5, 'adv-spot']]) {
+        const part = s => (s.match(new RegExp(`<g class="${cls}">.*?</g>`)) || [''])[0];
+        assert.equal(part(pics[i]) !== '', n % p === 0, `${seed}→${n} の ${cls}`);
+        // 残っている間は、つの・しっぽ・もようの形も変わらない
+        if (n % p === 0) assert.equal(part(pics[i]), part(pics[0]), `${seed}→${n} の ${cls} の形`);
+      }
+      assert.equal(count(pics[i], 'adv-glow'), omega[n] === 1 && [2, 3, 5, 7].includes(n) ? 1 : 0, `${seed}→${n} の光`);
+      checkSvg(pics[i], `${seed}→${n}`);
+    });
+    checkSvg(ART.creature({ n: 1, seed, showNumber: true }), `${seed}→1`);
+  }
+  assert.notEqual(bodyOf(ART.creature({ n: 5, seed: 60 })), bodyOf(ART.creature({ n: 5, seed: 40 })));
+  for (const seed of [undefined, null, 0, -1, 'x', NaN]) assert.equal(ART.creature({ n: 30, seed }), ART.creature({ n: 30 }));
+});
+
+test('かげ: 形・色・部品の数では素数だと分からない', () => {
+  const primes = [], powers = [];
+  for (let n = 2; n <= MAX; n++) if (omega[n] === 1) (Array.from({ length: 53 }, (_, i) => i + 2).some(p => p < n && n % p === 0) ? powers : primes).push(n);
+  const parts = n => {
+    const s = ART.creature({ n, land: 'pf', shadow: true, showNumber: true });
+    // きば（あり・なし）は数と関係なく付くので、体の部分だけで比べる
+    return { tags: s.match(/<g class="adv-body">.*?<\/g>/)[0].replace(/="[^"]*"/g, ''), fills: [...new Set(s.match(/#[0-9a-f]{6}/g))].sort().join(), outline: bodyOf(s).match(/stroke-width="3.5"/) && bodyOf(s) };
+  };
+  const a = primes.map(parts), b = powers.map(parts);
+  assert.equal(new Set(a.concat(b).map(v => v.tags)).size, 1, '体の部品の並び');
+  assert.equal(new Set(a.concat(b).map(v => v.fills)).size, 1, '色');
+  const round = bodyOf(ART.creature({ n: 97, land: 'pf' })).match(/d="([^"]+)"/)[1];
+  assert.ok(a.every(v => !v.outline.includes(round)), '素数専用の丸い体を使わない');
+  assert.ok(new Set(a.map(v => v.outline)).size >= 20, '素数のかげの形がかたよらない');
+  const shapesOf = list => new Set(list.map(v => v.outline));
+  assert.ok([...shapesOf(b)].filter(o => shapesOf(a).has(o)).length >= b.length / 2, '素数と同じ形の合成数がいる');
+});
+
+test('素数の体は藤色の系統: 数字との差 4.5:1 以上・緑でもキラの金でもない', () => {
+  const lum = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((x, v, i) => x + v * [0.2126, 0.7152, 0.0722][i], 0);
+  for (const n of [2, 3, 5, 7, 97, 997]) {
+    const [dark, light] = [...bodyOf(ART.creature({ n, land: 'pf' })).matchAll(/fill="(#[0-9a-f]{6})"/g)].map(m => m[1]);
+    for (const c of [dark, light]) {
+      const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+      assert.ok(b > r && r > g, `${n}: ${c} は青と赤が緑より強い`);
+      assert.ok((lum(c) + 0.05) / (lum('#1b2440') + 0.05) >= 4.5, `${n}: 数字との差`);
+      assert.ok((lum(c) + 0.05) / (lum('#101830') + 0.05) >= 4.5, `${n}: よるの地との差`);
+    }
+  }
+});
