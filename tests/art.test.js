@@ -47,6 +47,7 @@ test('全部の関数が、閉じた SVG の文字列を返す', () => {
   for (const p of [2, 3, 5, 7, 11, 47, 101, 997]) checkSvg(ART.shard(p), `shard ${p}`);
   for (const on of [true, false]) { checkSvg(ART.star(on), 'star'); checkSvg(ART.chest(on), 'chest'); }
   checkSvg(ART.lockIcon(), 'lock');
+  checkSvg(ART.stopwatch(), 'stopwatch');
   checkSvg(ART.ticket(), 'ticket');
   for (const r of ['bronze', 'silver', 'gold', 1, 2, 3]) checkSvg(ART.medal(r), `medal ${r}`);
   for (let i = 1; i <= 11; i++) checkSvg(ART.titleBadge(i), `badge ${i}`);
@@ -144,7 +145,7 @@ test('label: 渡した時だけ読み上げの名前になり、危ない字で�
   assert.match(ART.creature({ n: 6 }), /aria-hidden="true"/);
   assert.doesNotMatch(ART.creature({ n: 6 }), /role=/);
   const bad = `"><img src=x onerror="a()"> & 'q'`;
-  for (const s of [ART.creature({ n: 6, label: bad }), ART.boss('pf', 'idle', bad), ART.rival(1, 'idle', bad), ART.companion(1, 'idle', bad), ART.shard(7, bad), ART.star(true, bad), ART.chest(true, bad), ART.lockIcon(bad), ART.ticket(bad), ART.medal('gold', bad), ART.landEmblem('kj', bad), ART.titleBadge(1, bad)]) {
+  for (const s of [ART.creature({ n: 6, label: bad }), ART.boss('pf', 'idle', bad), ART.rival(1, 'idle', bad), ART.companion(1, 'idle', bad), ART.shard(7, bad), ART.star(true, bad), ART.chest(true, bad), ART.lockIcon(bad), ART.stopwatch(bad), ART.ticket(bad), ART.medal('gold', bad), ART.landEmblem('kj', bad), ART.titleBadge(1, bad)]) {
     assert.ok(s.includes('role="img" aria-label="&quot;&gt;&lt;img src=x onerror=&quot;a()&quot;&gt; &amp; &#39;q&#39;"'));
     assert.doesNotMatch(s, /<img|aria-hidden/);
     checkSvg(s.replace(/ aria-label="[^"]*"/, ''), 'label');

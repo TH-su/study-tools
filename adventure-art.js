@@ -863,6 +863,10 @@
     return svg(ICON, line('M30 48V34Q30 12 50 12Q70 12 70 34V48', INK, 17) + line('M30 48V34Q30 12 50 12Q70 12 70 34V48', '#b8c0d4', 10) +
       rect(16, 44, 68, 48, 13, '#8f9ab6', { w: 3.5 }) + rect(23, 50, 54, 8, 4, WHITE, { s: 0, op: 0.45 }) + circle(50, 66, 7, INK, { s: 0 }) + line('M50 68V79', INK, 6), label);
   }
+  function stopwatch(label) {
+    return svg(ICON, rect(40, 3, 20, 13, 5, '#ffc93c', { w: 3.5 }) + line('M50 16V24M80 24L86 30', INK, 7) + circle(50, 59, 36, '#7893dd', { w: 3.5 }) + circle(50, 59, 27, WHITE, { w: 2.5 }) +
+      path('M50 59V37A22 22 0 0 1 69 70Z', '#ffd95e', { s: 0 }) + line('M50 59V39M50 59L63 67', INK, 5) + circle(50, 59, 4, INK, { s: 0 }), label);
+  }
   function ticket(label) {
     return svg([140, 90], path('M10 14H130V34Q118 36 118 45Q118 54 130 56V76H10V56Q22 54 22 45Q22 36 10 34Z', '#d5ecfb', { w: 3.5 }) +
       path('M92 20V70', 'none', { s: '#5a9cc6', dash: '1 9' }) +
@@ -905,7 +909,7 @@
 
   const api = {
     creature, boss, guard, rival, companion, egg, hatchling, eggCup, landView, RIVALS, COMPANION_FORMS,
-    shard, star: starIcon, chest, lockIcon, ticket, medal, landEmblem, titleBadge
+    shard, star: starIcon, chest, lockIcon, stopwatch, ticket, medal, landEmblem, titleBadge
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_ART = api;
