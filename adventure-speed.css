@@ -67,6 +67,17 @@
   .adv-sp-cast { margin: 0; }
 }
 
+@media (max-height: 500px) and (max-width: 599px) {
+  .adv-sp-about { font-size: .8125rem; line-height: 1.3; }
+  .adv-sp-select { padding-top: 4px; }
+  .adv-sp-hero-art { width: min(100%, 84px); }
+  .adv-sp-hero { grid-template-columns: 92px minmax(0, 1fr); column-gap: 10px; }
+  .adv-sp-hero-words p { font-size: var(--adv-fs-s); }
+  .adv-sp-hero-acts { gap: 6px; margin-top: 2px; }
+  .adv-sp-hero-acts .adv-btn--main { min-height: 50px; }
+  .adv-sp-strength p { margin-bottom: 2px; }
+}
+
 /* ---------- 対戦 ---------- */
 /* 対戦の盤面は1画面に全部入れる。文字を大きくする設定では、字を下の px まで大きくして止める */
 .adv-sp-match { --adv-fs-s: min(.9375rem, 18px); --adv-fs: min(1rem, 20px); --adv-fs-l: min(1.1875rem, 22px); --adv-fs-xl: min(1.5rem, 28px); position: relative; font-size: var(--adv-fs); }
@@ -195,6 +206,19 @@ html:not([data-keys]) .adv-sp-key::after, html:not([data-keys]) .adv-sp-declare 
   .adv-sp-number { flex: 1 1 0; font-size: min(64px, calc((50vw - 20px) / var(--adv-digits, 2) * 1.5)); }
 }
 
+/* とても低い画面（320×454 など）: 押す所の大きさは守り、すき間と絵だけを縮める */
+@media (max-height: 500px) and (max-width: 599px) {
+  .adv-sp-arena { grid-template-rows: auto auto auto minmax(54px, 1fr) auto; gap: 2px 8px; padding-block: max(4px, env(safe-area-inset-top)) 2px; }
+  .adv-sp-side, .adv-sp-side[data-who="cpu"] { row-gap: 2px; }
+  .adv-sp-score { font-size: 1.625rem; }
+  .adv-sp-rope { height: 12px; margin-block: 3px 2px; }
+  .adv-sp-line { min-height: calc(1.6em + 4px); }
+  .adv-sp-number { font-size: min(52px, calc((50vw - 20px) / var(--adv-digits, 2) * 1.5)); }
+  .adv-sp-pad { padding: 6px 12px max(7px, env(safe-area-inset-bottom)); }
+  .adv-sp-key { min-height: 50px; }
+  .adv-sp-declare { min-height: 48px; margin-top: 8px; padding-block: 2px; font-size: var(--adv-fs-l); }
+}
+
 /* ---------- 結果 ---------- */
 .adv-sp-end { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px 20px max(24px, env(safe-area-inset-bottom)); text-align: center; }
 .adv-sp-end-stage { display: flex; align-items: flex-end; justify-content: center; }
@@ -210,3 +234,14 @@ html:not([data-keys]) .adv-sp-key::after, html:not([data-keys]) .adv-sp-declare 
 .adv-sp-gain b { font-size: var(--adv-fs-xl); color: var(--adv-gold); }
 .adv-sp-end-acts { display: grid; gap: 12px; width: min(100%, 340px); margin-top: 16px; }
 .adv-sp-end-acts .adv-btn--main { min-height: 62px; border-radius: 20px; font-size: var(--adv-fs-l); }
+@media (max-height: 500px) {
+  .adv-sp-end { gap: 2px; padding-block: 8px; }
+  .adv-sp-end-me { width: 92px; }
+  .adv-sp-end-it { width: 64px; }
+  .adv-sp-end h1 { font-size: min(1.5rem, 7.6vw); margin-top: 0; }
+  .adv-sp-end > .adv-sp-stars .adv-art { width: 36px; }
+  .adv-sp-end-score b { font-size: 1.5rem; }
+  .adv-sp-end-best, .adv-sp-end-open { font-size: var(--adv-fs); }
+  .adv-sp-end-acts { gap: 8px; margin-top: 6px; }
+  .adv-sp-end-acts .adv-btn--main { min-height: 52px; }
+}

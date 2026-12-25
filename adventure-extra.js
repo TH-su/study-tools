@@ -6,12 +6,11 @@
 
   const A = root.ADV_APP;
   if (!A) return;
-  const { h, art, rt } = A, doc = root.document;
+  const { h, art, rt, hasKotowaza } = A, doc = root.document;
 
   const LANDS = Object.keys(A.lands);
   const landName = land => A.lands[land].name;
   const topStep = () => root.ADV_CORE.RULES.TOWER_D_MAX;   // いちばん上の段
-  const hasKotowaza = () => typeof KOTOWAZA !== 'undefined';
   const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const percent = (part, all) => Math.round((part / all) * 100);
 
@@ -349,7 +348,7 @@
         h('li', {}, `ステージは、「いっぱつ」が半分以上でクリアです（${total}問なら${needFirst}問）。解き方を見た問題が${maxShown}問を超えた時も、クリアになりません。`),
         h('li', {}, `ボスは、${RULES.BOSS_SHIELDS}枚のまもりが1枚でも残っていればクリアです。解き方を見ると1枚減ります。`),
         h('li', {}, '解き方を見た問題には、経験値が付きません。自分で解いた分の経験値は、クリアできなくても残ります。'),
-        h('li', {}, `素数スピードで押しまちがえると（おてつき）、${SPEED.FREEZE_MS / 1000}秒休みになり、${SPEED.MISS_GIFT_EVERY > 1 ? `${SPEED.MISS_GIFT_EVERY}回ごとに` : ''}自分のかけら1こが相手にわたります。でたらめに押すより、考えて押す方が勝てます。`)));
+        SPEED ? h('li', {}, `素数スピードで押しまちがえると（おてつき）、${SPEED.FREEZE_MS / 1000}秒休みになり、自分のかけら1こが相手にわたります。でたらめに押すより、考えて押す方が勝てます。`) : null));   // 対戦の部品だけ読めなかった時も、ここは開ける
   }
 
   A.view('parent', {

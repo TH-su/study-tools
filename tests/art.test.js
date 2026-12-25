@@ -40,6 +40,7 @@ test('全部の関数が、閉じた SVG の文字列を返す', () => {
       }
     }
     checkSvg(ART.landEmblem(land), `emblem ${land}`);
+    checkSvg(ART.landView(land), `view ${land}`);
   }
   for (let i = 1; i <= 8; i++) for (const mood of ['idle', 'happy', 'sad', 'frozen']) checkSvg(ART.rival(i, mood), `rival ${i} ${mood}`);
   for (let i = 1; i <= 6; i++) for (const mood of ['idle', 'happy', 'sleepy', 'trick']) checkSvg(ART.companion(i, mood), `companion ${i} ${mood}`);
@@ -49,6 +50,31 @@ test('全部の関数が、閉じた SVG の文字列を返す', () => {
   checkSvg(ART.ticket(), 'ticket');
   for (const r of ['bronze', 'silver', 'gold', 1, 2, 3]) checkSvg(ART.medal(r), `medal ${r}`);
   for (let i = 1; i <= 11; i++) checkSvg(ART.titleBadge(i), `badge ${i}`);
+});
+
+test('21節 塔の番人: 大きさ3つ・気持ち4つ・国のボスと枠が同じで、色が重ならない', () => {
+  const moods = ['idle', 'hit', 'happy', 'sad'], all = [];
+  for (const size of [1, 2, 3]) for (const mood of moods) { const s = ART.guard({ size, mood }); checkSvg(s, `guard ${size} ${mood}`); all.push(s); }
+  assert.equal(new Set(all).size, 12);
+  for (const s of [ART.guard(), ART.guard({}), ART.guard({ size: 'x', mood: 'zz' })]) checkSvg(s, 'guard 既定');
+  assert.equal(ART.guard(), ART.guard({ size: 2, mood: 'idle' }));
+  assert.match(ART.guard({ label: '番人' }), /role="img" aria-label="番人"/);
+  const boxOf = s => s.match(/viewBox="[^"]+"/)[0], main = s => bodyFill(s);
+  for (const land of LANDS) { assert.equal(boxOf(ART.guard()), boxOf(ART.boss(land))); assert.notEqual(main(ART.guard()), main(ART.boss(land)), land); }
+});
+// 体のいちばん大きい面の色（線の無い、はじめの path）
+const bodyFill = s => { const body = s.slice(s.indexOf('class="adv-body"')); return (body.match(/<path [^>]*fill="(#[0-9a-f]{6})"/) || [])[1]; };
+
+test('21節 案内の絵: からの外の相棒は、からの下半分と別の絵', () => {
+  for (const mood of ['idle', 'happy', 'trick', 'zz']) { const s = ART.hatchling(mood); checkSvg(s, `hatchling ${mood}`); assert.equal(count(s, 'adv-eye'), 2); }
+  checkSvg(ART.eggCup('back'), 'cup back'); checkSvg(ART.eggCup('front'), 'cup front');
+  assert.notEqual(ART.eggCup('back'), ART.eggCup('front'));
+  assert.equal(new Set(LANDS.map(l => ART.landView(l))).size, 4);
+});
+
+test('21節 相棒が進化するレベルは、絵の表（COMPANION_FORMS）と決まり（core の companionFormFor）で同じ', () => {
+  const CORE = require('../adventure-core.js');
+  for (let level = 1; level <= 99; level++) assert.equal(CORE.companionFormFor(level), ART.COMPANION_FORMS.filter(f => f.level <= level).length, `Lv${level}`);
 });
 
 test('同じ数なら同じ絵・ちがう数なら別の絵', () => {
