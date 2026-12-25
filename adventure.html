@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="day">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ぼうけんモード</title>
+<meta name="description" content="数の生き物を割って、相棒をそだてながら、算数とことわざを旅する学習ゲーム">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="adventure.css?v=2026-12-25">
+<link rel="stylesheet" href="adventure-play.css?v=2026-12-25">
+<link rel="stylesheet" href="adventure-speed.css?v=2026-12-25">
+<link rel="stylesheet" href="adventure-extra.css?v=2026-12-25">
+<script defer src="kotowaza-data.js?v=2026-12-25"></script>
+<script defer src="adventure-core.js?v=2026-12-25"></script>
+<script defer src="adventure-state.js?v=2026-12-25"></script>
+<script defer src="adventure-speed.js?v=2026-12-25"></script>
+<script defer src="adventure-art.js?v=2026-12-25"></script>
+<script defer src="adventure-fx.js?v=2026-12-25"></script>
+<script defer src="adventure-store.js?v=2026-12-25"></script>
+<script defer src="adventure-app.js?v=2026-12-25"></script>
+<script defer src="adventure-play.js?v=2026-12-25"></script>
+<script defer src="adventure-speed-ui.js?v=2026-12-25"></script>
+<script defer src="adventure-extra.js?v=2026-12-25"></script>
+</head>
+<body>
+<div id="adv-bands" class="adv-bands"></div>
+<main id="adv-main" class="adv-main">
+  <div class="adv-boot">
+    <h1>読みこめませんでした。もう一度ひらいてください</h1>
+    <p><a class="adv-btn" href="adventure.html">もう一度ひらく</a></p>
+  </div>
+</main>
+<canvas id="adv-fx" class="adv-fx" aria-hidden="true"></canvas>
+<div id="adv-over" class="adv-over"></div>
+<div id="adv-toasts" class="adv-toasts" role="status"></div>
+<p id="adv-say" class="adv-hide" aria-live="polite"></p>
+</body>
+</html>
