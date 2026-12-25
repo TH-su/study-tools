@@ -12,6 +12,16 @@
   const landName = land => A.lands[land].name;
   const topStep = () => root.ADV_CORE.RULES.TOWER_D_MAX;   // いちばん上の段
   const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+  // 決まりの変わり目を、中身の部品に聞いて探す（1から順に。無ければ null）
+  function firstNumber(test) {
+    for (let n = 1; n <= 999; n++) if (test(n)) return n;
+    return null;
+  }
+  // この階から上は、どの階も全部いっぱつが要る（番人の階だけ全部の所は数えない）
+  function lastStretchFrom() {
+    const { towerPass, RULES } = root.ADV_CORE;
+    return firstNumber(n => towerPass(n) === RULES.TOWER_QUESTIONS && towerPass(n + 1) === RULES.TOWER_QUESTIONS);
+  }
   const percent = (part, all) => Math.round((part / all) * 100);
 
   /* ---------- 共通の部品 ---------- */
@@ -196,6 +206,13 @@
     return '';
   }
 
+  // 入れかえる前の記録を残す数。端末に触らない仮の置き場で実際に入れかえて数える
+  function copiesKept() {
+    const { create, memoryStorage } = root.ADV_STORE, store = create();
+    store.open({ storage: memoryStorage(), now: 0 });
+    for (let i = 1; i <= 20; i++) store.replace({ ...root.ADV_STATE.newState(i, 'count'), xp: i }, i, 'import');
+    return store.backups().length;
+  }
   function backupPanel(box) {
     const STORE = root.ADV_STORE;
     const message = h('p', { class: 'adv-msg', 'data-land': 'mul', role: 'alert', hidden: true });
@@ -310,6 +327,7 @@
 
     return h('section', {},
       h('h2', {}, '記録の控え'),
+      h('p', {}, `記録を入れかえる前の控えは、新しい方から${copiesKept()}つまでこの端末に残ります。それより古い物は消えます。`),
       message,
       h('h3', {}, '書き出す'),
       h('p', {}, '記録を1つのファイルに保存します。端末を替える前と、月に1回くらいをおすすめします。'),
@@ -332,23 +350,64 @@
       h('div', { class: 'adv-acts' }, h('button', { class: 'adv-btn adv-btn--danger', 'data-land': 'mul', onclick: startOver }, 'やり直しに進む')));
   }
 
-  // レベルと難しさ・クリアの決まり。数は決まりの持ち主（core・speed）から読む
+  /* ---------- おうちの方へ: 遊び方の決まり ---------- */
+  // 数は決まりの持ち主（core・state・speed）から読む。数の口が無い物は、実際に始めさせて読む
+  function clearRules() {
+    const { RULES, startRun, runSummary } = root.ADV_CORE;
+    const line = (land, stage) => runSummary(startRun({ mode: 'stage', land, stage }));
+    const need = ({ total, needFirst }) => `${total}問中 ${needFirst}問`;
+    const shown = [...new Set(LANDS.map(l => line(l, 1)).sort((a, b) => a.total - b.total).map(r => `${r.total}問なら${r.maxShown}問`))].join('、');
+    return [
+      h('p', {}, `ステージは、番号が大きいほど難しくなります（${RULES.BOSS_STAGE}がボス）。クリアに要る「いっぱつ」の数は、次のとおりです。`),
+      table('国ごとの、クリアに要るいっぱつの数', ['国', 'ステージ', 'ボス'], LANDS.map(l => [landName(l), need(line(l, 1)), need(line(l, RULES.BOSS_STAGE))])),
+      h('p', {}, `ステージで解き方を見てよいのは、${shown}までです。`),
+      h('p', {}, `ボスは、はじめに${RULES.BOSS_SHIELDS}枚のまもりがあり、解き方を見ると1枚減ります。1枚でも残っていることも、クリアの条件です。`)];
+  }
+  function stuckRules() {
+    const { newState, nextTarget } = root.ADV_STATE, { BOSS_STAGE } = root.ADV_CORE.RULES, base = newState(1, 'rule'), { land } = base.last;
+    const next = patch => nextTarget({ ...base, lands: { ...base.lands, [land]: { ...base.lands[land], ...patch } } });
+    const boss = { open: BOSS_STAGE };
+    const hint = firstNumber(n => next({ fails: n }).assist), practice = firstNumber(n => next({ ...boss, bossFails: n }).practice);
+    const bossHint = firstNumber(n => next({ ...boss, bossFails: n, practiced: true }).assist);
+    return [
+      h('p', {}, `同じ国で${hint}回続けて届かないと、初めからヒントが出る「ヒントつき」をすすめます。要る数と経験値は同じで、★は1つまでです。`),
+      h('p', {}, `ボスは、${practice}回続けて届かないと手前のステージの練習を、${bossHint}回からは「ヒントつき」をすすめます。`)];
+  }
+  function towerRules() {
+    const { RULES, towerPass, isGuardFloor } = root.ADV_CORE, last = lastStretchFrom();
+    // 要る数が変わる階を並べる。例「3問、46階からは4問」
+    const steps = guard => {
+      const floors = Array.from({ length: last - 1 }, (_, i) => i + 1).filter(n => isGuardFloor(n) === guard);
+      return floors.filter((n, i) => i === 0 || towerPass(n) !== towerPass(floors[i - 1])).map((n, i) => `${i ? `${n}階からは` : ''}${towerPass(n)}問`).join('、');
+    };
+    return [
+      h('p', {}, `1つの階は${RULES.TOWER_QUESTIONS}問で、上の階ほど難しくなります。通過に要る「いっぱつ」は${steps(false)}です。${RULES.TOWER_GUARD_EVERY}階ごとの番人の階は${steps(true)}です。`),
+      h('p', {}, `${last}階から上は、いちばん難しい問題を${RULES.TOWER_QUESTIONS}問とも「いっぱつ」で解く、終わりの無い腕だめしです。`),
+      h('p', {}, 'ほかの遊びで力が付くと、その力に合う階まで自動で上がります。')];
+  }
+  const speedRules = SPEED => [
+    h('p', {}, '相手は、後に出てくるほど強くなります。対戦の前に「やさしめ・ふつう・つよめ」から強さを選べます。経験値は、勝った時だけ入ります。'),
+    h('p', {}, `押しまちがえると（おてつき）、${SPEED.FREEZE_MS / 1000}秒休みになり、自分のかけら1こが相手にわたります。「とめる」は${SPEED.PAUSE_FREE}回までは何も動かず、その後は止めるたびに相手に${SPEED.PAUSE_COST}こ入ります。`),
+    h('p', {}, 'ひとりで遊ぶ時は、取った数に応じて経験値が入ります。おてつきと「とめる」では、取った数が同じだけ減ります。')];
+
   function rulesForParents() {
-    const { RULES, startRun, runSummary } = root.ADV_CORE, SPEED = root.ADV_SPEED;
-    const { total, needFirst, maxShown } = runSummary(startRun({ mode: 'stage', land: 'pf', stage: 1 }));
-    return h('section', {},
-      h('h2', {}, 'レベルと難しさ'),
-      h('ul', { class: 'adv-dots-list' },
-        h('li', {}, 'レベルは経験値で上がります。問題の段（難しさ）が上がるほど、1問の経験値も多くなります。'),
-        h('li', {}, `ステージは、番号が大きいほど難しくなります（${RULES.BOSS_STAGE}がボスです）。`),
-        h('li', {}, 'むげんの塔は、上の階ほど難しくなります。'),
-        h('li', {}, '素数スピードの相手は、後に出てくるほど強くなります。同じ相手でも、対戦の前に「やさしめ・ふつう・つよめ」から強さを選べます。')),
-      h('h3', {}, 'クリアの決まり'),
-      h('ul', { class: 'adv-dots-list' },
-        h('li', {}, `ステージは、「いっぱつ」が半分以上でクリアです（${total}問なら${needFirst}問）。解き方を見た問題が${maxShown}問を超えた時も、クリアになりません。`),
-        h('li', {}, `ボスは、${RULES.BOSS_SHIELDS}枚のまもりが1枚でも残っていればクリアです。解き方を見ると1枚減ります。`),
-        h('li', {}, '解き方を見た問題には、経験値が付きません。自分で解いた分の経験値は、クリアできなくても残ります。'),
-        SPEED ? h('li', {}, `素数スピードで押しまちがえると（おてつき）、${SPEED.FREEZE_MS / 1000}秒休みになり、自分のかけら1こが相手にわたります。でたらめに押すより、考えて押す方が勝てます。`) : null));   // 対戦の部品だけ読めなかった時も、ここは開ける
+    const { RULES, PERKS } = root.ADV_CORE, SPEED = root.ADV_SPEED, again = RULES.REVIEW_QUESTIONS;
+    const rule = (title, body) => h('div', { class: 'adv-rule' }, h('h3', {}, title), body);
+    return h('section', { class: 'adv-rules' },
+      h('h2', {}, '遊び方の決まり'),
+      h('p', { class: 'adv-lead' }, 'でたらめに押しても、まぐれではほとんど進めない作りです。「いっぱつ」（1回目で正解）を決まった数だけ取って、はじめてクリアになります。'),
+      h('div', { class: 'adv-rules-cols' },
+        rule('経験値とレベル', [
+          h('p', {}, '経験値は、クリアした回の終わりにまとめて入ります。届かなかった回と、途中でやめた回には入りません。自分で解いて見つけた素数とことわざは、どの回でも図鑑に残ります。'),
+          h('p', {}, '問題の段（難しさ）が上がるほど、1問の経験値も多くなります。')]),
+        rule('クリアの決まり', clearRules()),
+        rule('続けて届かない時', stuckRules()),
+        rule('むげんの塔', towerRules()),
+        SPEED ? rule('素数スピード', speedRules(SPEED)) : null,   // 対戦の部品だけ読めなかった時も、ここは開ける
+        rule('リベンジ', h('p', {}, `まちがえた問題を、1回に${again}問まで解き直します。${again}問とも「いっぱつ」の時だけ経験値が入り、1日${RULES.REVIEW_XP_RUNS_PER_DAY}回までです。その後も練習はできます。`)),
+        rule('相棒のちから', [
+          h('p', {}, '相棒は、進化するたびに「ちから」を1つ覚えます。クリアに要る「いっぱつ」の数は、ちからでは変わりません。'),
+          h('ul', { class: 'adv-weak' }, PERKS.map(p => h('li', {}, h('b', {}, `レベル${p.level} ${p.name}`), h('span', {}, p.text))))])));
   }
 
   A.view('parent', {
@@ -357,15 +416,7 @@
       box.append(pageHead('おうちの方へ', 'settings', 'せってい'), h('div', { class: 'adv-page adv-parent' },
         h('p', { class: 'adv-lead' }, `${s.name || 'お子さん'}は、いまレベル${sum.level}（${sum.rank}）。続けている日数は ${count}日、いちばん長くて ${best}日です。お休み券は ${tickets}枚あります。`),
         h('div', { class: 'adv-parent-cols' },
-          h('div', {}, dailyRecord(s, sum.day), weakPoints(sum.weak, sum.day),
-            h('section', {},
-              h('h2', {}, '学びの考え方'),
-              h('ul', { class: 'adv-dots-list' },
-                h('li', {}, 'まちがえた問題は、1日後・3日後・7日後にもう一度出ます。忘れかけたころに解き直すためです。'),
-                h('li', {}, '★3を取ったステージをくり返すと、経験値は半分です。'),
-                h('li', {}, 'ほかの子との順位表や、お金のかかる仕組みはありません。'),
-                h('li', {}, '時間で競うのは「素数スピード」だけです。ほかは、ゆっくり考えられます。'),
-                h('li', {}, '休んだ日は「お休み券」が連続日数を守ります。毎日でなくても大丈夫です。')))),
+          h('div', {}, dailyRecord(s, sum.day), weakPoints(sum.weak, sum.day)),
           h('div', {}, landStats(s),
             h('section', {},
               h('h2', {}, '遊ぶ量'),
@@ -377,7 +428,15 @@
                 legend: '休けいの知らせ', note: '続けて遊んだ時間がこの長さになると、上に知らせを出します。遊びは止めません。',
                 options: [[0, 'なし'], [15, '15分'], [20, '20分'], [30, '30分']], value: s.settings.breakMin, pick: v => setOne('breakMin', v)
               })),
-            rulesForParents())),
+            h('section', {},
+              h('h2', {}, '学びの考え方'),
+              h('ul', { class: 'adv-dots-list' },
+                h('li', {}, 'まちがえた問題は、1日後・3日後・7日後にもう一度出ます。忘れかけたころに解き直すためです。'),
+                h('li', {}, '★3を取ったステージをくり返すと、経験値は半分です。'),
+                h('li', {}, 'ほかの子との順位表や、お金のかかる仕組みはありません。'),
+                h('li', {}, '時間で競うのは「素数スピード」だけです。ほかは、ゆっくり考えられます。'),
+                h('li', {}, '休んだ日は「お休み券」が連続日数を守ります。毎日でなくても大丈夫です。'))))),
+        rulesForParents(),
         h('div', { class: 'adv-parent-cols' },
           h('div', {}, backupPanel(box)),
           h('div', {},
@@ -454,14 +513,11 @@
   }
 
   /* ---------- 図鑑: 素数 ---------- */
-  // その素数に会える、いちばんやさしい段。出る数の決まりをここに写さず、core に問題を作らせて探す
+  // その素数に はじめて会える所
   function whereToMeet(p) {
-    const CORE = root.ADV_CORE;
-    for (let d = 1; d <= topStep(); d++) {
-      const rng = CORE.makeRng(d);
-      for (let i = 0; i < 300; i++) if (CORE.genQuestion('pf', d, rng, { recent: [] }).factors.includes(p)) return d <= CORE.RULES.BOSS_STAGE ? `${landName('pf')}の ステージ${d}` : 'むげんの塔の 上の ほう';
-    }
-    return '';
+    const at = root.ADV_CORE.firstMeet(p);
+    if (!at) return '';
+    return at.tower ? `むげんの塔 ${at.floor}階から 会えるかも。` : `${landName(at.land)} ${A.stageName(at.stage)}で 会えるかも。`;
   }
   function primeSheet(p, mine) {
     const no = root.ADV_CORE.PRIMES.indexOf(p) + 1;
@@ -481,11 +537,11 @@
       ? h('li', {}, h('button', { class: 'adv-gem', 'data-kira': mine[p].kira ? '1' : null, onclick: () => primeSheet(p, mine[p]) },
         named(`素数 ${p}${mine[p].kira ? '、キラ' : ''}${fresh.has(p) ? '、NEW' : ''}`), art(ART.shard(p)), mine[p].kira ? art(ART.star(true), 'adv-gem-star') : null, isNew(fresh, p, true)))
       : h('li', { 'aria-hidden': 'true' }, h('span', { class: 'adv-gem-none' }, '？')));
-    const before = PRIMES[PRIMES.indexOf(next) - 1], place = next && whereToMeet(next);
+    const before = PRIMES[PRIMES.indexOf(next) - 1], place = next ? whereToMeet(next) : '';
     panel.append(
       tally(have.length, PRIMES.length, 'こ', kira ? `キラは ${kira}こ` : ''),
       h('p', { class: 'adv-aim' }, next
-        ? [h('b', {}, 'つぎの ねらい'), rt(`${before ? `${before}の つぎに 大きい` : 'いちばん 小さい'} 素数は なんだろう？ ${place ? `${place}で 会えるかも。` : ''}`)]
+        ? [h('b', {}, 'つぎの ねらい'), rt(`${before ? `${before}の つぎに 大きい` : 'いちばん 小さい'} 素数は なんだろう？ ${place}`)]
         : [h('b', {}, 'ぜんぶ あつめた！'), rt(`${PRIMES[PRIMES.length - 1]}までの 素数が みんな そろったよ。`)]));
     // 100ごとに区切る。どのあたりが空いているかが見える
     for (let from = 0; from < 1000; from += 100) {
@@ -609,6 +665,19 @@
   }
 
   /* ---------- 図鑑: あゆみ ---------- */
+  // 覚えたちから・つぎのちから・その先（名前は出さず、レベルだけ）。絵は、そのちからを覚える姿
+  function perkList(level) {
+    const { PERKS } = root.ADV_CORE, ART = root.ADV_ART, next = PERKS.find(p => p.level > level);
+    return h('section', { class: 'adv-walk' },
+      h('h2', {}, rt('相棒の ちから'), h('span', {}, `${PERKS.filter(p => p.level <= level).length}/${PERKS.length}`)),
+      h('ol', { class: 'adv-perks' }, PERKS.map(p => {
+        const met = p.level <= level, isNext = p === next;
+        return h('li', { 'data-met': met ? '1' : null, 'data-next': isNext ? '1' : null },
+          art(met || isNext ? ART.companion(p.form, 'happy') : ART.lockIcon()),
+          h('div', {}, h('b', {}, met ? p.name : isNext ? `レベル${p.level}で ${p.name}` : `レベル${p.level}で ？？？`),
+            met || isNext ? h('span', { class: 'adv-note' }, rt(p.text)) : null));
+      })));
+  }
   const FORM_ID = 100;   // 称号の番号と重ならないように、相棒の姿は 100 番台で覚える
   function drawWalk(panel, fresh) {
     const s = A.state(), sum = A.summary(), ART = root.ADV_ART, { TITLES } = root.ADV_CORE;
@@ -627,6 +696,7 @@
             art(ART.companion(f.form, f.form === sum.form ? 'happy' : 'idle')), met ? isNew(fresh, FORM_ID + f.form) : null,
             h('span', {}, met ? f.name : `Lv${f.level}で`));
         }))),
+      perkList(sum.level),
       h('section', { class: 'adv-walk' },
         h('h2', {}, rt('称号'), h('span', {}, `${sum.title.no}/${TITLES.length}`)),
         h('ol', { class: 'adv-titles' }, TITLES.map(t => {
@@ -697,13 +767,17 @@
   });
 
   /* ---------- むげんの塔の入口 ---------- */
-  // この階の段・問題の数・次の番人の階。core に実際に始めさせて読む（決まりをここに写さない）
+  // この階の段・問題の数・要る数・次の番人の階。core に実際に始めさせて読む（決まりをここに写さない）
   function floorFacts(floor) {
     const CORE = root.ADV_CORE, run = CORE.runNextQuestion(CORE.startRun({ mode: 'tower', floor }), CORE.makeRng(floor), { recent: [] });
-    const { total } = CORE.runSummary(run);
     let guard = floor;
     while (!CORE.isGuardFloor(guard)) guard += 1;
-    return { step: run.q.d, total, guard };
+    return { step: run.q.d, total: CORE.RULES.TOWER_QUESTIONS, need: CORE.towerPass(floor), guard };
+  }
+  // 番人の絵。後の番人ほど りっぱにする（問題の段が半分をこえたら2・全部いっぱつが要る階からは3）
+  function guardArt(floor) {
+    const { towerPass, towerD, RULES } = root.ADV_CORE;
+    return art(root.ADV_ART.guard({ size: towerPass(floor) === RULES.TOWER_QUESTIONS ? 3 : towerD(floor) > topStep() / 2 ? 2 : 1, mood: 'idle' }), 'adv-floor-guard');
   }
   function towerPicture(floor, best, form) {
     const top = floor + 5, bottom = Math.max(1, floor - 3), ART = root.ADV_ART, { isGuardFloor } = root.ADV_CORE;
@@ -711,9 +785,10 @@
     const level = n => h('li', { class: 'adv-floor', 'data-now': n === floor ? '1' : null, 'data-done': n <= best ? '1' : null, 'data-guard': isGuardFloor(n) ? '1' : null },
       h('span', { class: 'adv-floor-no' }, `${n}階`),
       h('span', { class: 'adv-floor-wall' },
-        n === floor ? h('span', { class: 'adv-floor-me' }, art(ART.companion(form, 'happy'))) : [h('i'), h('i'), h('i')]),
+        n === floor ? h('span', { class: 'adv-floor-me' }, art(ART.companion(form, 'happy'))) : null,
+        n >= floor && isGuardFloor(n) ? guardArt(n) : n === floor ? null : [h('i'), h('i'), h('i')]),
       h('span', { class: 'adv-floor-side' }, h('span', { class: 'adv-floor-tag' }, n === floor ? 'いま ここ' : n === best ? 'さいこう' : isGuardFloor(n) ? '番人' : '')));
-    return h('div', { class: 'adv-sky', 'data-land': 'dl', 'data-sky': doc.documentElement.dataset.theme === 'night' ? 'yoru' : 'hiru', role: 'img', 'aria-label': `塔の ${floor}階に いるよ。${best ? `いちばん 高く のぼったのは ${best}階` : 'まだ のぼっていないよ'}` },
+    return h('div', { class: 'adv-sky', 'data-land': 'dl', 'data-sky': doc.documentElement.dataset.theme === 'night' ? 'yoru' : 'hiru', role: 'img', 'aria-label': `塔の ${floor}階に いるよ。${isGuardFloor(floor) ? '番人が まっているよ。' : ''}${best ? `いちばん 高く のぼったのは ${best}階` : 'まだ のぼっていないよ'}` },
       h('ol', { class: 'adv-floors', 'aria-hidden': 'true' }, Array.from({ length: top - bottom + 1 }, (_, i) => level(top - i))),
       h('p', { class: 'adv-ground-line', 'data-ground': bottom === 1 ? '1' : null, 'aria-hidden': 'true' }, `${best ? `さいこう ${best}階・` : ''}${bottom > 1 ? `この下に ${bottom - 1}階ぶん` : 'ここから スタート'}`));
   }
@@ -725,18 +800,23 @@
     art(root.ADV_ART.landEmblem(land), 'adv-power-mark'), h('span', { class: 'adv-power-name' }, rt(landName(land))), stepMeter(Math.round(rating)));
   A.view('tower', {
     enter(box) {
-      const s = A.state(), sum = A.summary(), { floor, best } = s.tower, open = sum.unlocks.tower, { RULES, UNLOCK_LEVEL, isGuardFloor } = root.ADV_CORE, need = UNLOCK_LEVEL.tower;
-      const { step, total, guard } = floorFacts(floor), lands = LANDS.filter(l => l !== 'kj' || hasKotowaza());
-      // まだ1階ものぼっていないのに上の階にいるのは、塔が開いた時に ちからで決まったから
-      const note = sum.limitReached ? 'きょうの 回数は ここまで。また あした のぼろう' : best === 0 && floor > 1 ? `きみの ちからなら ${floor}階から！`
-        : isGuardFloor(floor) ? rt(`${floor}階は 番人の 階！`) : `${floor}階に ちょうせん`;
+      const s = A.state(), sum = A.summary(), { floor, best } = s.tower, open = sum.unlocks.tower, { RULES, UNLOCK_LEVEL, PERKS, isGuardFloor, towerPass, perks } = root.ADV_CORE, openAt = UNLOCK_LEVEL.tower;
+      const { step, total, need, guard } = floorFacts(floor), last = floor >= lastStretchFrom(), { towerSkip } = perks(sum.level);
+      const jump = towerSkip > RULES.TOWER_SKIP ? `ちから「${PERKS.find(p => p.id === 'jump').name}」で、` : '';
+      const lands = LANDS.filter(l => l !== 'kj' || hasKotowaza());
+      // のぼった階のつぎより上にいるのは、ちからに合う階まで引き上げられたから
+      const note = sum.limitReached ? 'きょうの 回数は ここまで。また あした のぼろう' : floor > best + 1 ? `ちからが ついたので ${floor}階から！`
+        : last ? 'さいごの うでだめし！' : isGuardFloor(floor) ? rt(`${floor}階は 番人の 階！`) : `${floor}階に ちょうせん`;
+      const goal = last ? ['いちばん むずかしい問題を ', h('b', {}, `${total}問とも いっぱつ`)]
+        : [`${total}問中 `, h('b', {}, `${need}問 いっぱつ`), rt(guard === floor ? 'で、番人に かてるよ' : 'で、つぎの 階へ')];
       const start = open
         ? [h('button', { class: 'adv-btn adv-btn--main adv-climb', 'aria-describedby': 'adv-climb-note', onclick: e => A.enterPlay({ mode: 'tower', floor }, e.currentTarget) }, 'のぼる'),
           h('p', { id: 'adv-climb-note' }, note),
           h('div', { class: 'adv-tower-now' },
             h('p', { class: 'adv-tower-step' }, h('span', { class: 'adv-power-name' }, 'この階の むずかしさ'), stepMeter(step)),
-            h('p', {}, rt(guard === floor ? `${RULES.TOWER_GUARD_PASS}問 いっぱつで、番人に かてるよ` : `つぎの 番人は ${guard}階（あと ${guard - floor}階）`)))]
-        : [h('p', { class: 'adv-locked' }, art(root.ADV_ART.lockIcon()), h('span', {}, h('b', {}, `Lv${need}で ひらくよ`), `いまは Lv${sum.level}。あと ${need - sum.level}つ レベルを 上げよう。`))];
+            h('p', { class: 'adv-tower-goal' }, goal),
+            guard === floor ? null : h('p', {}, rt(`つぎの 番人は ${guard}階（あと ${guard - floor}階）。${towerPass(guard)}問 いっぱつで かてるよ`)))]
+        : [h('p', { class: 'adv-locked' }, art(root.ADV_ART.lockIcon()), h('span', {}, h('b', {}, `Lv${openAt}で ひらくよ`), `いまは Lv${sum.level}。あと ${openAt - sum.level}つ レベルを 上げよう。`))];
       const picture = towerPicture(floor, best, sum.form);
       box.append(pageHead('むげんの塔'), h('div', { class: 'adv-page adv-tower' },
         picture,
@@ -747,9 +827,9 @@
             h('ol', { class: 'adv-tower-rules' },
               h('li', {}, `1つの 階は ${total}問。${lands.length}つの 国の 問題が まざるよ。`),
               h('li', {}, '上の 階ほど、むずかしく なるよ。'),
-              h('li', {}, `${RULES.TOWER_PASS}問 いっぱつで とけたら、つぎの 階へ。たりない時は、同じ 階に なんどでも。`),
-              h('li', {}, rt(`${total}問とも いっぱつなら ${RULES.TOWER_SKIP}かい のぼれるよ。番人の 階は とびこせないよ。`)),
-              h('li', {}, rt(`${RULES.TOWER_GUARD_EVERY}階ごとに 番人が いて、すこし むずかしいよ。${RULES.TOWER_GUARD_PASS}問 いっぱつで かてるよ。`)))),
+              h('li', {}, 'きまった 数だけ いっぱつで とけたら、つぎの 階へ。たりない時は、同じ 階に なんどでも。'),
+              h('li', {}, rt(`${jump}${total}問とも いっぱつなら ${towerSkip}かい のぼれるよ。番人の 階は とびこせないよ。`)),
+              h('li', {}, rt(`${RULES.TOWER_GUARD_EVERY}階ごとに 番人が いて、すこし むずかしいよ。`)))),
           h('section', {},
             h('h2', {}, 'きみの ちから'),
             h('p', { class: 'adv-note' }, 'とける 問題の むずかしさだよ。いっぱつで とけるほど 上がるよ。'),
