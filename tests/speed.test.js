@@ -74,6 +74,12 @@ class Table {
   wait(ms, ev = { type: 'tick' }) { this.t += ms; return this.send(ev); }
   begin() { this.send({ type: 'start' }); this.wait(S.COUNT_MS); return this; }
   tap(p, who = 'me', step = this.state.step) { return this.send({ type: 'tap', who, p, step }); }
+  // 二度押しよけ（20節）に掛からない間をあけて、同じ素数を続けて取る
+  takeMany(count, p, who = 'me') {
+    let r;
+    for (let i = 0; i < count; i++) r = this.wait(200, { type: 'tap', who, p, step: this.state.step });
+    return r;
+  }
   declare(who = 'me', step = this.state.step) { return this.send({ type: 'declare', who, step }); }
   view() { return S.speedView(this.state, this.t); }
   result() { return S.speedResult(this.state); }
@@ -112,9 +118,11 @@ function playOut(opts, human, deps) {
     if (next.cpu) tb.plan = null;
     if (next === hand) hand = null;
     const { at, cpu, ...ev } = next;
-    tb.at(at, ev);
+    const { fx } = tb.at(at, ev);
     const now = tb.state.points;
-    assert.ok(now.me >= last.me && now.cpu >= last.cpu, '点が減った');
+    // 20節: 点が減るのは、おてつきで1こ渡した側だけ
+    const gift = fx.find(f => f.type === 'gift' && f.taken);
+    assert.ok(now.me >= last.me - (gift && gift.to === 'cpu' ? 1 : 0) && now.cpu >= last.cpu - (gift && gift.to === 'you' ? 1 : 0) && now.me >= 0 && now.cpu >= 0, '点が減った');
     assert.ok(now.me + now.cpu - last.me - last.cpu <= 1, '1回の手で2こ取れた');
     last = now;
     assert.ok(tb.t - from < 180000, `終わらない: ${JSON.stringify(tb.state)}`);
@@ -126,8 +134,11 @@ function playOut(opts, human, deps) {
 function checkFinished(tb) {
   const { me, cpu } = tb.state.points;
   const takes = tb.log.filter(f => f.type === 'take');
-  assert.equal(takes.length, me + cpu, '点の合計と配ったかけらの数が違う');
-  assert.equal(takes.filter(f => f.who === 'me').length, me);
+  // 20節: 点＝取った数＋相手のおてつきでもらった数−自分のおてつきで渡した数
+  const gifts = to => tb.log.filter(f => f.type === 'gift' && f.to === to).length;
+  const lost = to => tb.log.filter(f => f.type === 'gift' && f.to === to && f.taken).length;
+  const taken = who => takes.filter(f => f.who === who).length;
+  assert.deepEqual([taken('me') + gifts('you') - lost('cpu'), taken('cpu') + gifts('cpu') - lost('you')], [me, cpu], '点の合計と配ったかけらの数が違う');
   // 数ごとに、出た数＝取った素数の積×残り。最後まで取り切れない数は無い
   let rem = null;
   for (const f of tb.log) {
@@ -154,14 +165,21 @@ function checkFinished(tb) {
 
 const HUMANS = [null, { ms: 700, miss: 0.02 }, { ms: 1500, miss: 0.05 }, { ms: 3500, miss: 0.25 }];
 function checkAllMatchesEnd(deps) {
-  let games = 0;
+  let games = 0, idle = 0, idleWins = 0;
   for (const rival of ALL_RIVALS) for (const strength of STRENGTHS) for (let i = 0; i < 200; i++) {
     const human = HUMANS[i % HUMANS.length];
     const tb = playOut({ mode: 'vs', rival, strength, seed: 1000 * rival + i }, human, deps);
     checkFinished(tb);
-    if (!human) assert.ok(tb.result().cpu > 0 && !tb.result().won, '何もしない人に CPU が勝てない');
+    if (!human) {
+      // 20節: コンピュータのおてつきでも1こ渡るので、何もしない人もごくまれに勝つ。CPU が毎回かけらを取り続けた事と、まれである事を見る
+      const takes = tb.log.filter(f => f.type === 'take');
+      assert.ok(takes.length > 0 && takes.every(f => f.who === 'cpu'), 'CPU がかけらを取っていない');
+      idle++;
+      if (tb.result().won) idleWins++;
+    }
     games++;
   }
+  assert.ok(idleWins / idle <= 0.01, `何もしない人が勝ちすぎる ${idleWins}/${idle}`);
   return games;
 }
 // 素数ごとに速さが違う人。残りが 2・3・5・7 だけの時は、見てすぐ分かるのでその素数の速さで押す
@@ -199,15 +217,73 @@ function checkStrengthOrder(t, deps) {
   assert.ok(easy[7] > normal[7] && normal[7] > hard[7], '8人目の強さが設定で動かない');
   return table;
 }
-// 勝率の幅は、本当に出る数（実物の core）で決めた物
+// 20節の合格の線3（勝率の幅は、本当に出る数＝実物の core で決めた物）
 function checkWinRateBands(table) {
-  const skilled = table['上手な人'].normal, beginner = table['はじめての子'].normal;
+  const skilled = table['上手な人'], beginner = table['はじめての子'];
   const within = (rate, lo, hi, what) => assert.ok(rate >= lo && rate <= hi, `${what} ${rate}`);
-  within(skilled[0], 0.95, 1, '上手な人 対 1人目');
-  within(skilled[7], 0.10, 0.35, '上手な人 対 8人目');
-  within(beginner[0], 0.80, 1, 'はじめての子 対 1人目');
-  within(beginner[2], 0.25, 0.75, 'はじめての子 対 3人目');
+  for (let i = 0; i < 5; i++) within(skilled.normal[i], 0.95, 1, `上手な人 対 ${i + 1}人目`);
+  within(skilled.normal[5], 0.85, 0.99, '上手な人 対 6人目');
+  within(skilled.normal[6], 0.60, 0.90, '上手な人 対 7人目');
+  within(skilled.normal[7], 0.15, 0.40, '上手な人 対 8人目');
+  within(beginner.easy[0], 0.90, 1, 'はじめての子 対 1人目 やさしめ');
+  within(beginner.normal[0], 0.60, 1, 'はじめての子 対 1人目 ふつう');
+  within(beginner.normal[2], 0.25, 0.75, 'はじめての子 対 3人目 ふつう');   // 前からある線
+  within(beginner.easy[3], 0.50, 1, 'はじめての子 対 4人目 やさしめ');
 }
+
+/* ---------- 20節の合格の線1・2: 数を見ない連打役 ---------- */
+// key(i, n, rng) は次に押すキーの番号（n−1 は「素数だ！」）。i は、その数が出てから当たらなかった手の数
+const MASHERS = {
+  '左から120ms': { gap: 120, key: (i, n) => i % n },
+  '左から150ms': { gap: 150, key: (i, n) => i % n },
+  '左から200ms': { gap: 200, key: (i, n) => i % n },
+  '左から300ms': { gap: 300, key: (i, n) => i % n },
+  'でたらめ200ms': { gap: 200, key: (i, n, rng) => Math.floor(rng() * n) },
+  '素数だ！だけ200ms': { gap: 200, key: (i, n) => n - 1 },
+};
+function mash(opts, { gap, key }, deps) {
+  let s = S.speedInit(opts, deps), t = 0, cpu = null, handAt = 0, no = 0, i = 0;
+  const rng = makeRng(opts.seed * 7919 + 13);
+  const send = ev => {
+    const r = S.speedStep(s, { t, ...ev }, deps);
+    s = r.state;
+    if (r.cpu === 'replan') { const plan = S.speedCpuPlan(s, deps); cpu = plan && { ...plan, at: t + plan.delay }; }
+    return r.fx;
+  };
+  send({ type: 'start' });
+  while (s.phase !== 'done') {
+    if (s.questionNo !== no) { no = s.questionNo; i = 0; handAt = t + gap; }
+    const due = [s.phaseEndsAt, s.overtime ? null : s.deadline].filter(at => at !== null).map(at => ({ at, run: () => send({ type: 'tick' }) }));
+    if (cpu) due.push({ at: cpu.at, run: () => { const { action, step } = cpu; cpu = null; send({ ...action, who: 'cpu', step }); } });
+    if (s.phase === 'play') due.push({ at: Math.max(t, handAt), run: () => {
+      const k = key(i, s.keys.length + 1, rng), frozen = t < s.freeAt.me;
+      const fx = send({ ...(k < s.keys.length ? { type: 'tap', p: s.keys[k] } : { type: 'declare' }), who: 'me', step: s.step });
+      handAt = t + gap;
+      if (!frozen && !fx.some(f => f.type === 'take')) i++;   // 当たったら同じキーを続ける
+    } });
+    const next = due.reduce((a, b) => (b.at < a.at ? b : a));
+    t = Math.max(t, next.at);
+    next.run();
+  }
+  return S.speedResult(s);
+}
+const MASH_GAMES = 300;
+let mashTable = null;
+function mashRates(t, deps) {
+  if (mashTable) return mashTable;
+  mashTable = {};
+  for (const [name, masher] of Object.entries(MASHERS)) for (const strength of STRENGTHS) {
+    const rates = ALL_RIVALS.map(rival => {
+      let won = 0;
+      for (let i = 0; i < MASH_GAMES; i++) if (mash({ mode: 'vs', rival, strength, seed: 50000 + i }, masher, deps).won) won++;
+      return won / MASH_GAMES;
+    });
+    (mashTable[name] = mashTable[name] || {})[strength] = rates;
+    t.diagnostic(`${name} ${strength}: ${rates.map(r => `${(r * 100).toFixed(1)}%`).join(' ')}`);
+  }
+  return mashTable;
+}
+const percent = r => `${(r * 100).toFixed(1)}%`;
 
 /* ---------- 決まり ---------- */
 const VS = { mode: 'vs', rival: 0, strength: 'normal', seed: 1 };
@@ -241,9 +317,9 @@ test('秒読みは 3・2・1 を1回ずつ出し、3秒で最初の数が出る�
   const r = tb.wait(100);
   assert.deepEqual(r.fx, [{ type: 'number', n: 12, step: 1 }]);
   assert.equal(r.cpu, 'replan');
-  assert.deepEqual({ ...tb.view(), keys: 0 }, {
+  assert.deepEqual({ ...tb.view(), keys: 0 }, {   // 20節: misses を足した
     mode: 'vs', rival: 0, phase: 'play', hidden: false, n: 12, rem: 12, step: 1, keys: 0,
-    me: 0, cpu: 0, freeze: { me: 0, cpu: 0 }, timeLeft: 90000, overtime: false, countdown: 0,
+    me: 0, cpu: 0, misses: { you: S.MISS_GIFT_EVERY, cpu: S.MISS_GIFT_EVERY }, freeze: { me: 0, cpu: 0 }, timeLeft: 90000, overtime: false, countdown: 0,
   });
 });
 
@@ -291,19 +367,53 @@ test('古い番号の手は、割れない素数でも罰にならない', () =>
   }
 });
 
-test('数が変わってから 250ms の間は、まちがいは罰にせず、正しい手は数える', () => {
-  const tb = new Table(VS, fixed(12)).begin();
+test('数が変わってから 250ms の間（20節）: 前の数なら正しかった手だけを見のがし、どちらの数にも合わない手は おてつき', () => {
+  const late = () => { const tb = new Table(VS, fixed(12)).begin(); tb.wait(1000); tb.tap(2); tb.tap(2, 'cpu'); return tb; };   // 12 → 6 → 3
+  let tb = late();
   tb.wait(249);
-  assert.deepEqual(tb.tap(7).fx, []);
-  assert.deepEqual(tb.declare().fx, []);
-  assert.equal(tb.view().freeze.me, 0);
-  tb.tap(2);
-  assert.equal(tb.state.points.me, 1);
+  assert.deepEqual(tb.tap(2).fx, [], '6 なら正しかった 2');
+  assert.deepEqual([tb.view().freeze.me, tb.state.points], [0, { me: 1, cpu: 1 }]);
+  tb.tap(3);
+  assert.equal(tb.state.points.me, 2, '今の数に正しい手は点');
+  tb = late();
+  assert.equal(tb.tap(7).fx[0].type, 'miss');
+  tb = late();
   tb.wait(250);
-  assert.deepEqual(tb.tap(7).fx, [{ type: 'miss', who: 'me', by: 'tap', p: 7, rem: 6 }]);
+  assert.equal(tb.tap(2).fx[0].type, 'miss', '250ms をすぎたら おてつき');
+  // 「素数だ！」も同じ。相手が先に割り切った後の、新しい数は前の数と入れちがいにならない
+  tb = new Table(VS, fixed(12)).begin();
+  assert.equal(tb.declare().fx[0].type, 'miss', '初めの数には前の数が無い');
+  // 相手の番でも同じ決まり
+  tb = new Table(VS, fixed(12)).begin();
+  tb.tap(2); tb.tap(2); tb.wait(200); tb.tap(2);
+  assert.equal(tb.state.rem, 3);
+  assert.deepEqual(tb.tap(2, 'cpu').fx, []);
+  tb = new Table(VS, fixed(6, 35)).begin();
+  tb.tap(2, 'cpu'); tb.declare('cpu'); tb.wait(800);
+  assert.equal(tb.state.n, 35);
+  assert.equal(tb.tap(3).fx[0].type, 'miss');
 });
 
-test('おてつきは 1.0秒だけ手が効かず、点は減らない。早すぎる「素数だ！」も同じ', () => {
+test('自分で取った直後（20節）: 見のがさない。ただし 80ms 以内の同じキーだけは、点にも罰にもしない', () => {
+  assert.equal(S.DOUBLE_TAP_MS, 80);
+  for (const who of ['me', 'cpu']) for (const [n, wait, p, want] of [
+    [6, 80, 2, []], [6, 81, 2, ['miss', 'gift']], [6, 200, 2, ['miss', 'gift']],   // 6 → 3。2 はもう割れない
+    [12, 80, 2, []], [12, 81, 2, ['take']],                                        // 12 → 6。まだ 2 で割れる
+    [6, 0, 3, ['take', 'clear']], [6, 0, 5, ['miss', 'gift']],                       // ちがうキーはすぐ効く
+  ]) {
+    const tb = new Table(VS, fixed(n)).begin();
+    tb.tap(2, who);
+    const before = tb.state.points;
+    assert.deepEqual(tb.wait(wait, { type: 'tap', who, p, step: tb.state.step }).fx.map(f => f.type), want, `${who} ${n} ${wait}ms ${p}`);
+    if (!want.length) assert.deepEqual([tb.state.points, tb.view().freeze[who]], [before, 0]);
+  }
+  // 止めている間は、80ms も減らない
+  const tb = new Table(VS, fixed(6)).begin();
+  tb.tap(2); tb.wait(60, { type: 'pause' }); tb.wait(9000, { type: 'resume' });
+  assert.deepEqual(tb.tap(2).fx, []);
+});
+
+test('おてつきは 1.0秒だけ手が効かず、自分の1こが相手にわたる（20節）。早すぎる「素数だ！」も同じ', () => {
   for (const wrong of [tb => tb.tap(7), tb => tb.declare()]) {
     const tb = new Table(VS, fixed(60)).begin();
     tb.tap(2);
@@ -312,12 +422,73 @@ test('おてつきは 1.0秒だけ手が効かず、点は減らない。早す�
     assert.equal(r.fx[0].type, 'miss');
     assert.equal(r.cpu, null, '人のおてつきで CPU の予約は変えない');
     assert.equal(tb.view().freeze.me, 1000);
+    assert.deepEqual(r.fx[1], { type: 'gift', to: 'cpu', taken: true });
     tb.wait(999, { type: 'tap', who: 'me', p: 2, step: tb.state.step });
-    assert.deepEqual(tb.state.points, { me: 1, cpu: 0 });
+    assert.deepEqual(tb.state.points, { me: 0, cpu: 1 });
     tb.tap(3, 'cpu');
-    assert.equal(tb.state.points.cpu, 1, '相手は動ける');
+    assert.equal(tb.state.points.cpu, 2, '相手は動ける');
     tb.wait(1, { type: 'tap', who: 'me', p: 2, step: tb.state.step });
-    assert.equal(tb.state.points.me, 2);
+    assert.equal(tb.state.points.me, 1);
+  }
+});
+
+test('おてつきの罰（20節）: MISS_GIFT_EVERY 回ごとに相手へ1こ渡る。コンピュータも同じ・渡して10こなら決着', () => {
+  for (const [who, other, to] of [['me', 'cpu', 'cpu'], ['cpu', 'me', 'you']]) {
+    const tb = new Table(VS, fixed(12)).begin(), side = who === 'me' ? 'you' : 'cpu';
+    for (let i = 1; i <= S.MISS_GIFT_EVERY * 10; i++) {
+      tb.wait(1000);
+      const fx = tb.tap(7, who).fx, given = i % S.MISS_GIFT_EVERY === 0;
+      assert.deepEqual(fx.map(f => f.type), ['miss', ...(given ? ['gift'] : []), ...(i === S.MISS_GIFT_EVERY * 10 ? ['done'] : [])]);
+      if (given) assert.deepEqual(fx[1], { type: 'gift', to, taken: false }, '0この時は、0のまま相手だけ増える');
+      assert.deepEqual([tb.state.points[other], tb.state.points[who]], [Math.floor(i / S.MISS_GIFT_EVERY), 0]);
+      assert.equal(tb.view().misses[side], S.MISS_GIFT_EVERY - i % S.MISS_GIFT_EVERY);
+    }
+    assert.deepEqual([tb.result().done, tb.result().won, tb.result().timeUp], [true, who === 'cpu', false]);
+    assert.equal(tb.plan, null, '決着の後に CPU の予約が残らない');
+  }
+  // 持っている時は自分の1こが動く（合計は変わらない）。延長の間は動かない
+  for (const [who, to, want] of [['me', 'cpu', { me: 2, cpu: 2 }], ['cpu', 'you', { me: 4, cpu: 0 }]]) {
+    const tb = new Table(VS, fixed(1024)).begin();
+    tb.takeMany(3, 2); tb.takeMany(1, 2, 'cpu'); tb.wait(1000);
+    assert.deepEqual(tb.tap(7, who).fx[1], { type: 'gift', to, taken: true });
+    assert.deepEqual(tb.state.points, want);
+  }
+  const late = new Table(VS, fixed(1024)).begin();
+  late.tap(2); late.tap(2, 'cpu'); late.wait(90000);
+  assert.deepEqual([late.tap(7).fx.map(f => f.type), late.state.points], [['miss'], { me: 1, cpu: 1 }]);
+  // 休みの間の手は数えない。ひとりの時は渡さない
+  const tb = new Table(VS, fixed(12)).begin();
+  for (let i = 0; i < 5; i++) tb.tap(7);
+  assert.equal(tb.log.filter(f => f.type === 'miss').length, 1);
+  const solo = new Table({ mode: 'solo', level: 1, seed: 1 }, fixed(12)).begin();
+  for (let i = 0; i < 4; i++) { solo.wait(1000); solo.tap(7); }
+  assert.deepEqual([solo.log.some(f => f.type === 'gift'), solo.state.points], [false, { me: 0, cpu: 0 }]);
+});
+
+test('手かげん（20節）: コンピュータが3こリードで1.15倍・5こで1.3倍おそい。つよめでは手かげんしない', () => {
+  for (const strength of STRENGTHS) {
+    const delays = [];
+    for (let lead = 0; lead <= 6; lead++) {
+      const tb = new Table({ ...VS, strength }, fixed(12)).begin();
+      const s = { ...tb.state, points: { me: 2, cpu: 2 + lead } };
+      delays.push(S.speedCpuPlan(s, tb.deps).delay / S.speedCpuPlan(tb.state, tb.deps).delay);
+    }
+    const want = strength === 'hard' ? [1, 1, 1, 1, 1, 1, 1] : [1, 1, 1, 1.15, 1.15, 1.3, 1.3];
+    delays.forEach((d, i) => assert.ok(Math.abs(d - want[i]) < 0.001, `${strength} ${i}こリード ${d}`));
+  }
+});
+
+test('強さの勧め・結果の助言・体の印（20節）', () => {
+  assert.deepEqual([undefined, null, { wins: 0, losses: 3 }, { wins: 1 }, { wins: 1, beat: 'easy' }, { wins: 1, beat: 'normal' }, { wins: 1, beat: 'hard' }].map(S.suggestStrength),
+    ['easy', 'easy', 'easy', 'normal', 'normal', 'hard', 'hard']);
+  assert.deepEqual(S.RIVALS.map(r => r.hints), [true, true, false, false, false, false, false, false]);
+  for (const [me, cpu, advice] of [[10, 4, 'harder'], [10, 5, null], [7, 10, null], [6, 10, 'easier']]) {
+    const tb = new Table(VS, fixed(2 ** 20)).begin();
+    assert.equal(tb.result().advice, null);
+    const last = me === 10 ? 'me' : 'cpu';
+    tb.takeMany(Math.min(me, cpu), 2, last === 'me' ? 'cpu' : 'me');
+    tb.takeMany(10, 2, last);
+    assert.deepEqual([tb.result().margin, tb.result().advice], [me - cpu, advice]);
   }
 });
 
@@ -437,10 +608,11 @@ test('止めた時間ぶん、残り時間・おてつき・猶予・CPU の手�
   tb.wait(700, { type: 'tap', who: 'me', p: 2, step: tb.state.step });
   assert.equal(tb.state.points.me, 1);
   // 猶予の 250ms も、止めている間は減らない
+  tb.tap(2, 'cpu');   // 残りは 6 → 3
   tb.wait(100);
   tb.send({ type: 'pause' });
   tb.wait(9000, { type: 'resume' });
-  assert.deepEqual(tb.tap(7).fx, []);
+  assert.deepEqual(tb.tap(2).fx, []);   // 20節: 見のがすのは「前の数なら正しかった手」だけ
 });
 
 test('秒読みの間と次の数までの間でも、止めた時間ぶんずれる', () => {
@@ -465,25 +637,25 @@ test('秒読みの間と次の数までの間でも、止めた時間ぶんず�
   assert.ok(tb.plan);
 });
 
-test('先に10こで、その場で終わる', () => {
+test('先に10こで、その場で終わる（20節: 結果に advice・二度押しよけの間）', () => {
   const tb = new Table(VS, fixed(1024)).begin();
-  for (let i = 0; i < 9; i++) tb.tap(2);
+  tb.takeMany(9, 2);
   assert.equal(tb.state.phase, 'play');
-  const r = tb.tap(2);
+  const r = tb.takeMany(1, 2);
   assert.equal(r.fx.at(-1).type, 'done');
-  assert.deepEqual(tb.result(), { done: true, won: true, me: 10, cpu: 0, margin: 10, stars: 3, timeUp: false, ms: 0 });
+  assert.deepEqual(tb.result(), { done: true, won: true, me: 10, cpu: 0, margin: 10, stars: 3, timeUp: false, advice: 'harder', ms: 2000 });
   const lose = new Table(VS, fixed(1024)).begin();
-  for (let i = 0; i < 10; i++) lose.tap(2, 'cpu');
-  assert.deepEqual(lose.result(), { done: true, won: false, me: 0, cpu: 10, margin: -10, stars: 0, timeUp: false, ms: 0 });
+  lose.takeMany(10, 2, 'cpu');
+  assert.deepEqual(lose.result(), { done: true, won: false, me: 0, cpu: 10, margin: -10, stars: 0, timeUp: false, advice: 'easier', ms: 2000 });
 });
 
-test('90秒で打ち切り。多い方の勝ちで、ちょうど90秒の手は間に合わない', () => {
+test('90秒で打ち切り。多い方の勝ちで、ちょうど90秒の手は間に合わない（20節: 結果に advice を足した）', () => {
   const tb = new Table(VS, fixed(1024)).begin();
   tb.tap(2);
   tb.wait(89999);
   assert.equal(tb.state.phase, 'play');
   tb.wait(1, { type: 'tap', who: 'cpu', p: 2, step: tb.state.step });
-  assert.deepEqual(tb.result(), { done: true, won: true, me: 1, cpu: 0, margin: 1, stars: 1, timeUp: true, ms: 90000 });
+  assert.deepEqual(tb.result(), { done: true, won: true, me: 1, cpu: 0, margin: 1, stars: 1, timeUp: true, advice: null, ms: 90000 });
 });
 
 test('同点で90秒になったら延長し、次の1こを取った方の勝ち', () => {
@@ -549,11 +721,11 @@ test('対戦していた時間 ms は、秒読みと止めていた時間を除�
   assert.deepEqual([r.done, r.ms], [true, 93800]);
 });
 
-test('★は点差5以上で3・2以上で2・勝ちで1', () => {
+test('★は点差5以上で3・2以上で2・勝ちで1（20節: 二度押しよけの間をあけて取る）', () => {
   for (const [cpu, stars] of [[5, 3], [6, 2], [8, 2], [9, 1]]) {
     const tb = new Table(VS, fixed(2 ** 20)).begin();
-    for (let i = 0; i < cpu; i++) tb.tap(2, 'cpu');
-    for (let i = 0; i < 10; i++) tb.tap(2);
+    tb.takeMany(cpu, 2, 'cpu');
+    tb.takeMany(10, 2);
     assert.equal(tb.result().stars, stars, `10対${cpu}`);
   }
 });
@@ -659,5 +831,34 @@ test('実物の core: deps を省いて使え、出る数は固定のキーと�
 test('実物の core: どの相手・どの強さ・どんな人でも、必ず終わる（8人×3×200戦）', real, () => {
   assert.equal(checkAllMatchesEnd(realCore()), 4800);
 });
-test('実物の core: 人の勝率は1人目から8人目へ下がり、強さの設定で動く', real, t => checkWinRateBands(checkStrengthOrder(t, realCore())));
+test('実物の core（20節）: 同じ素数で3回以上続けて割れる数は出ない', real, () => {
+  const C = realCore();
+  for (const rival of ALL_RIVALS) for (let seed = 0; seed < 150; seed++) {
+    const tb = playOut({ ...VS, rival, seed }, null, C);
+    for (const { n } of tb.log.filter(f => f.type === 'number')) for (const p of PRIMES) assert.ok(n % p ** 3 !== 0, `${n}`);
+  }
+});
+let peopleTable = null;
+test('実物の core: 人の勝率は1人目から8人目へ下がり、強さの設定で動く（20節の線3）', real, t => {
+  peopleTable = checkStrengthOrder(t, realCore());
+  checkWinRateBands(peopleTable);
+});
+test('実物の core: 20節の線1 連打役の勝率は、3〜8人目の ふつう・つよめ で10%以下、1〜2人目で35%以下', real, t => {
+  const table = mashRates(t, realCore()), over = [];
+  for (const [name, byStrength] of Object.entries(table)) for (const strength of STRENGTHS) byStrength[strength].forEach((rate, i) => {
+    const limit = i < 2 ? 0.35 : strength === 'easy' ? 1 : 0.10;
+    if (rate > limit) over.push(`${name} ${i + 1}人目 ${strength} ${percent(rate)}`);
+  });
+  assert.deepEqual(over, []);
+});
+test('実物の core: 20節の線2 連打役の勝率は「はじめての子」より低い（はじめての子が30%をこえる組では20ポイント以上）', real, t => {
+  const table = mashRates(t, realCore()), child = peopleTable['はじめての子'], over = [];
+  for (const [name, byStrength] of Object.entries(table)) for (const strength of STRENGTHS) byStrength[strength].forEach((rate, i) => {
+    const c = child[strength][i];
+    // どちらも 0% の組は、差が付けられないので数えない
+    const ok = c > 0.30 ? rate <= c - 0.20 : rate < c || rate === 0;
+    if (!ok) over.push(`${name} ${i + 1}人目 ${strength} ${percent(rate)}（はじめての子 ${percent(c)}）`);
+  });
+  assert.deepEqual(over, []);
+});
 test('実物の core: ひとりタイムアタック', real, () => checkSolo(realCore()));

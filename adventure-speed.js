@@ -4,8 +4,13 @@
 // 最後の引数 deps は試験で core を差し替えるための口。ふだんは省く（window.ADV_CORE か ./adventure-core.js を使う）。
 //
 // ■ 公開する物
-// RIVALS[0..7]  {base, jitter, miss, dMin, dMax}  反応の基準ms・ばらつき・おてつきの率・出る数の段の幅
-// GOAL / LIMIT_MS{vs,solo} / COUNT_MS / GAP_MS / FREEZE_MS / GRACE_MS / MIN_REACTION_MS   決まりの値
+// RIVALS[0..7]  {base, jitter, miss, dMin, dMax, hints}  反応の基準ms・ばらつき・おてつきの率・出る数の段の幅・体の印（つの・しっぽ・星）を出す相手か
+// GOAL / LIMIT_MS{vs,solo} / COUNT_MS / GAP_MS / FREEZE_MS / GRACE_MS / MIN_REACTION_MS / MISS_GIFT_EVERY / DOUBLE_TAP_MS   決まりの値
+//   MISS_GIFT_EVERY  おてつきがこの回数になるたび、おてつきした側のかけら1こが相手にわたる（自分−1・相手＋1。コンピュータも同じ）。
+//                    自分が0この時は、0のまま相手だけ＋1
+//   GRACE_MS         相手が取って数が変わってからこの間は、「前の数なら正しかった手」を見のがす。自分で取った直後は見のがさない
+//   DOUBLE_TAP_MS    自分で取ってからこの間（ちょうどを含む）の同じキーは、今の数で正しくても、点にも罰にもしない（指のふるえ・二重の反応よけ）
+// 出る数には、同じ素数で3回以上続けて割れる数（8・24・54 など）は無い
 //
 // speedInit({mode:'vs', rival:0..7, strength:'easy'|'normal'|'hard', seed}, deps?) → state
 // speedInit({mode:'solo', level:1..8, seed}, deps?) → state      phase は count（start が来るまで時間は進まない）
@@ -25,24 +30,31 @@
 //   {type:'take', who, by, p, rem, point, step}   かけらを1こ取った。by は 'tap'|'declare'、p は取った素数、rem は残り、point は取った人の点
 //   {type:'clear', who, n}                        数 n を割り切った（最後の1こを取ったのが who）
 //   {type:'miss', who, by, p, rem}                おてつき。by が 'declare' の時 p は null
+//   {type:'gift', to:'you'|'cpu', taken}          おてつきの罰で、to に1こ渡った。taken は、おてつきした側の持ち分から実際に1こ減ったか（0この時は false）（miss のすぐ後。渡して10こになれば続けて done）。ひとりの時と延長の間は無い
 //   {type:'overtime'}                             90秒で同点。次の1こを取った方の勝ち
 //   {type:'pause'} / {type:'resume'}
 //   {type:'done'}                                 終わり。中身は speedResult で読む
-//   罰なしで捨てた手（古い番号・250ms の猶予・おてつきの間）は fx を出さない
+//   罰なしで捨てた手（古い番号・相手が取って 250ms の間の「前の数なら正しかった手」・自分で取って 80ms の間の同じキー・おてつきの間）は fx を出さない
 //
 // speedCpuPlan(state, deps?) → {delay, action:{type:'tap',p}|{type:'declare'}, step} | null
-//   反応 ＝ 基準ms × 素数の倍率 × 強さ（easy 1.3・normal 1.0・hard 0.8）× ばらつき（最小 350ms）
+//   反応 ＝ 基準ms × 素数の倍率 × 強さ（easy 1.3・normal 1.0・hard 0.8）× 手かげん × ばらつき（最小 350ms）
+//   手かげん（hard では無し）は、コンピュータが3こ以上リードで 1.15、5こ以上で 1.3
 //   素数の倍率は、いちばん小さい割れる素数が 2・5 → 0.7／3 → 1.0／7 → 1.8／11 → 2.2／13以上 → 2.6。
 //   残りが素数の時は 2.6（ただし残りが 2・3・5・7 なら、その素数の倍率のまま）
 //   delay は state の最後の出来事の時刻からの ms。speedStep のすぐ後に呼ぶ。打つ手が無い時（play 以外・solo）は null＝何も予約しない
 //
-// speedView(state, t) → {mode, rival, phase, hidden, n, rem, step, keys, me, cpu, freeze:{me,cpu}, timeLeft, overtime, countdown}
+// speedView(state, t) → {mode, rival, phase, hidden, n, rem, step, keys, me, cpu, misses:{you,cpu}, freeze:{me,cpu}, timeLeft, overtime, countdown}
 //   hidden が true の間（秒読み・止め）は数を出さない（n・rem は null）。freeze・timeLeft は ms。countdown は 3・2・1、秒読みでない時は 0
 //   rival は RIVALS の番号（solo では level−1）
+//   misses は、あと何回おてつきすると相手に1こ渡すか（1〜MISS_GIFT_EVERY）
 //
-// speedResult(state) → vs {done, won, me, cpu, margin, stars, timeUp, ms} ／ solo {done, shards, ms}
+// speedResult(state) → vs {done, won, me, cpu, margin, stars, timeUp, advice, ms} ／ solo {done, shards, ms}
 //   ms は対戦していた時間（整数。次の数までの間は含み、秒読みと止めていた時間は除く）。speedEnd.ms にそのまま渡す
 //   margin は me−cpu（負けはマイナス）。timeUp は90秒の打ち切り（延長を含む）で決まった時 true
+//   advice は 'easier'（4こ以上の差で負けた）・'harder'（6こ以上の差で勝った）・null。今の強さは見ない
+//
+// suggestStrength(record) → 'easy'|'normal'|'hard'   勧める強さ。record は state.speed.rivals[i]（まだ無ければ undefined でよい）
+//   勝ちが無い → easy ／ やさしめで勝った（どの強さで勝ったか分からない時も）→ normal ／ ふつう以上で勝った → hard
 //
 // speedXp({mode, rival, shards, won, firstWin, replayHalf}) → 経験値（整数）
 (function (root) {
@@ -55,23 +67,28 @@
   const FREEZE_MS = 1000;
   const GRACE_MS = 250;
   const MIN_REACTION_MS = 350;
+  const DOUBLE_TAP_MS = 80;
+  const MISS_GIFT_EVERY = 1;   // おてつきがこの回数になるたび、自分のかけらが1こ相手にわたる
   const SOLO_XP_MAX = 60;
 
   const RIVALS = Object.freeze([
-    { base: 4200, jitter: 0.30, miss: 0.12, dMin: 1, dMax: 2 },
-    { base: 3300, jitter: 0.28, miss: 0.105, dMin: 2, dMax: 3 },
-    { base: 2650, jitter: 0.26, miss: 0.09, dMin: 2, dMax: 4 },
-    { base: 2200, jitter: 0.24, miss: 0.075, dMin: 3, dMax: 5 },
-    { base: 1870, jitter: 0.21, miss: 0.06, dMin: 4, dMax: 6 },
-    { base: 1630, jitter: 0.18, miss: 0.045, dMin: 5, dMax: 7 },
-    { base: 1440, jitter: 0.15, miss: 0.03, dMin: 6, dMax: 8 },
-    { base: 1290, jitter: 0.12, miss: 0.02, dMin: 7, dMax: 9 },
+    { base: 4200, jitter: 0.30, miss: 0.12, dMin: 1, dMax: 2, hints: true },
+    { base: 3300, jitter: 0.28, miss: 0.105, dMin: 2, dMax: 3, hints: true },
+    { base: 2650, jitter: 0.26, miss: 0.09, dMin: 2, dMax: 4, hints: false },
+    { base: 2200, jitter: 0.24, miss: 0.075, dMin: 3, dMax: 5, hints: false },
+    { base: 1870, jitter: 0.21, miss: 0.06, dMin: 4, dMax: 6, hints: false },
+    { base: 1630, jitter: 0.18, miss: 0.045, dMin: 5, dMax: 7, hints: false },
+    { base: 1440, jitter: 0.15, miss: 0.03, dMin: 6, dMax: 8, hints: false },
+    { base: 1290, jitter: 0.12, miss: 0.02, dMin: 7, dMax: 9, hints: false },
   ].map(Object.freeze));
   const STRENGTH = Object.freeze({ easy: 1.3, normal: 1.0, hard: 0.8 });
   // 人が解く時の手間に合わせた、反応の倍率（いちばん小さい割れる素数で決める）
   const FACTOR_WEIGHT = Object.freeze({ 2: 0.7, 3: 1.0, 5: 0.7, 7: 1.8, 11: 2.2 });
   const HARD_WEIGHT = 2.6;   // 13以上と、残りが素数の時
   const EASY_PRIME_MAX = 7;  // ここまでの素数は、残りがその数だけになっても見てすぐ分かる
+  // 手かげん。コンピュータのリードがこの数以上なら、考える時間をのばす（大きいリードから見る・つよめでは使わない）
+  const MERCY = Object.freeze([[5, 1.3], [3, 1.15]]);
+  const REDRAW_MAX = 200;    // 出さない数に当たった時の引き直しの上限
 
   // 読み込む順番に縛られないよう、core は呼ばれた時に探す
   function core(deps) {
@@ -115,8 +132,10 @@
       countShown: 0,
       questionNo: 0,
       n: null, rem: null,
+      lastTake: null,      // 今の残りにした手 {who, p, from（割られる前の残り）}。新しい数が出た時は null
       step: 0, stepAt: 0,  // 数の番号と、その数になった時刻
       points: { me: 0, cpu: 0 },
+      missCount: { me: 0, cpu: 0 },   // 前に渡してからの おてつきの数
       freeAt: { me: 0, cpu: 0 },   // この時刻から手が打てる
       cpuTurn: 0, cpuFrom: 0,      // CPU の手番の番号と、考え始める時刻
     };
@@ -141,16 +160,26 @@
     s.countShown = n;
     fx.push({ type: 'count', n });
   }
+  // 同じ素数で3回以上続けて割れる数は、同じキーの連打で取れるので出さない
+  function hasTriple(n, C) {
+    for (let rem = n; rem > 1;) {
+      const p = C.smallestFactor(rem);
+      if (n % (p * p * p) === 0) return true;
+      while (rem % p === 0) rem /= p;
+    }
+    return false;
+  }
   function nextNumber(s, fx, C) {
     const { dMin, dMax } = RIVALS[s.rival];
     const rng = rngFor(s.seed, QUESTION, ++s.questionNo, C);
     let n;
     // 同じ数が続くと、数が変わったことに気づけない
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < REDRAW_MAX; i++) {
       n = C.genQuestion('pf', dMin + Math.floor(rng() * (dMax - dMin + 1)), rng, {}).n;
-      if (n !== s.n) break;
+      if (n !== s.n && !hasTriple(n, C)) break;
     }
     s.n = s.rem = n;
+    s.lastTake = null;
     s.phase = 'play';
     s.phaseEndsAt = null;
     const cpu = changeStep(s);
@@ -179,6 +208,7 @@
 
   /* ---------- 手 ---------- */
   function takeShard(s, fx, ev, p) {
+    s.lastTake = { who: ev.who, p, from: s.rem };
     s.rem /= p;
     const point = ++s.points[ev.who];
     const cpu = changeStep(s);
@@ -191,18 +221,34 @@
     if (s.overtime || (s.mode === 'vs' && point >= GOAL)) finish(s, fx);
     return cpu;
   }
+  // おてつきの罰のかけら。ひとりの時は相手がいないので渡さない。延長は「次の1こを取った方の勝ち」なので、おてつきでは決めない
+  function giveShard(s, fx, from) {
+    if (s.mode !== 'vs' || s.overtime || ++s.missCount[from] < MISS_GIFT_EVERY) return;
+    s.missCount[from] = 0;
+    const to = from === 'me' ? 'cpu' : 'me';
+    const taken = s.points[from] > 0;
+    if (taken) s.points[from]--;
+    s.points[to]++;
+    fx.push({ type: 'gift', to: to === 'me' ? 'you' : 'cpu', taken });
+    if (s.points[to] >= GOAL) finish(s, fx);
+  }
+  const isRight = (ev, rem, C) => (ev.type === 'tap' ? rem % ev.p === 0 : C.isPrime(rem));
   function playHand(s, fx, ev, C) {
     if (ev.step !== s.step) return null;
     // CPU の手が効かなかった時は必ず次の手番を渡す（渡さないと CPU が止まったままになる）
     const passed = () => (ev.who === 'cpu' ? giveCpuTurn(s) : null);
     if (s.t < s.freeAt[ev.who]) return passed();
     if (ev.type === 'tap' && !s.keys.includes(ev.p)) return passed();
-    const p = ev.type === 'tap' ? ev.p : s.rem;
-    if (ev.type === 'tap' ? s.rem % p === 0 : C.isPrime(s.rem)) return takeShard(s, fx, ev, p);
-    if (s.t - s.stepAt < GRACE_MS) return passed();
+    const last = s.lastTake, since = s.t - s.stepAt;
+    if (last && last.who === ev.who && ev.type === 'tap' && ev.p === last.p && since <= DOUBLE_TAP_MS) return passed();
+    if (isRight(ev, s.rem, C)) return takeShard(s, fx, ev, ev.type === 'tap' ? ev.p : s.rem);
+    // 相手が取ったのと入れちがいに押した手（前の数なら正しかった手）だけは見のがす
+    if (last && last.who !== ev.who && since < GRACE_MS && isRight(ev, last.from, C)) return passed();
     s.freeAt[ev.who] = s.t + FREEZE_MS;
-    fx.push({ type: 'miss', who: ev.who, by: ev.type, p: ev.type === 'tap' ? p : null, rem: s.rem });
-    return passed();
+    fx.push({ type: 'miss', who: ev.who, by: ev.type, p: ev.type === 'tap' ? ev.p : null, rem: s.rem });
+    giveShard(s, fx, ev.who);
+    // 渡して決着した時は、予約してある CPU の手を捨てさせる
+    return s.phase === 'done' ? giveCpuTurn(s) : passed();
   }
 
   /* ---------- 出来事 ---------- */
@@ -248,7 +294,7 @@
     if (!accepts(state, ev.type)) return { state, fx: [], cpu: null };
 
     const C = core(deps), fx = [];
-    const s = { ...state, points: { ...state.points }, freeAt: { ...state.freeAt } };
+    const s = { ...state, points: { ...state.points }, missCount: { ...state.missCount }, freeAt: { ...state.freeAt } };
     s.t = state.t === null ? ev.t : Math.max(state.t, ev.t);
     let cpu;
     if (ev.type === 'start') cpu = begin(s, fx);
@@ -267,6 +313,11 @@
     // どのキーでも割れる数（30 など）では、早すぎる「素数だ！」がまちがいになる
     return wrong.length ? { type: 'tap', p: pick(wrong, rng) } : { type: 'declare' };
   }
+  function mercy(s) {
+    if (s.strength === 'hard') return 1;
+    const row = MERCY.find(([lead]) => s.points.cpu - s.points.me >= lead);
+    return row ? row[1] : 1;
+  }
   function speedCpuPlan(s, deps) {
     if (s.mode !== 'vs' || s.phase !== 'play') return null;
     const C = core(deps), rival = RIVALS[s.rival];
@@ -275,7 +326,7 @@
     const p = C.smallestFactor(s.rem);
     const weight = prime && p > EASY_PRIME_MAX ? HARD_WEIGHT : FACTOR_WEIGHT[p] || HARD_WEIGHT;
     const wobble = 1 + (rng() * 2 - 1) * rival.jitter;
-    const reaction = Math.max(MIN_REACTION_MS, rival.base * weight * STRENGTH[s.strength] * wobble);
+    const reaction = Math.max(MIN_REACTION_MS, rival.base * weight * STRENGTH[s.strength] * mercy(s) * wobble);
     const right = prime ? { type: 'declare' } : { type: 'tap', p };
     return {
       delay: Math.max(MIN_REACTION_MS, Math.round(s.cpuFrom + reaction - s.t)),
@@ -302,6 +353,7 @@
       step: s.step,
       keys: s.keys,
       me: s.points.me, cpu: s.points.cpu,
+      misses: { you: MISS_GIFT_EVERY - s.missCount.me, cpu: MISS_GIFT_EVERY - s.missCount.cpu },
       freeze: { me: s.t === null ? 0 : left(s.freeAt.me), cpu: s.t === null ? 0 : left(s.freeAt.cpu) },
       timeLeft: s.deadline === null ? LIMIT_MS[s.mode] : left(s.deadline),
       overtime: s.overtime,
@@ -319,7 +371,15 @@
     const margin = me - cpu;
     const won = done && margin > 0;
     const stars = !won ? 0 : margin >= 5 ? 3 : margin >= 2 ? 2 : 1;
-    return { done, won, me, cpu, margin, stars, timeUp: done && s.t >= s.deadline, ms };
+    return { done, won, me, cpu, margin, stars, timeUp: done && s.t >= s.deadline, advice: done ? adviceFor(margin) : null, ms };
+  }
+  function adviceFor(margin) {
+    if (margin <= -4) return 'easier';
+    return margin >= 6 ? 'harder' : null;
+  }
+  function suggestStrength(record) {
+    if (!record || !(record.wins > 0)) return 'easy';
+    return record.beat === 'normal' || record.beat === 'hard' ? 'hard' : 'normal';
   }
   function speedXp({ mode, rival, shards, won, firstWin, replayHalf }) {
     if (mode === 'solo') return Math.min(SOLO_XP_MAX, shards * 2);
@@ -329,8 +389,8 @@
   }
 
   const api = {
-    RIVALS, GOAL, LIMIT_MS, COUNT_MS, GAP_MS, FREEZE_MS, GRACE_MS, MIN_REACTION_MS,
-    speedInit, speedStep, speedCpuPlan, speedView, speedResult, speedXp,
+    RIVALS, GOAL, LIMIT_MS, COUNT_MS, GAP_MS, FREEZE_MS, GRACE_MS, MIN_REACTION_MS, MISS_GIFT_EVERY, DOUBLE_TAP_MS,
+    speedInit, speedStep, speedCpuPlan, speedView, speedResult, suggestStrength, speedXp,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_SPEED = api;

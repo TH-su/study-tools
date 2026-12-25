@@ -297,6 +297,83 @@ test('置き換え: 前の版は2つまで・やりかけは消える・残せ�
   assert.equal(a.replace(a.get(), NOW, 'nazo').problem, 'invalid');
 });
 
+const put = o => ({ type: 'settings', eid: eid(), patch: { sound: 'low' }, ...o });
+test('検品: 読み込みを2回まちがえても、元の記録へ戻せる。戻しても、ほかの控えは押し出されない', () => {
+  const st = STORE.memoryStorage(), a = opened(st);
+  ok(a.commit(answer({ xp: 1500 }), NOW));
+  ok(a.commit({ type: 'profile', eid: eid(), name: 'ハル' }, NOW));
+  const wrong = xp => ({ ...S.newState(NOW, 'x'), xp });
+  let t = NOW;
+  for (const xp of [11, 22]) { ok(a.replace(wrong(xp), t += 1000, 'import')); ok(a.commit(put(), t)); }
+  const list = () => a.backups();
+  const prevXp = () => list().filter(b => b.source.startsWith('prev:')).map(b => b.xp);
+  assert.deepEqual(prevXp(), [11, 1500]);
+  // 「ひとつ前」を3回くり返しても、元の記録は選べるまま
+  for (let i = 0; i < 3; i++) { ok(a.restoreFrom('prev', t += 1000)); ok(a.commit(answer({ xp: 1 }), t)); assert.ok(prevXp().includes(1500)); }
+  const original = list().find(b => b.xp === 1500);
+  assert.deepEqual({ ...original, source: '', at: 0 }, { source: '', at: 0, level: core.levelFromXp(1500).level, xp: 1500, name: 'ハル' });
+  ok(a.restoreFrom(original.source, t += 1000));
+  assert.deepEqual([a.get().xp, a.get().name, saved(st).xp], [1500, 'ハル', 1500]);
+  assert.equal(a.restoreFrom('prev:5', t).problem, 'none');
+});
+
+test('backups: 残っている控えを新しい順に全部。読めない物は出さない・同じ記録は増やさない', () => {
+  const st = STORE.memoryStorage(), a = opened(st);
+  assert.deepEqual(a.backups(), []);
+  assert.deepEqual(tab().backups(), []);   // open の前
+  ok(a.commit(answer({}), NOW)); ok(a.commit(answer({}), NOW + 1000));
+  assert.deepEqual(a.backups().map(b => [b.source, b.at, b.xp]), [['bak', NOW + 1000, 10], ['day', NOW, 0]]);
+  ok(a.replace(S.newState(NOW, 'x'), NOW + 2000, 'reset'));
+  assert.deepEqual(a.backups().map(b => [b.source, b.xp]), [[`prev:${NOW + 2000}`, 20], ['bak', 10], ['day', 0]]);
+  // 行ったり来たりしても、遊んでいなければ控えは増えない
+  for (let i = 1; i <= 6; i++) ok(a.restoreFrom('prev', NOW + 3000 * i));
+  assert.equal(prevs(st).length, 2);
+  // 時刻の控えが無い・壊れた記録（前の形）でも、控えは出る
+  st.setItem(MAIN + '_times', '{'); st.setItem(BAK, 'x');
+  assert.deepEqual(a.backups().slice(-1), [{ source: 'day', at: null, level: 1, xp: 0, name: '' }]);
+  assert.ok(!a.backups().some(b => b.source === 'bak'));
+});
+
+test('検品: 本体と bak が無く、ほかの控えだけ残っている時は、新しい記録で始めない（backup）', () => {
+  const keep = JSON.stringify({ ...S.newState(NOW, 'k'), xp: 5000 });
+  for (const key of [DAY, MAIN + '_prev_5']) {
+    const st = STORE.memoryStorage(); st.setItem(key, keep);
+    const a = opened(st);
+    assert.deepEqual([a.first.status, a.get()], ['backup', null]);
+    assert.equal(a.commit(answer({}), NOW).problem, 'gone');
+    assert.deepEqual(dump(st), { [key]: keep });
+    ok(a.restoreFrom(a.backups()[0].source, NOW));
+    assert.equal(a.get().xp, 5000);
+    ok(a.commit(answer({}), NOW));
+    assert.equal(opened(st).first.status, 'ok');
+    // 新しく始めることを選んでも、次の保存で控えが消えない
+    const st2 = STORE.memoryStorage(); st2.setItem(key, keep);
+    const b = opened(st2);
+    ok(b.replace(S.newState(NOW, 'x'), NOW, 'reset'));
+    ok(b.commit(answer({}), NOW)); ok(b.commit(answer({}), at('2026-12-26')));
+    assert.ok(b.backups().some(x => x.xp === 5000), key);
+  }
+  // 控えも読めない時は新しく始める。新しい版の控えなら書かない
+  const st = STORE.memoryStorage(); st.setItem(DAY, 'こわれた');
+  assert.equal(opened(st).first.status, 'new');
+  const st3 = STORE.memoryStorage(); st3.setItem(DAY, '{"v":2}');
+  assert.equal(opened(st3).first.status, 'newer');
+  assert.deepEqual(keysOf(st3), [DAY]);
+});
+
+test('20節: 前の形の記録（fails・furigana が無い）は、壊れ扱いにせず続きから遊べる', () => {
+  const st = STORE.memoryStorage(), a = opened(st);
+  ok(a.commit(answer({}), NOW));
+  const old = saved(st);
+  delete old.settings.furigana;
+  for (const l of Object.values(old.lands)) delete l.fails;
+  st.setItem(MAIN, JSON.stringify(old));
+  const b = opened(st);
+  assert.deepEqual([b.first.status, b.first.fixed, b.get().settings.furigana, b.get().lands.kj.fails], ['ok', [], true, 0]);
+  ok(b.commit(answer({}), NOW));
+  assert.deepEqual([saved(st).xp, corrupts(st).length, saved(st, BAK).xp], [20, 0, 10]);
+});
+
 test('書き出して読み込むと同じ・確かめの答え', () => {
   const a = opened(STORE.memoryStorage());
   a.commit(answer({ solvedBy: 'retry', primes: [2, 3] }), NOW); a.commit(runEnd({ stars: 3 }), NOW);

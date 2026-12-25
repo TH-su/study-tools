@@ -12,6 +12,7 @@ const fakeCore = {
   unlocksAt: l => ({ 2: ['speed'], 3: ['trial'], 5: ['tower'] }[l] || []),
   updateRating: (r, first, d) => { fakeCore.calls.push([r, first, d]); return first ? r + 0.5 : Math.max(1, r - 0.5); },
   isPrime: n => { if (n < 2) return false; for (let i = 2; i * i <= n; i++) if (n % i === 0) return false; return true; },
+  towerStartFloor: r => Math.round(r * 10),   // 20節。平均のちからが渡ることを見る
   CHEST_BONUS: 70,   // 実物と違う数。state が自分の数を持っていないことを見る
   questionKey: q => q.land + ':' + (q.land === 'pf' ? q.n : q.land === 'kj' ? q.t : q.prompt),
   questionRef: q => (q.land === 'pf' ? { land: 'pf', d: q.d, n: q.n } : q.land === 'kj' ? { land: 'kj', d: q.d, t: q.t, form: q.form } : q),
@@ -315,13 +316,22 @@ test('speedEnd: 初勝利・再戦・次の相手・自己ベスト', () => {
 });
 
 /* ---------- 設定・名前 ---------- */
-test('settings と profile', () => {
+test('settings と profile（20節: 名前は12文字まで・ふりがな）', () => {
   let s = run(fresh(), [{ type: 'settings', eid: eid(), patch: { sound: 'off', dailyLimit: 3, cpu: 'nazo', __proto__: { sky: 'day' } } }]);
   assert.deepEqual([s.settings.sound, s.settings.dailyLimit, s.settings.cpu, s.settings.sky], ['off', 3, 'normal', 'auto']);
   s = run(s, [{ type: 'profile', eid: eid(), name: '  ' + '🐣'.repeat(30) }, { type: 'profile', eid: eid(), onboarded: true }]);
-  assert.equal(Array.from(s.name).length, 20);
+  assert.equal(Array.from(s.name).length, 12);
+  assert.equal(S.NAME_MAX, 12);
   assert.equal(s.onboarded, true);
   assert.deepEqual(S.validateState(s, D).fixed, []);
+  assert.equal(s.settings.furigana, true);
+  s = run(s, [{ type: 'settings', eid: eid(), patch: { furigana: false } }]);
+  assert.equal(s.settings.furigana, false);
+  for (const furigana of ['false', 0, null]) assert.equal(apply(s, { type: 'settings', eid: eid(), patch: { furigana } }).applied, false);
+  // 前の上限（20文字）で付けた名前は、切らずに読める。21文字は形が合わない
+  assert.equal(S.validateState({ ...s, name: 'あ'.repeat(20) }, D).state.name, 'あ'.repeat(20));
+  assert.deepEqual(S.validateState({ ...s, name: 'あ'.repeat(20) }, D).fixed, []);
+  assert.deepEqual(S.validateState({ ...s, name: 'あ'.repeat(21) }, D).fixed, ['name']);
 });
 
 /* ---------- レベル ---------- */
@@ -502,13 +512,32 @@ test('時計を先へ進めて戻す', () => {
   assert.equal(run(far, [runEnd({})], S.addDays(T0, 4)).streak.count, 2);
 });
 
-test('日付の変わり目（夜中の前後）と、400日より古い日の片づけ', () => {
+test('日付の変わり目（夜中の前後）と、400件をこえた日の片づけ（検品: 日付の遠さでは消さない）', () => {
   let s = run(fresh(), [runEnd({})], at(T0, 23.99));
   s = run(s, [runEnd({})], at('2026-12-26', 0.01));
   assert.deepEqual(Object.keys(s.days), [T0, '2026-12-26']);
   assert.equal(s.streak.count, 2);
   assert.ok(run(s, [runEnd({})], S.addDays(T0, 400)).days[T0]);
-  assert.equal(run(s, [runEnd({})], S.addDays(T0, 401)).days[T0], undefined);
+  assert.ok(run(s, [runEnd({})], S.addDays(T0, 401)).days[T0]);
+  for (let i = 2; i < 400; i++) s.days[S.addDays(T0, i)] = structuredClone(s.days[T0]);
+  assert.equal(Object.keys(s.days).length, 400);
+  const next = run(s, [runEnd({})], S.addDays(T0, 400));
+  assert.deepEqual([Object.keys(next.days).length, next.days[T0], Boolean(next.days['2026-12-26'])], [400, undefined, true]);
+  const past = run(s, [runEnd({})], '2001-01-01');   // 時計が過去の時も、今日の分は消えない
+  assert.deepEqual([Object.keys(past.days).length, past.days['2001-01-01'].plays], [400, 1]);
+});
+
+test('検品: 時計が大きくずれている間に設定を変えても、日の記録と連続日数は残る', () => {
+  const before = playDays(fresh(), days(30));
+  const set = () => ({ type: 'settings', eid: eid(), patch: { sound: 'low' } });
+  const far = run(before, [set()], S.addDays(T0, 529));   // 500日先
+  for (const d of days(30)) assert.deepEqual(far.days[d], before.days[d]);
+  assert.equal(run(far, [runEnd({})], S.addDays(T0, 30)).streak.count, 31);
+  const past = run(before, [set(), answer({})], '2001-01-01');
+  assert.deepEqual(past.streak, before.streak);
+  const back = run(past, [runEnd({})], S.addDays(T0, 30));   // 時計を直して次の日に遊ぶ
+  assert.equal(back.streak.count, 31);
+  for (const d of days(30)) assert.deepEqual(back.days[d], before.days[d]);
 });
 
 /* ---------- 導く値 ---------- */
@@ -530,6 +559,85 @@ test('nextTarget', () => {
   assert.deepEqual(S.nextTarget(s), { kind: 'stage', land: 'mul', stage: 2 });
   ['pf', 'mul', 'kj'].forEach(clearAll); s.tower.floor = 12;
   assert.deepEqual(S.nextTarget(s), { kind: 'tower', floor: 12 });
+});
+
+test('20節: 課題「リベンジを3問」は、自分で解いた問題だけを数える', () => {
+  let s = withQuests(['review3', 'stage2', 'star3']);
+  const back = solvedBy => answer({ mode: 'review', solvedBy, xp: 0, combo: 0 });
+  s = run(s, [back('shown'), back('shown'), back('shown')]);
+  assert.deepEqual([s.days[T0].quests.prog, s.xp], [{}, 0]);
+  s = run(s, [back('first'), back('retry')]);
+  assert.deepEqual([s.days[T0].quests.prog.review3, s.xp], [2, 0]);
+  s = run(s, [back('retry')]);
+  assert.deepEqual([s.days[T0].quests.done, s.xp], [['review3'], 30]);
+});
+
+test('20節: つまずいた時の案内（fails と練習先）', () => {
+  const lose = o => runEnd({ cleared: false, stars: 0, ...o });
+  let s = quiet(fresh());
+  s = run(s, [runEnd({}), runEnd({ stage: 2 })]);   // open は 3
+  assert.equal(s.lands.pf.open, 3);
+  s = run(s, [lose({ stage: 3 }), lose({ stage: 2 }), lose({ mode: 'trial', stage: 5 }), lose({ land: 'mul' })]);
+  assert.deepEqual([s.lands.pf.fails, s.lands.mul.fails], [1, 1], 'いちばん先のステージの分だけを数える');
+  s.last.land = 'pf';
+  assert.deepEqual(S.nextTarget(s), { kind: 'stage', land: 'pf', stage: 3 });
+  s = run(s, [lose({ stage: 3 })]);
+  assert.deepEqual(S.nextTarget(s), { kind: 'stage', land: 'pf', stage: 2, practice: true, reason: 'stage' });
+  assert.deepEqual(S.summary(s, at(T0), D).next, S.nextTarget(s));
+  s = run(s, [runEnd({ stage: 2 })]);   // その国で何かをクリアしたら、もとの行き先へ
+  assert.deepEqual([s.lands.pf.fails, S.nextTarget(s)], [0, { kind: 'stage', land: 'pf', stage: 3 }]);
+  // ステージ1には手前が無い
+  s = run(s, [lose({ land: 'dl' }), lose({ land: 'dl' }), lose({ land: 'dl' })]);
+  assert.deepEqual([s.lands.dl.fails, S.nextTarget(s)], [3, { kind: 'stage', land: 'dl', stage: 1 }]);
+  // ボス: 5〜7 で★のいちばん少ない所。同じなら番号の大きい方
+  for (const [stars, want] of [[[1, 2, 3], 5], [[2, 1, 1], 7], [[3, 3, 3], 7], [[2, 1, 2], 6]]) {
+    const b = fresh();
+    b.lands.pf.open = 8;
+    stars.forEach((n, i) => { b.lands.pf.stages[5 + i] = { stars: n, clears: 1, chest: 'none' }; });
+    assert.deepEqual(S.nextTarget(run(b, [lose({ stage: 8 }), lose({ stage: 8 })])), { kind: 'stage', land: 'pf', stage: want, practice: true, reason: 'boss' });
+  }
+  // ちからだめしに受かっても 0 に戻る
+  assert.equal(run(s, [runEnd({ land: 'dl', mode: 'trial', stage: 3 })]).lands.dl.fails, 0);
+});
+
+test('20節: 塔は climb の数だけのぼる。塔が開いた時に、ちからの平均からはじめの階を決める', () => {
+  const tower = o => runEnd({ mode: 'tower', land: undefined, stage: undefined, ...o });
+  let r = apply(quiet(fresh()), tower({ floor: 1, climb: 2 }));
+  assert.deepEqual([r.state.tower, find(r, 'towerUp')], [{ floor: 3, best: 2 }, [{ type: 'towerUp', floor: 3, best: 2 }]]);
+  for (const climb of [1, undefined, 0, 9, '2']) assert.deepEqual(apply(r.state, tower({ floor: 3, climb })).state.tower, { floor: 4, best: 3 }, String(climb));
+  assert.deepEqual(apply(r.state, tower({ floor: 3, climb: 2, cleared: false })).state.tower, r.state.tower);
+  // 偽物の core はレベル5（経験値400）で塔が開き、はじめの階は平均×10
+  const strong = { ...quiet(fresh({ xp: 399 })), rating: { pf: 2, mul: 3, dl: 4, kj: 5 } };
+  r = apply(strong, runEnd({ bonusXp: 1 }));
+  assert.ok(find(r, 'unlock').some(x => x.what === 'tower'));
+  assert.deepEqual(r.state.tower, { floor: 35, best: 0 });
+  assert.deepEqual(S.validateState(r.state, D).state.tower, r.state.tower);
+  assert.deepEqual(apply({ ...r.state, rating: strong.rating }, answer({})).state.tower, r.state.tower, '開いた時の1度だけ');
+  assert.deepEqual(apply({ ...strong, tower: { floor: 3, best: 2 } }, runEnd({ bonusXp: 1 })).state.tower, { floor: 3, best: 2 });
+});
+
+test('20節: 数の体のひみつは5つで開き、目はほかの3つが開いたら開く', () => {
+  const s = fresh({ marks: { horn: 5, tail: 4, spot: 9 } });
+  assert.deepEqual(S.secrets(s), {
+    horn: { open: true, count: 5, need: 5 }, tail: { open: false, count: 4, need: 5 }, spot: { open: true, count: 9, need: 5 }, eyes: { open: false, count: 2, need: 3 }
+  });
+  s.marks.tail = S.SECRET_AT;
+  assert.deepEqual(S.secrets(s).eyes, { open: true, count: 3, need: 3 });
+});
+
+test('20節: 勝った強さを残し、次に勧める強さが上がる。前の形の記録は「ふつう」から', () => {
+  const { suggestStrength } = require('../adventure-speed.js');
+  const told = s => suggestStrength(s.speed.rivals[0]);
+  let s = quiet(fresh());
+  assert.equal(told(s), 'easy');
+  s = run(s, [vs({ won: false, strength: 'hard' })]); assert.equal(told(s), 'easy');
+  assert.equal(told(run(s, [vs({})])), 'normal', '強さの分からない勝ち');
+  s = run(s, [vs({ strength: 'easy' })]); assert.equal(told(s), 'normal');
+  s = run(s, [vs({ strength: 'normal' }), vs({ strength: 'easy' }), vs({ strength: 'nazo' })]);
+  assert.deepEqual([told(s), s.speed.rivals[0].beat], ['hard', 'normal']);
+  assert.deepEqual([S.validateState(s, D).fixed, S.validateState(s, D).state], [[], s]);
+  s.speed.rivals[0].beat = 'nazo';
+  assert.deepEqual([S.validateState(s, D).fixed, 'beat' in S.validateState(s, D).state.speed.rivals[0]], [['speed.rivals.0.beat'], false]);
 });
 
 test('rankName・weakList・isRivalOpen', () => {
@@ -567,6 +675,18 @@ test('validateState: 全体が壊れている物', () => {
   }
   const newer = S.validateState({ v: 2, nazo: 1 }, D);
   assert.deepEqual([newer.ok, newer.fatal, newer.newer], [false, false, true]);
+});
+
+test('20節: 前の形の記録（fails・furigana が無い）は、壊れた物と数えずに既定で埋めて読む', () => {
+  const old = run(fresh(), [answer({}), runEnd({ stars: 2 })]);
+  const want = structuredClone(old);
+  delete old.settings.furigana;
+  for (const l of Object.values(old.lands)) delete l.fails;
+  const r = S.validateState(old, D);
+  assert.deepEqual([r.ok, r.fixed, r.state], [true, [], want]);
+  assert.ok(apply(r.state, answer({})).applied);
+  old.settings.furigana = 'yes'; old.lands.kj.fails = -1;
+  assert.deepEqual(S.validateState(old, D).fixed, ['lands.kj.fails', 'settings.furigana']);
 });
 
 test('validateState: 項目だけ直す', () => {
@@ -625,8 +745,8 @@ test('実物: レベルの境目（40 で Lv2）と、国ごとの問題をそ�
   const R = (s, ev, day = T0) => S.applyEvent(s, ev, at(day), { tz: 540 });
   let r = R(fresh({ xp: 39 }), answer({ xp: 1 }));
   assert.deepEqual(r.rewards.filter(x => x.type !== 'quest'), [{ type: 'xp', n: 1 }, { type: 'levelup', from: 1, to: 2 }, { type: 'unlock', what: 'speed' }]);
-  // 1つの出来事で上がれるだけ上がり、称号・姿・開く物が core の表と合う
-  r = R(fresh({ xp: core.totalForLevel(12) - 1 }), answer({ xp: 1 }));
+  // 1つの出来事で上がれるだけ上がり、称号・姿（20節: 3番目の姿はレベル10）・開く物が core の表と合う
+  r = R(fresh({ xp: core.totalForLevel(10) - 1 }), answer({ xp: 1 }));
   assert.deepEqual(find(r, 'evolve'), [{ type: 'evolve', from: 2, to: 3 }]);
   r = R(fresh({ xp: core.totalForLevel(5) - 1 }), answer({ xp: 1 }));
   assert.equal(find(r, 'title')[0].no, core.titleFor(5).no);
@@ -650,4 +770,35 @@ test('実物: レベルの境目（40 で Lv2）と、国ごとの問題をそ�
   // 対戦の経験値は speed の式のまま
   r = R(quiet(fresh()), vs({ rival: 2, shards: 10, stars: 3 }));
   assert.equal(find(r, 'xp')[0].n, speed.speedXp({ mode: 'vs', rival: 2, shards: 10, won: true, firstWin: true, replayHalf: false }));
+});
+
+test('20節: 全問まちがい役は、4つの国で何も開かず、経験値0・レベル1のまま（どの日のクエストでも）', () => {
+  const core = require('../adventure-core.js');
+  const ctx = { kotowaza: require('../kotowaza-data.js') }, rng = core.makeRng(31);
+  const drawn = new Set();
+  for (let i = 0; i < 30; i++) {
+    let s = fresh();
+    const now = at(S.addDays(T0, i));
+    for (let round = 0; round < 3; round++) for (const land of core.LANDS) {
+      const stage = s.lands[land].open;
+      let trip = core.startRun({ mode: 'stage', land, stage });
+      const send = ev => { const r = S.applyEvent(s, { eid: eid(), ...ev }, now, { tz: 540 }); assert.ok(r.applied); s = r.state; };
+      while (!core.runSummary(trip).done) {
+        trip = core.runAnswer(core.runNextQuestion(trip, rng, ctx), { solvedBy: 'shown' });
+        const got = trip.results.at(-1);
+        send({ type: 'answer', mode: 'stage', land, d: got.d, solvedBy: 'shown', xp: got.xp, combo: got.combo, q: got.q, primes: got.q.factors || [], kira: got.kira, card: got.q.t });
+      }
+      const end = core.runSummary(trip);
+      send({ type: 'runEnd', mode: 'stage', land, stage, cleared: end.cleared, stars: end.stars, bonusXp: end.bonusXp, comboMax: end.comboMax, ms: 60000 });
+    }
+    const m = S.summary(s, now, { tz: 540 });
+    m.quests.forEach(q => drawn.add(q.id));
+    assert.deepEqual([m.xp, m.level], [0, 1], m.quests.map(q => q.id).join());
+    for (const l of Object.values(s.lands)) {
+      assert.deepEqual([l.open, l.fails], [1, 3]);
+      assert.ok(Object.values(l.stages).every(st => st.stars === 0 && st.clears === 0 && st.chest === 'none'));
+    }
+    assert.equal(s.tower.floor, 1);
+  }
+  assert.ok(drawn.has('lands2'), 'ちがう国の課題が出た日も確かめる');
 });

@@ -21,14 +21,17 @@
 //     primes その数の素因数（同じ素数が2つなら2つ並べる＝core の q.factors）
 //     primes・kira・marks は、解き方を見せた時（shown）は数えない。marks は「その印を持つ生き物だったか」の真偽
 //     card   ことわざの見出し。正解した時（first・retry）だけ札に数える
-//   {type:'runEnd', eid:'<runId>:end', mode:'stage'|'trial'|'tower'|'review', land, stage, floor, cleared, stars, bonusXp, comboMax, ms}
+//   {type:'runEnd', eid:'<runId>:end', mode:'stage'|'trial'|'tower'|'review', land, stage, floor, cleared, stars, climb, bonusXp, comboMax, ms}
 //     stage・trial は land と stage が要る（trial の stage は「受けた先」）。tower は floor が要る。
+//     climb は塔でのぼる階（runSummary の climb・1 か 2。クリアしたのに無い時は1階）
+//     stage で、いちばん先のステージ（open）をクリアできなければ lands[land].fails を1つ増やし、その国で何かをクリアしたら 0 に戻す
 //     bonusXp は計算済みのおまけ（runSummary の bonusXp）。とちゅうでやめた時は送らない（終えた回数に数えるため）
-//   {type:'speedEnd', eid, mode:'vs', rival:0..7, shards, won, stars, ms} ／ {…, mode:'solo', level:1..8, shards, ms}
+//   {type:'speedEnd', eid, mode:'vs', rival:0..7, strength, shards, won, stars, ms} ／ {…, mode:'solo', level:1..8, shards, ms}
 //     経験値はここで決める。solo も1日の回数と連続日数に数える（クエストの「1回 かとう」は vs だけ）
+//     strength（'easy'|'normal'|'hard'）は、勝った中でいちばん強い物を speed.rivals[i].beat に残す（ADV_SPEED.suggestStrength が読む。省いてもよい）
 //   {type:'chest', eid, land, stage, solved}      ready のたからばこだけ開く。おまけ（core の CHEST_BONUS）はここで足すので、chest では runEnd を送らない
 //   {type:'settings', eid, patch}                 決まった値だけ通す
-//   {type:'profile', eid, name, onboarded}        どちらか片方でもよい。name は20文字まで
+//   {type:'profile', eid, name, onboarded}        どちらか片方でもよい。name は NAME_MAX（12）文字まで（前の上限の20文字までの名前は、切らずに読む）
 //
 // rewards（起きた順。1つの出来事で増えた経験値 ＝ xp.n ＋ quest.xp の合計 ＋ questAll.xp）
 //   {type:'xp',n} {type:'zukan',kind:'prime'|'card',key} {type:'kira',p} {type:'secret',mark} {type:'graduate',id}
@@ -46,6 +49,8 @@
 //    today:{xp,solved,first,plays,ms}, next, limitReached, rank, weak}
 //   title・form は core の titleFor・companionFormFor の答えのまま。streak.today は今日の分が済んだか、broken は切れて 0 に見える時
 // nextTarget(state) → {kind:'stage',land,stage} ／ {kind:'tower',floor}
+//   続けて2回クリアできなかった国では練習先 {kind:'stage',land,stage,practice:true,reason:'boss'|'stage'}（ふだんは practice・reason の項目が無い）
+// secrets(state) → {horn,tail,spot,eyes}（各 {open,count,need}。eyes の count は開いた数で、need は3） ／ NAME_MAX ／ SECRET_AT
 // reviewDue(state, now, deps?) → 期限の来たリベンジ [{id,land,d,q,due,step}]
 //   q は core の questionRef の形。startRun へは questions: 一覧.map(r => r.q) で渡す
 // cardRank(card) → 0 まだ・1 銅・2 銀・3 金     rankName(state) → 腕前の呼び名
@@ -65,16 +70,21 @@
   const TICKET_MAX = 2, TICKET_EVERY = 7;
   const MILESTONES = [3, 7, 14, 30, 50, 100];
   const SECRET_AT = 5, QUEST_XP = 30, QUEST_ALL_XP = 50, QUESTS_A_DAY = 3;
-  const NAME_MAX = 20, KEY_MAX = 60, EID_MAX = 200, QUESTION_CHARS_MAX = 4000;
+  const NAME_MAX = 12;
+  const NAME_READ_MAX = 20;   // 前の上限で付けた名前は、切らずに読む
+  const KEY_MAX = 60, EID_MAX = 200, QUESTION_CHARS_MAX = 4000;
   const MARKS = ['horn', 'tail', 'spot'];
   const SOLVED = ['first', 'retry', 'shown'];
+  const STRENGTHS = ['easy', 'normal', 'hard'];   // 弱い順
+  const STUCK_AT = 2;   // 続けてこの回数クリアできなかったら、手前の練習先を勧める
   const CHEST = ['none', 'ready', 'done'];
   const ANSWER_MODES = ['stage', 'trial', 'tower', 'review', 'chest'];
   const RUN_MODES = ['stage', 'trial', 'tower', 'review'];
   // 並びの先頭が既定ではない。既定は newState にある
   const SETTINGS = {
     sound: ['off', 'low', 'mid'], motion: ['full', 'reduced'], sky: ['auto', 'day', 'night'],
-    cpu: ['easy', 'normal', 'hard'], dailyLimit: [0, 3, 5, 10], breakMin: [0, 15, 20, 30]
+    cpu: ['easy', 'normal', 'hard'], dailyLimit: [0, 3, 5, 10], breakMin: [0, 15, 20, 30],
+    furigana: [true, false]
   };
 
   // クエストの定義はこの表だけ。
@@ -135,7 +145,7 @@
     for (const land of LANDS) {
       const stages = {};
       for (let s = 1; s <= STAGES; s++) stages[s] = { stars: 0, clears: 0, chest: 'none' };
-      lands[land] = { open: 1, stages };
+      lands[land] = { open: 1, fails: 0, stages };
     }
     return {
       v: 1, saveId, createdAt: now, name: '', onboarded: false, xp: 0,
@@ -149,7 +159,7 @@
       streak: { count: 0, last: '', tickets: 1, best: 0 },
       speed: { rivals: {}, soloBest: {} },
       stats: { pf: {}, mul: {}, dl: {}, kj: {} },
-      settings: { sound: 'mid', motion: 'full', sky: 'auto', cpu: 'normal', dailyLimit: 0, breakMin: 20 },
+      settings: { sound: 'mid', motion: 'full', sky: 'auto', cpu: 'normal', dailyLimit: 0, breakMin: 20, furigana: true },
       applied: []
     };
   }
@@ -175,6 +185,8 @@
     const count = (o, key, dflt, where, max) => pick(o, key, x => isInt(x, 0, max || COUNT_MAX), dflt, where);
     const flag = (o, key, dflt, where) => pick(o, key, x => typeof x === 'boolean', dflt, where);
     const oneOf = (o, key, list, dflt, where) => pick(o, key, x => list.includes(x), dflt, where);
+    // 後から足した項目。無いのは前の形の記録なので、直した物に数えず既定で埋める
+    const added = (o, key, dflt, read) => (own(o, key) === undefined ? dflt : read());
     const child = (o, key, where) => pick(o, key, isObj, {}, where);
     // 名前つきの集まり。名前か中身の合わない物だけを外す（read が null を返したら外す）
     const table = (o, key, where, keyOk, read) => {
@@ -196,7 +208,7 @@
 
     const base = newState(0, '');
     const s = newState(count(obj, 'createdAt', 0, '', Number.MAX_SAFE_INTEGER), pick(obj, 'saveId', x => isKey(x, KEY_MAX), 'fixed', ''));
-    s.name = pick(obj, 'name', x => typeof x === 'string' && Array.from(x).length <= NAME_MAX, '', '');
+    s.name = pick(obj, 'name', x => typeof x === 'string' && Array.from(x).length <= NAME_READ_MAX, '', '');
     s.onboarded = flag(obj, 'onboarded', false, '');
     s.xp = Math.floor(Math.min(Math.max(xp, 0), COUNT_MAX));
     if (s.xp !== xp) fixed.push('xp');
@@ -217,6 +229,7 @@
       }
       // open だけが壊れた時に、クリアした先が閉まらないようにする
       s.lands[land].open = Math.max(reached, pick(l, 'open', x => isInt(x, 1, STAGES), 1, at));
+      s.lands[land].fails = added(l, 'fails', 0, () => count(l, 'fails', 0, at));
     }
     s.last.land = oneOf(child(obj, 'last', ''), 'land', LANDS, 'pf', 'last.');
     const tower = child(obj, 'tower', '');
@@ -263,9 +276,10 @@
       tickets: count(streak, 'tickets', 1, 'streak.', TICKET_MAX), best: count(streak, 'best', 0, 'streak.')
     };
     const speed = child(obj, 'speed', '');
-    s.speed.rivals = table(speed, 'rivals', 'speed.', k => isIndexKey(k, 0, RIVAL_COUNT - 1), (r, w) => ({
-      wins: count(r, 'wins', 0, w), losses: count(r, 'losses', 0, w), stars: count(r, 'stars', 0, w, 3)
-    }));
+    s.speed.rivals = table(speed, 'rivals', 'speed.', k => isIndexKey(k, 0, RIVAL_COUNT - 1), (r, w) => {
+      const beat = added(r, 'beat', null, () => oneOf(r, 'beat', STRENGTHS, null, w));
+      return { wins: count(r, 'wins', 0, w), losses: count(r, 'losses', 0, w), stars: count(r, 'stars', 0, w, 3), ...(beat && { beat }) };
+    });
     const solo = child(speed, 'soloBest', 'speed.');
     for (const k of Object.keys(solo)) {
       if (isIndexKey(k, 1, SOLO_LEVELS)) s.speed.soloBest[k] = count(solo, k, 0, 'speed.soloBest.');
@@ -279,7 +293,10 @@
       });
     }
     const settings = child(obj, 'settings', '');
-    for (const k of Object.keys(SETTINGS)) s.settings[k] = oneOf(settings, k, SETTINGS[k], base.settings[k], 'settings.');
+    for (const k of Object.keys(SETTINGS)) {
+      const read = () => oneOf(settings, k, SETTINGS[k], base.settings[k], 'settings.');
+      s.settings[k] = k === 'furigana' ? added(settings, k, base.settings[k], read) : read();
+    }
     s.applied = rows(obj, 'applied', '', x => (isKey(x, EID_MAX) ? x : null)).slice(-APPLIED_MAX);
     return { ok: true, state: s, fatal: false, newer: false, fixed };
   }
@@ -348,12 +365,13 @@
   }
 
   function rollDay(s, today, core) {
-    // 時計が大きく進んだ後に戻された時、連続日数とリベンジが先の日付に縛られないようにする
-    if (s.streak.last && dayDiff(s.streak.last, today) >= 2) s.streak.last = today;
+    // 時計が大きく進んだ後に戻された時、リベンジが先の日付に縛られないようにする
     const latest = addDays(today, REVIEW_GAPS[REVIEW_GAPS.length - 1]);
     for (const r of s.review) if (r.due > latest) r.due = latest;
-    for (const k of Object.keys(s.days)) if (dayDiff(today, k) > DAYS_KEEP) delete s.days[k];
     if (!own(s.days, today)) s.days[today] = newDay();
+    // 時計がずれている時に消しすぎないよう、日付の遠さでなく件数で片づける
+    const others = Object.keys(s.days).filter(k => k !== today).sort();
+    for (const k of others.slice(0, Math.max(0, others.length + 1 - DAYS_KEEP))) delete s.days[k];
     const quests = s.days[today].quests;
     if (quests.ids.length !== QUESTS_A_DAY || !quests.ids.every(questOf)) s.days[today].quests = { ids: pickQuests(s, today, core), prog: {}, done: [], all: false };
   }
@@ -416,6 +434,9 @@
   }
   function countStreak(c) {
     const st = c.s.streak;
+    // 先へ進んでいた時計が戻された後、連続日数が先の日付に縛られないようにする。直すのは遊びを終えた時だけ
+    // （時計がずれている間に設定を変えただけで last が動くと、時計を直した時に連続が切れる）
+    if (st.last && dayDiff(st.last, c.today) >= 2) st.last = c.today;
     const plan = streakPlan(st, c.today);
     if (!plan) return;
     st.tickets -= plan.ticketUsed;
@@ -464,7 +485,7 @@
       }
       if (first) questAdd(c, 'first10');
       quest(c, 'combo5', amount(ev.combo, COUNT_MAX));
-      if (review) questAdd(c, 'review3');
+      if (review && !shown) questAdd(c, 'review3');   // 解き方を見ただけでは進まない
       return true;
     },
 
@@ -479,13 +500,18 @@
       giveXp(c, amount(ev.bonusXp, EVENT_XP_MAX));
       if (onMap) {
         s.last.land = ev.land;
-        if (!day.lands.includes(ev.land)) day.lands.push(ev.land);
+        // 全部まちがえても経験値が入らないよう、クリアした国だけを数える
+        if (cleared && !day.lands.includes(ev.land)) day.lands.push(ev.land);
+        const l = s.lands[ev.land];
+        if (cleared) l.fails = 0;
+        else if (mode === 'stage' && ev.stage === l.open) l.fails = Math.min(l.fails + 1, COUNT_MAX);
       }
       if (mode === 'stage' && cleared) clearStage(c, ev);
       if (mode === 'trial' && cleared) openStage(c, ev.land, ev.stage);
       if (mode === 'tower' && cleared) {
-        const floor = Math.max(s.tower.floor, Math.min(ev.floor + 1, FLOOR_MAX));
-        s.tower.best = Math.max(s.tower.best, ev.floor);
+        const reached = Math.min(ev.floor + (ev.climb === 2 ? 2 : 1), FLOOR_MAX);
+        const floor = Math.max(s.tower.floor, reached);
+        s.tower.best = Math.max(s.tower.best, reached - 1);   // とびのぼりで通りこした階も、のぼった階に数える
         if (floor > s.tower.floor) rewards.push({ type: 'towerUp', floor, best: s.tower.best });
         s.tower.floor = floor;
         questAdd(c, 'tower1');
@@ -517,6 +543,7 @@
       if (won) {
         rival.wins += 1;
         rival.stars = Math.max(rival.stars, amount(ev.stars, 3));
+        if (STRENGTHS.indexOf(ev.strength) > STRENGTHS.indexOf(rival.beat)) rival.beat = ev.strength;
       } else rival.losses += 1;
       if (firstWin && ev.rival + 1 < RIVAL_COUNT) rewards.push({ type: 'unlock', what: 'rival', rival: ev.rival + 1 });
       countStreak(c);
@@ -610,7 +637,11 @@
     const c = { s, day: s.days[today], today, rewards: [], core, deps };
     if (!HANDLERS[ev.type](c, ev)) return nothing;
     s.applied = [...s.applied, ev.eid].slice(-APPLIED_MAX);
-    return { state: s, rewards: [...c.rewards, ...levelRewards(core, state.xp, s.xp)], applied: true };
+    const levels = levelRewards(core, state.xp, s.xp);
+    if (levels.some(r => r.type === 'unlock' && r.what === 'tower') && s.tower.best === 0) {
+      s.tower.floor = core.towerStartFloor(LANDS.reduce((sum, land) => sum + s.rating[land], 0) / LANDS.length);
+    }
+    return { state: s, rewards: [...c.rewards, ...levels], applied: true };
   }
 
   /* ---------- 導く値 ---------- */
@@ -627,12 +658,28 @@
     return dueOn(s, today);
   }
 
+  // つまずいている時の練習先。つまずいていない時と、手前の無いステージ1では null
+  function practiceFor({ open, fails, stages }, land) {
+    if (fails < STUCK_AT || open === 1) return null;
+    const isBoss = open === STAGES;
+    const stage = isBoss ? [7, 6, 5].reduce((a, b) => (stages[b].stars < stages[a].stars ? b : a)) : open - 1;
+    return { kind: 'stage', land, stage, practice: true, reason: isBoss ? 'boss' : 'stage' };
+  }
   function nextTarget(state) {
     const left = land => state.lands[land].stages[state.lands[land].open].clears === 0;
-    const go = land => ({ kind: 'stage', land, stage: state.lands[land].open });
+    const go = land => practiceFor(state.lands[land], land) || { kind: 'stage', land, stage: state.lands[land].open };
     if (left(state.last.land)) return go(state.last.land);
     const rest = LANDS.filter(left).sort((a, b) => state.lands[a].open - state.lands[b].open);   // 同じなら LANDS の順のまま
     return rest.length ? go(rest[0]) : { kind: 'tower', floor: state.tower.floor };
+  }
+
+  // 「数の体のひみつ」の開き具合。目のひみつは、ほかの3つが開いたら開く
+  function secrets(state) {
+    const out = {};
+    for (const m of MARKS) out[m] = { open: state.marks[m] >= SECRET_AT, count: state.marks[m], need: SECRET_AT };
+    const count = MARKS.filter(m => out[m].open).length;
+    out.eyes = { open: count === MARKS.length, count, need: MARKS.length };
+    return out;
   }
 
   const cardRank = card => (!card || card.seen < 1 ? 0 : Math.min(3, Math.max(1, card.first)));
@@ -698,7 +745,7 @@
 
   const api = {
     newState, validateState, dayKey, addDays, dayDiff, applyEvent,
-    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, QUESTS
+    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, QUESTS, NAME_MAX, SECRET_AT
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_STATE = api;

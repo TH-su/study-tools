@@ -10,6 +10,8 @@
 //   'ok'          読めた（fixed は形が合わず既定へ戻した項目の名前。ふつうは空）
 //   'restored'    本体が壊れていた（または本体だけ無かった）ので、1つ前の控えから戻して書いた
 //   'corrupt'     どちらも読めない。何も書き換えない（壊れた中身の写しだけ残す）。state は null
+//   'backup'      本体と1つ前の控えが無く、ほかの控え（day・prev）だけが残っている。何も書かない。state は null
+//                 画面は backups() を見せて選んでもらい restoreFrom、または replace(newState(…), now, 'reset') で新しく始める
 //   'newer'       新しい版の保存。書かない。state は null
 //   'unavailable' storage が使えない。state は新しい物で、この画面の間だけ遊べる
 // get() → 今の state（読めていない時は null）
@@ -19,7 +21,7 @@
 //     'full'     書けなかった。出来事はメモリの中では当たっていて（applied:true）、次の commit で先に書く。遊び続けてよい
 //     'conflict' ほかのタブがやり直し・読み込みをした。当てずに読み直した（state は新しい記録）。
 //                画面は遊びを中断してホームへ戻す（続けると、前の記録の問題の結果が新しい記録に入る）
-//     'gone'     起動した後に、保存が空か壊れた形に変わった（または open が 'corrupt'）。書かない。
+//     'gone'     起動した後に、保存が空か壊れた形に変わった（または open が 'corrupt'・'backup'）。書かない。
 //                メモリの分は残るので replace(get(), now, 'restore') で書き直せる
 //     'newer'    新しい版の保存になっていた。書かない
 //   dropped 'conflict' の時に、書けずに貯めていて捨てた出来事の数（ほかは 0）
@@ -28,7 +30,10 @@
 // replace(state, now, why:'reset'|'import'|'restore') → {ok, state, problem:null|'invalid'|'full'|'newer'}
 //   丸ごと置き換える（新しい saveId・やりかけは消す）。前の版を prev に残せない時は置き換えない
 //   storage が使えない間（open が 'unavailable'）は、メモリの中だけ置き換えて problem:'full'
-// restoreFrom('bak'|'day'|'prev', now) → replace と同じ形（無い・読めない時は problem:'none'）。prev は新しい方。now を忘れると 'invalid'
+//   why が 'restore' の時は、前の版を残すためにほかの控えを消さない（'reset'・'import' は prev を2つまでに片づける）
+// backups() → [{source, at, level, xp, name}]   読める控えの全部。新しい順。source はそのまま restoreFrom へ渡す（'bak'・'day'・'prev:<時刻>'）
+//   at は控えを取った時刻の ms（分からない時は null で、いちばん後ろ）
+// restoreFrom(source, now) → replace と同じ形（無い・読めない時は problem:'none'）。'prev' は prev の中でいちばん新しい物。now を忘れると 'invalid'
 // exportText() → 書き出す文字（JSON。state が無い時は ''）
 // importCheck(text) → {ok, state, lessXp, error:null|'json'|'shape'|'newer'}   lessXp は経験値が今より少ない時
 // session.get() → 控えた物か null ／ session.set(obj)・session.clear() → {ok, problem}
@@ -42,17 +47,20 @@
 
   const MAIN = 'adv_state_v1';
   const BAK = MAIN + '_bak', DAY = MAIN + '_day';
+  const TIMES = MAIN + '_times';   // bak・day を取った時刻 {bak, day}
   const PREV = MAIN + '_prev_', CORRUPT = MAIN + '_corrupt_';
   const PREV_KEEP = 2, CORRUPT_KEEP = 3;
   const SESSION = 'adv_session_v1', VIEW = 'advcfg_view';
   const VIEWS = ['home', 'map', 'play', 'zukan', 'tower', 'speed', 'settings', 'parent', 'onboard'];
 
-  function stateOf(deps) {
-    if (deps && deps.state) return deps.state;
-    if (root && root.ADV_STATE) return root.ADV_STATE;
-    if (typeof require === 'function') return require('./adventure-state.js');
-    throw new Error('adventure-state.js が読み込まれていません');
+  function part(given, globalName, file) {
+    if (given) return given;
+    if (root && root[globalName]) return root[globalName];
+    if (typeof require === 'function') return require(file);
+    throw new Error(file + ' が読み込まれていません');
   }
+  const stateOf = deps => part(deps && deps.state, 'ADV_STATE', './adventure-state.js');
+  const coreOf = deps => part(deps && deps.core, 'ADV_CORE', './adventure-core.js');
 
   function memoryStorage() {
     const items = new Map();
@@ -116,15 +124,34 @@
         return null;
       }
     }
+    // 時計が戻されていても、今の分がいちばん新しい名前になるようにする
+    const stampAfter = (prefix, keys, now) => Math.max(Math.floor(now), keys.length ? Number(keys[0].slice(prefix.length)) + 1 : 0);
     // 時刻つきの名前で残し、多い分は古い物から消す。残せたら true
     function keep(prefix, text, now, max) {
       const keys = stamped(prefix);
       if (!keys) return false;
       if (keys.some(k => read(k).text === text)) return true;   // 同じ中身で古い退避を押し出さない
-      // 時計が戻されていても、今の分がいちばん新しい名前になるようにする
-      const newest = keys.length ? Number(keys[0].slice(prefix.length)) : 0;
-      if (!write(prefix + Math.max(Math.floor(now), newest + 1), text)) return false;
+      if (!write(prefix + stampAfter(prefix, keys, now), text)) return false;
       keys.slice(max - 1).forEach(remove);
+      return true;
+    }
+
+    // 記録の番号だけが違う物は、同じ記録と見る（控えから戻すたびに番号が新しくなるため）
+    function sameRecord(a, b) {
+      const body = text => {
+        const r = parse(text);
+        return r.kind === 'ok' ? JSON.stringify({ ...r.state, saveId: '' }) : text;
+      };
+      return a === b || body(a) === body(b);
+    }
+    // 置き換える前の版を残す。同じ記録の控えがもうあれば、増やさず新しい時刻へ移す。残せたら true
+    function keepPrev(text, now, max) {
+      const keys = stamped(PREV);
+      if (!keys) return false;
+      const twins = keys.filter(k => sameRecord(read(k).text, text));
+      if (!write(PREV + stampAfter(PREV, keys, now), text)) return false;
+      twins.forEach(remove);
+      keys.filter(k => !twins.includes(k)).slice(max - 1).forEach(remove);
       return true;
     }
 
@@ -167,6 +194,10 @@
 
       const old = parse(bak.text);
       if (cur.kind === 'none' && old.kind === 'none') {
+        // ほかの控えだけが残っている時に新しく始めると、次の保存でその控えを上書きしてしまう
+        const rest = copies().map(c => c.kind);
+        if (rest.includes('ok')) return result('backup', null);
+        if (rest.includes('newer')) return result('newer', null);
         const s = fresh();
         neverSaved = !write(MAIN, JSON.stringify(s));
         return result(neverSaved ? 'unavailable' : 'new', s);
@@ -205,7 +236,34 @@
       const today = stateOf(deps).dayKey(now, deps && deps.tz);
       const firstToday = !Object.prototype.hasOwnProperty.call(cur.state.days, today);   // その日の出来事は必ず days[今日] を作る
       const dayOk = !firstToday || write(DAY, cur.text);
-      return write(BAK, cur.text) && dayOk;
+      const bakOk = write(BAK, cur.text);
+      const times = readTimes();
+      if (firstToday && dayOk) times.day = now;
+      if (bakOk) times.bak = now;
+      write(TIMES, JSON.stringify(times));   // 書けなくても控えは使える（一覧の時刻が分からないだけ）
+      return bakOk && dayOk;
+    }
+    function readTimes() {
+      let box = null;
+      try {
+        box = JSON.parse(read(TIMES).text);
+      } catch (e) {
+        box = null;   // 読めない時刻は、無いのと同じ
+      }
+      const at = k => (box && Number.isFinite(box[k]) ? box[k] : null);
+      return { bak: at('bak'), day: at('day') };
+    }
+    // 本体のほかに残っている控え全部（読めない物も kind で返す）
+    function copies() {
+      const times = readTimes();
+      const prevs = (stamped(PREV) || []).map(k => ({ source: 'prev:' + k.slice(PREV.length), key: k, at: Number(k.slice(PREV.length)) }));
+      return [{ source: 'bak', key: BAK, at: times.bak }, { source: 'day', key: DAY, at: times.day }, ...prevs]
+        .map(c => ({ ...c, ...parse(read(c.key).text) }));
+    }
+    function backups() {
+      if (!storage) return [];
+      return copies().filter(c => c.kind === 'ok').sort((a, b) => (b.at || 0) - (a.at || 0))
+        .map(({ source, at, state: s }) => ({ source, at, level: coreOf(deps).levelFromXp(s.xp).level, xp: s.xp, name: s.name }));
     }
 
     function commit(ev, now) {
@@ -269,10 +327,17 @@
       const cur = main.ok ? parse(main.text) : { kind: 'none' };
       if (cur.kind === 'newer') return no('newer');
 
-      if (cur.kind === 'ok' && !keep(PREV, cur.text, now, PREV_KEEP)) return no('full');
+      // 控えから戻す時は、ほかの控えを押し出さない（まちがった読み込みを重ねた後でも、元の記録を選べるように）
+      const max = why === 'restore' ? Infinity : PREV_KEEP;
+      if (cur.kind === 'ok' && !keepPrev(cur.text, now, max)) return no('full');
       if (cur.kind === 'broken' && !keep(CORRUPT, main.text, now, CORRUPT_KEEP)) return no('full');
       // 保存が消えた・壊れた後は、メモリにある分が最後の正しい版
-      if (cur.kind !== 'ok' && state && !neverSaved && !keep(PREV, JSON.stringify(state), now, PREV_KEEP)) return no('full');
+      if (cur.kind !== 'ok' && state && !neverSaved && !keepPrev(JSON.stringify(state), now, max)) return no('full');
+      // 控えだけが残っていた時。次の保存が day を上書きするので、その前に移しておく
+      if (status === 'backup') {
+        const day = parse(read(DAY).text);
+        if (day.kind === 'ok' && !keepPrev(day.text, now, Infinity)) return no('full');
+      }
       const written = main.ok && write(MAIN, JSON.stringify(next));
       if (!written && !neverSaved) return no('full');
       adopt(next);
@@ -284,11 +349,8 @@
     }
 
     function restoreFrom(source, now) {
-      const newestPrev = () => (stamped(PREV) || [])[0];
-      const key = { bak: () => BAK, day: () => DAY, prev: newestPrev }[source];
-      const name = key && key();
-      const found = name ? parse(read(name).text) : { kind: 'none' };
-      if (found.kind !== 'ok') return { ok: false, state, problem: 'none' };
+      const found = storage && copies().find(c => c.source === source || (source === 'prev' && c.source.startsWith('prev:')));
+      if (!found || found.kind !== 'ok') return { ok: false, state, problem: 'none' };
       return replace(found.state, now, 'restore');
     }
 
@@ -344,7 +406,7 @@
       set: name => (VIEWS.includes(name) ? wrote(write(VIEW, name)) : { ok: false, problem: 'invalid' })
     };
 
-    return { open, get: () => state, commit, pending: () => queue.length, replace, restoreFrom, exportText, importCheck, session, viewName, externalChange };
+    return { open, get: () => state, commit, pending: () => queue.length, replace, backups, restoreFrom, exportText, importCheck, session, viewName, externalChange };
   }
 
   const api = { ...create(), create, memoryStorage };

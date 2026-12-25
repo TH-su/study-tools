@@ -399,16 +399,16 @@ test('むずかしい段のことわざは、作り直しても まぎらわし�
 });
 
 /* ---------- 経験値・レベル・ちから ---------- */
-test('1問の経験値', () => {
+test('1問の経験値（20節: 解き方を見た問題は 0）', () => {
   const xp = o => CORE.xpForAnswer(Object.assign({ d: 3, attempt: 'first', combo: 1 }, o));
   assert.equal(xp({}), 20);
   assert.equal(xp({ attempt: 'retry', combo: 0 }), 10);
-  assert.equal(xp({ attempt: 'shown', combo: 0 }), 2);
+  for (let d = 1; d <= 12; d++) assert.equal(xp({ d, attempt: 'shown', combo: 0 }), 0);
   assert.deepEqual([2, 3, 4, 5, 9, 10, 30].map(combo => xp({ combo })), [20, 22, 22, 24, 24, 26, 26]);
   assert.equal(xp({ review: true }), 30);
   assert.equal(xp({ replayHalf: true }), 10);
   assert.equal(xp({ kira: true }), 40);
-  assert.equal(xp({ kira: true, attempt: 'shown', combo: 0 }), 2);
+  assert.equal(xp({ kira: true, review: true, attempt: 'shown', combo: 0 }), 0);
   assert.throws(() => xp({ attempt: 'first?' }));
   for (const attempt of ['first', 'retry']) for (let d = 2; d <= 12; d++) assert.ok(xp({ d, attempt }) > xp({ d: d - 1, attempt }));
   assert.equal(CORE.clearBonus({ d: 1 }), 30);
@@ -432,11 +432,11 @@ test('レベルは T(L)=10(L−1)(L+2) で単調・上限99', () => {
   for (const bad of [-5, NaN, undefined]) assert.equal(CORE.levelFromXp(bad).level, 1);
 });
 
-test('称号・相棒の姿・開く物', () => {
+test('称号・相棒の姿（20節: 進化は 1・4・10・18・28・40）・開く物', () => {
   assert.deepEqual(CORE.TITLES.map(t => t.level), [1, 5, 10, 15, 20, 30, 40, 50, 65, 80, 99]);
   assert.equal(new Set(CORE.TITLES.map(t => t.name)).size, 11);
   assert.deepEqual([1, 4, 5, 98, 99].map(L => CORE.titleFor(L).no), [1, 1, 2, 10, 11]);
-  assert.deepEqual([1, 4, 5, 11, 12, 25, 45, 69, 70, 99].map(CORE.companionFormFor), [1, 1, 2, 2, 3, 4, 5, 5, 6, 6]);
+  assert.deepEqual([1, 3, 4, 9, 10, 17, 18, 27, 28, 39, 40, 99].map(CORE.companionFormFor), [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]);
   assert.deepEqual([1, 2, 3, 4, 5].map(CORE.unlocksAt), [[], ['speed'], ['trial'], [], ['tower']]);
 });
 
@@ -504,7 +504,8 @@ test('★・経験値・おまけ・1問ごとの値', () => {
   assert.equal(perfect.xp, perfect.answersXp + 40);
   assert.equal(sum([F, F, F, F, F, R]).stars, 2);
   assert.equal(sum([F, F, F, F, R, R]).stars, 1, '4/6 は70%に足りない');
-  assert.equal(sum(times(6, S)).stars, 1);
+  // 20節: 全部の解き方を見た時は、★もクリアも無い
+  assert.deepEqual([sum(times(6, S)).cleared, sum(times(6, S)).stars, sum(times(6, S)).xp], [false, 0, 0]);
   const half = sum([F, F, F]);
   assert.deepEqual([half.done, half.cleared, half.stars, half.bonusXp, half.answersXp], [false, false, 0, 0, 50]);
   const run = play({ mode: 'stage', land: 'mul', stage: 2 }, [F, F, R, F], rng);
@@ -560,15 +561,123 @@ test('ちからだめし・たからばこ・リベンジ', () => {
   assert.deepEqual(CORE.runSummary(review).items.missed, [refs[1]]);
 });
 
-test('塔: 教科を順ぐり・段は r の四捨五入・5階ごとの番人は+1・3問で次の階', () => {
+test('ステージのクリア（20節）: いっぱつが半分以上で、解き方を見たのが 1/3 以下', () => {
+  const rng = CORE.makeRng(21);
+  const sum = (land, outs) => CORE.runSummary(play({ mode: 'stage', land, stage: 3 }, outs, rng));
+  const cases = [
+    ['mul', [F, F, F, R, S, S], true], ['mul', [F, F, F, S, S, S], false], ['mul', [F, F, R, R, R, R], false],
+    ['kj', [...times(4, F), R, R, S, S], true], ['kj', [...times(5, F), S, S, S], false], ['kj', [...times(3, F), ...times(5, R)], false]
+  ];
+  for (const [land, outs, cleared] of cases) {
+    const s = sum(land, outs), n = outs.length;
+    assert.deepEqual([s.done, s.cleared, s.stars > 0, s.bonusXp > 0], [true, cleared, cleared, cleared], outs.join());
+    assert.deepEqual([s.needFirst, s.maxShown, s.shownCount], [n / 2, 2, outs.filter(o => o === S).length]);
+    assert.ok(s.answersXp > 0, '答えで得た経験値は残る');
+  }
+  const need = p => { const s = CORE.runSummary(CORE.startRun(p)); return [s.needFirst, s.maxShown]; };
+  assert.deepEqual(need({ mode: 'stage', land: 'pf', stage: 8 }), [null, null], 'ボスは今のまま（まもりが残ればクリア）');
+  assert.deepEqual(need({ mode: 'trial', land: 'pf', stage: 3 }), [3, null]);
+  assert.deepEqual([need({ mode: 'tower', floor: 4 }), need({ mode: 'tower', floor: 5 })], [[3, null], [4, null]]);
+});
+
+test('公開した決まりの値と国の名前（20節）は書き換えられない', () => {
+  assert.deepEqual(CORE.RULES, {
+    STAGE_QUESTIONS: { pf: 6, mul: 6, dl: 6, kj: 8 }, BOSS_STAGE: 8, BOSS_QUESTIONS: 10, BOSS_SHIELDS: 3, TRIAL_QUESTIONS: 3,
+    TOWER_QUESTIONS: 5, TOWER_PASS: 3, TOWER_GUARD_PASS: 4, TOWER_GUARD_EVERY: 5
+  });
+  assert.deepEqual(CORE.LAND_NAMES, { pf: '素因数の森', mul: 'かけ算の峠', dl: '分配の塔', kj: 'ことわざの里' });
+  for (const o of [CORE.RULES, CORE.RULES.STAGE_QUESTIONS, CORE.LAND_NAMES]) assert.ok(Object.isFrozen(o));
+});
+
+test('塔（20節）: 教科を順ぐり・段は階だけで決まる・番人は+1で4問・とびのぼり', () => {
   const rng = CORE.makeRng(16);
-  const rating = { pf: 2.4, mul: 3.5, dl: 6, kj: 12 };
-  const tower = (floor, outs) => play({ mode: 'tower', floor, rating }, outs, rng);
-  assert.deepEqual(tower(1, times(5, F)).results.map(r => [r.q.land, r.d]), [['pf', 2], ['mul', 4], ['dl', 6], ['kj', 12], ['pf', 2]]);
+  const tower = (floor, outs, rating) => play({ mode: 'tower', floor, rating }, outs, rng);
+  assert.deepEqual([1, 4, 5, 8, 9, 44, 45, 500].map(CORE.towerD), [1, 1, 2, 2, 3, 11, 12, 12]);
+  for (let floor = 2; floor <= 300; floor++) assert.ok(CORE.towerD(floor) >= CORE.towerD(floor - 1));
+  assert.deepEqual([1, 5, 9, 10].map(CORE.isGuardFloor), [false, true, false, true]);
+  assert.deepEqual([1, 2.4, 2.5, 3, 4, 9, 12].map(CORE.towerStartFloor), [1, 1, 5, 5, 9, 29, 29]);
+  for (const rating of [RATING, { pf: 12, mul: 12, dl: 12, kj: 12 }, undefined]) {   // ちからが違っても同じ
+    assert.deepEqual(tower(9, times(5, F), rating).results.map(r => [r.q.land, r.d]), [['pf', 3], ['mul', 3], ['dl', 3], ['kj', 3], ['pf', 3]]);
+  }
   assert.deepEqual(tower(2, times(5, F)).results.map(r => r.q.land), ['mul', 'dl', 'kj', 'pf', 'mul']);
-  assert.deepEqual(tower(5, times(5, F)).results.map(r => [r.q.land, r.d]), [['pf', 3], ['mul', 5], ['dl', 7], ['kj', 12], ['pf', 3]]);
-  assert.equal(CORE.runSummary(tower(1, [F, R, F, S, F])).cleared, true);
-  assert.equal(CORE.runSummary(tower(1, [F, R, F, S, R])).cleared, false);
+  assert.deepEqual([5, 60].map(floor => tower(floor, times(5, F)).results[0].d), [3, 12]);
+  const end = (floor, outs) => { const s = CORE.runSummary(tower(floor, outs)); return [s.cleared, s.climb]; };
+  assert.deepEqual(end(1, [F, R, F, S, F]), [true, 1]);
+  assert.deepEqual(end(1, [F, R, F, S, R]), [false, 0]);
+  assert.deepEqual(end(1, times(5, F)), [true, 2]);
+  assert.deepEqual(end(4, times(5, F)), [true, 1], '番人の階は飛びこせない');
+  assert.deepEqual([end(5, [F, F, F, F, S]), end(5, [F, F, F, R, R]), end(5, times(5, F))], [[true, 1], [false, 0], [true, 1]]);
+  assert.equal(CORE.runSummary(play({ mode: 'stage', land: 'pf', stage: 2 }, times(6, F), rng)).climb, 0);
+});
+
+test('塔（20節）: ことわざのデータが無い時は、ほかの国の問題だけを出す', () => {
+  const rng = CORE.makeRng(22), seen = new Set();
+  for (const ctx of [{}, { kotowaza: [] }]) for (let floor = 1; floor <= 12; floor++) {
+    for (const r of play({ mode: 'tower', floor }, times(5, F), rng, ctx).results) seen.add(r.q.land);
+  }
+  assert.deepEqual([...seen].sort(), ['dl', 'mul', 'pf']);
+});
+
+/* ---------- 20節の合格の線（模擬） ---------- */
+test('20節: ことわざをでたらめに選ぶ役は、ステージ1のクリアが10%未満', t => {
+  const rng = CORE.makeRng(23);
+  // 残っている選択肢からでたらめに選ぶ。MISS_LIMIT までまちがえたら解き方を見る
+  const guess = q => {
+    const left = q.choices.map((_, i) => i);
+    for (let miss = 0; miss < CORE.MISS_LIMIT.kj; miss++) {
+      const [i] = left.splice(Math.floor(rng() * left.length), 1);
+      if (i === q.answerIndex) return miss ? R : F;
+    }
+    return S;
+  };
+  let cleared = 0;
+  for (let i = 0; i < 200; i++) {
+    let run = CORE.startRun({ mode: 'stage', land: 'kj', stage: 1 });
+    while (!CORE.runSummary(run).done) {
+      run = CORE.runNextQuestion(run, rng, CTX);
+      run = CORE.runAnswer(run, { solvedBy: guess(run.q) });
+    }
+    if (CORE.runSummary(run).cleared) cleared++;
+  }
+  t.diagnostic(`でたらめ役のクリア ${cleared}/200`);
+  assert.ok(cleared < 20, String(cleared));
+});
+
+test('20節: 正答率85%の子は、ステージ1〜7を平均1.5回以内でクリアできる', t => {
+  const rng = CORE.makeRng(24);
+  // まちがえた時に毎回解き方を見る（いちばん不利な）子で確かめる
+  let tries = 0, stages = 0;
+  for (let i = 0; i < 40; i++) for (const land of CORE.LANDS) for (let stage = 1; stage <= 7; stage++) {
+    const outs = () => Array.from({ length: CORE.RULES.STAGE_QUESTIONS[land] }, () => rng() < 0.85 ? F : S);
+    do tries++; while (!CORE.runSummary(play({ mode: 'stage', land, stage }, outs(), rng)).cleared);
+    stages++;
+  }
+  t.diagnostic(`85%の子の平均 ${(tries / stages).toFixed(3)}回`);
+  assert.ok(tries / stages <= 1.5, String(tries / stages));
+});
+
+// 段ごとに正答率が下がる子。half の段で五分、1段むずかしくなるごとに対数オッズが 0.5 下がる
+function climbTower(half, tries, seed) {
+  const rng = CORE.makeRng(seed);
+  let floor = 1;
+  for (let i = 1; i <= tries; i++) {
+    let run = CORE.startRun({ mode: 'tower', floor });
+    while (!CORE.runSummary(run).done) {
+      run = CORE.runNextQuestion(run, rng, CTX);
+      run = CORE.runAnswer(run, { solvedBy: rng() < 1 / (1 + Math.exp(0.5 * (run.q.d - half))) ? F : R });
+    }
+    floor += CORE.runSummary(run).climb;
+    if (floor > 100) return { floor, tries: i };
+  }
+  return { floor, tries };
+}
+test('20節: 塔は力の分だけのぼれる（段3で五分なら2000回でも40階に届かず、段10で五分なら100階に届く）', t => {
+  for (const seed of [25, 26, 27]) {
+    const low = climbTower(3, 2000, seed), high = climbTower(10, 2000, seed);
+    t.diagnostic(`段3で五分: ${low.floor}階（2000回） ／ 段10で五分: ${high.floor}階（${high.tries}回）`);
+    assert.ok(low.floor < 40, String(low.floor));
+    assert.ok(high.floor >= 100, String(high.floor));
+  }
 });
 
 test('1つのステージの中で同じ問題を2回出さない', () => {
@@ -596,7 +705,7 @@ test('キラは森だけ・およそ20回に1回・図鑑に入る物', () => {
 });
 
 /* ---------- 進むほど難しく・易しい面の周回は半分以下 ---------- */
-test('正答率90%の模擬: ステージも塔も、進むほど出る段が上がる', () => {
+test('正答率90%の模擬: ステージも塔も（20節: 塔は階で）、進むほど出る段が上がる', () => {
   const rng = CORE.makeRng(18);
   const answer = () => rng() < 0.9 ? F : R;
   for (const land of CORE.LANDS) {
@@ -609,11 +718,10 @@ test('正答率90%の模擬: ステージも塔も、進むほど出る段が上
       before = mean;
     }
   }
-  let rating = Object.assign({}, RATING), floor = 1;
+  let floor = 1;
   const means = [];
   for (let i = 0; i < 400; i++) {
-    const run = play({ mode: 'tower', floor, rating }, Array.from({ length: 5 }, answer), rng);
-    for (const r of run.results) rating = Object.assign({}, rating, { [r.q.land]: CORE.updateRating(rating[r.q.land], r.solvedBy === F, r.d) });
+    const run = play({ mode: 'tower', floor }, Array.from({ length: 5 }, answer), rng);
     if (CORE.runSummary(run).cleared) floor++;
     means.push(run.results.reduce((s, r) => s + r.d, 0) / 5);
   }
