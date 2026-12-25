@@ -3,10 +3,10 @@
 // 戦いと素数スピードの画面は読みこまず、仮の画面を差し込む（作りかけや不具合に引きずられないように）。
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
-import { runChecks, SIZES } from './lib.mjs';
+import { runChecks, SIZES, SHORT } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
-const STATE = require('../adventure-state.js'), CORE = require('../adventure-core.js');
+const STATE = require('../adventure-state.js'), CORE = require('../adventure-core.js'), SPEED = require('../adventure-speed.js');
 const KOTOWAZA = new Function(fs.readFileSync(new URL('../kotowaza-data.js', import.meta.url), 'utf8') + ';return KOTOWAZA')();
 
 const SCENES = ['zukan', 'tower', 'settings', 'parent'];
@@ -44,7 +44,7 @@ const settled = async p => {
 };
 const bytes = text => Buffer.from(text);
 
-await runChecks(async ({ open, check, checkPage }) => {
+await runChecks(async ({ open, check, checkPage, inView }) => {
   const start = (state, more) => open('', { storage: saved(state), init: STUB, block, ...more });
   const othersSame = async (p, name) => {
     const kept = await p.page.evaluate(keys => keys.map(k => localStorage.getItem(k)), Object.keys(OTHER_APPS));
@@ -179,6 +179,7 @@ await runChecks(async ({ open, check, checkPage }) => {
     const p = await start(record({ tower: { floor: 7, best: 6 } }));
     await go(p, 'tower');
     await button(p, 'のぼる').click();
+    await waitView(p, 'play');   // 20節: 円が閉じてから移る
     check('のぼる → 今の階で始まる', JSON.stringify(await p.page.evaluate(() => window.played)) === '[{"mode":"tower","floor":7}]', await p.page.evaluate(() => window.played));
     await go(p, 'home');
     await p.page.evaluate(() => {
@@ -192,9 +193,51 @@ await runChecks(async ({ open, check, checkPage }) => {
     await p.close();
     const low = await start(record({ xp: 0 }));
     await go(low, 'tower');
+    check('20節 鍵の間は、難しさを出さない', await low.page.locator('.adv-tower-now').count() === 0);
     check('Lv5 より前は鍵', await button(low, 'のぼる').count() === 0 && /Lv5で ひらくよ/.test(await low.page.locator('.adv-locked').textContent()));
     await checkPage(low, '鍵の塔');
     await low.close();
+  }
+
+  /* 20節: 塔の段・次の番人・とびのぼり・はじめの階。期待値は決まりの部品から作る */
+  for (const [floor, best, step, guard, said] of [[1, 0, 1, 5, '1階に ちょうせん'], [7, 6, 2, 10, '7階に ちょうせん'], [16, 15, 4, 20, '16階に ちょうせん'], [20, 19, 6, 20, '番人の 階'], [17, 0, 5, 20, 'きみの ちからなら 17階から！'], [100, 99, 12, 100, '番人の 階']]) {
+    const p = await start(record({ tower: { floor, best } })), name = `20節 塔 ${floor}階（最高${best}）`;
+    await go(p, 'tower');
+    check(name + ': 段', step === Math.min(12, CORE.towerD(floor) + (CORE.isGuardFloor(floor) ? 1 : 0)) && await p.page.locator('.adv-tower-now .adv-power-step').textContent() === `${step}/12` && await p.page.locator('.adv-tower-now i[data-on]').count() === step);
+    const now = await p.page.locator('.adv-tower-now').textContent(), note = await p.page.locator('#adv-climb-note').textContent();
+    check(name + ': 次の番人', guard === floor ? now.includes(`${CORE.RULES.TOWER_GUARD_PASS}問 いっぱつで、番人に かてるよ`) : now.includes(`番人は ${guard}階（あと ${guard - floor}階）`), now);
+    check(name + ': ひとこと', note.includes(said), note);
+    check(name + ': 明かりは のぼった階だけ', await p.page.locator('.adv-floor[data-done]').count() === Array.from({ length: 9 }, (_, i) => floor + 5 - i).filter(n => n >= 1 && n <= best).length);
+    const rules = await p.page.locator('.adv-tower-rules').textContent(), R = CORE.RULES;
+    check(name + ': のぼりかた', [`${R.TOWER_QUESTIONS}問とも いっぱつなら 2かい のぼれる`, '番人の 階は とびこせない', `${R.TOWER_PASS}問 いっぱつ`, `${R.TOWER_GUARD_EVERY}階ごと`, `${R.TOWER_GUARD_PASS}問 いっぱつ`].every(t => rules.includes(t)), rules);
+    await p.close();
+  }
+  for (const size of SHORT) for (const over of [{ floor: 16, best: 15 }, { floor: 1, best: 0 }]) {
+    const p = await start(record({ tower: over }), size), name = `20節 塔 ${over.floor}階 ${size.width}×${size.height}`;
+    await go(p, 'tower');
+    await settled(p);
+    const out = await inView(p.page, ['.adv-climb', '.adv-floor-me']);
+    check(name + ': 「のぼる」と相棒がスクロールなしで見える', out.length === 0, out);
+    await p.close();
+  }
+  for (const size of SHORT) for (const scene of ['zukan', 'settings', 'parent']) {
+    const p = await open(`#demo=${scene}&still=1`, { ...size, block });
+    await checkPage(p, `20節 ${scene} ${size.width}×${size.height}`);
+    const out = await inView(p.page, ['.adv-head .adv-btn', scene === 'zukan' ? '.adv-tab' : 'h1']);
+    check(`20節 ${scene} ${size.width}×${size.height}: もどる所と選ぶ所が見える`, out.length === 0, out);
+    await p.close();
+  }
+
+  /* 20節: おうちの方へ の説明が、決まりの部品の数と合う */
+  {
+    const p = await start(record());
+    await go(p, 'parent');
+    const text = await p.page.locator('.adv-parent').textContent();
+    const run = CORE.runSummary(CORE.startRun({ mode: 'stage', land: 'pf', stage: 1 }));
+    const says = ['問題の段（難しさ）が上がるほど、1問の経験値も多く', '番号が大きいほど難しく', '上の階ほど難しく', '後に出てくるほど強く', `${run.total}問なら${run.needFirst}問`, `見た問題が${run.maxShown}問を超えた時も`, `${CORE.RULES.BOSS_SHIELDS}枚のまもり`, `${SPEED.FREEZE_MS / 1000}秒休み`, '自分のかけら1こが相手に'];
+    check('20節 おうちの方へ: 4つの結び付き・クリア・おてつき', SPEED.MISS_GIFT_EVERY === 1 && says.every(t => text.includes(t)), says.filter(t => !text.includes(t)));
+    check('20節 おうちの方へ: 前の説明が残っていない', !/先へ進むほど/.test(text));
+    await p.close();
   }
 
   /* せってい: すぐ効く・残る・名前 */
@@ -236,6 +279,72 @@ await runChecks(async ({ open, check, checkPage }) => {
     await p.close();
   }
 
+  /* 20節: ふりがな・1字落ち・前の決まりの長い名前・ほかのまどで記録が入れかわった時 */
+  {
+    const p = await start(record({ name: '前の決まりで付けた十二文字より長い名前' }));
+    await go(p, 'settings');
+    const readings = () => p.page.locator('.adv-set rt').count();
+    check('20節 ふりがな: はじめは付いている', await readings() > 0);
+    await p.page.getByRole('radio', { name: 'つけない' }).check();
+    check('20節 ふりがな: つけない がすぐ効いて残る', await readings() === 0 && (await stateOf(p)).settings.furigana === false);
+    await go(p, 'tower');
+    check('20節 ふりがな: ほかの画面にも付かない', await p.page.locator('.adv-view rt').count() === 0);
+    await go(p, 'settings');
+    await p.page.getByRole('radio', { name: 'つける' }).check();
+    check('20節 ふりがな: つける に戻せる', await readings() > 0 && (await stateOf(p)).settings.furigana === true);
+    await go(p, 'home');
+    check('長い名前を、せっていを開いただけで切らない', (await stateOf(p)).name === '前の決まりで付けた十二文字より長い名前', (await stateOf(p)).name);
+    await go(p, 'settings');
+    // 知らせが届く前に、保存だけがほかの記録に変わった
+    const other = await p.page.evaluate(() => {
+      const text = JSON.stringify({ ...JSON.parse(localStorage.getItem('adv_state_v1')), saveId: 'other', name: 'べつの子' });
+      localStorage.setItem('adv_state_v1', text);
+      window.sounds = 0;
+      window.ADV_APP.sfx = () => { window.sounds += 1; };
+      return text;
+    });
+    await p.page.getByLabel('なまえ', { exact: true }).fill('まえの子');
+    await p.page.getByRole('radio', { name: '小' }).click();
+    await waitView(p, 'home');
+    check('20節 入れかわった後は、設定も名前も書かず音も出さずにホームへ', await p.page.evaluate(() => localStorage.getItem('adv_state_v1')) === other && await p.page.evaluate(() => window.sounds) === 0, await stateOf(p));
+    check('20節 設定: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  for (const [width, fontScale] of [[375, 1], [320, 1], [320, 2]]) {
+    const p = await open('#demo=settings&still=1', { width, fontScale, block });
+    const broken = await p.page.evaluate(() => [...document.querySelectorAll('.adv-pick-one span')].filter(e => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size > 1 || e.scrollWidth > e.clientWidth + 1; }).map(e => e.textContent));
+    check(`20節 せってい ${width} 文字${fontScale * 100}%: 選ぶ字が1行に入る`, broken.length === 0, broken);
+    await p.close();
+  }
+
+  /* 20節: 図鑑の NEW と件数の札が、字にかぶらない */
+  for (const [width, fontScale] of [[375, 1], [320, 1], [320, 2], [375, 2]]) {
+    const p = await open('#demo=zukan&still=1', { width, fontScale, block });
+    const found = await p.page.evaluate(() => {
+      const box = node => { const r = document.createRange(); r.selectNodeContents(node); return r.getBoundingClientRect(); };
+      const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+      const out = [], tabs = [...document.querySelectorAll('.adv-tab')], words = tabs.map(t => box(t.firstChild));
+      const badges = document.querySelectorAll('.adv-tab-new'), news = document.querySelectorAll('.adv-gem .adv-new');
+      if (badges.length !== 2 || news.length !== 3) out.push(`札 ${badges.length}・NEW ${news.length}`);
+      for (const b of badges) words.forEach((w, i) => { if (hit(b.getBoundingClientRect(), w)) out.push('札が「' + tabs[i].firstChild.data + '」に重なる'); });
+      for (const n of news) {
+        const r = n.getBoundingClientRect(), number = n.parentElement.querySelector('svg text');
+        if (r.width < r.height) out.push('NEW が縦長');
+        if (!number || hit(r, number.getBoundingClientRect())) out.push('NEW が数字に重なる ' + n.parentElement.textContent);
+      }
+      return out;
+    });
+    check(`20節 図鑑 ${width} 文字${fontScale * 100}%: 札と NEW が字に重ならない`, found.length === 0, found);
+    await p.page.locator('#adv-tab-card').click();
+    const cards = await p.page.evaluate(() => [...document.querySelectorAll('.adv-fuda .adv-new')].map(n => {
+      const range = document.createRange(), r = n.getBoundingClientRect();
+      range.selectNodeContents(n.parentElement.querySelector('.adv-fuda-text'));
+      return { wide: r.width > r.height, over: [...range.getClientRects()].some(t => Math.min(r.right, t.right) - Math.max(r.left, t.left) > 1 && r.bottom - t.top > 1) };
+    }));
+    check(`20節 図鑑の札 ${width} 文字${fontScale * 100}%: NEW が横長で、札の字に重ならない`, cards.length === 3 && cards.every(c => c.wide && !c.over), cards);
+    await p.close();
+  }
+
   /* キーボードだけ */
   {
     const p = await start(record());
@@ -261,7 +370,7 @@ await runChecks(async ({ open, check, checkPage }) => {
   {
     const p = await start(record({ settings: { ...record().settings, sky: 'night' } }));
     await go(p, 'parent');
-    check('控えが無い時は「ひとつ前へ戻す」を出さない', await p.page.locator('.adv-past').count() === 0);
+    check('控えが無い時は「前の記録へ戻す」を出さない', await p.page.locator('.adv-past').count() === 0);
     const [file] = await Promise.all([p.page.waitForEvent('download'), button(p, 'ファイルに書き出す').click()]);
     const text = fs.readFileSync(await file.path(), 'utf8');
     check('書き出し: 名前と中身', file.suggestedFilename() === `bouken-kiroku-${today}.json` && JSON.parse(text).xp === record().xp, file.suggestedFilename());
@@ -274,8 +383,8 @@ await runChecks(async ({ open, check, checkPage }) => {
     await button(p, 'やり直しに進む').click();
     await inDialog(p, 'つぎへ').click();
     await inDialog(p, 'さいしょから やり直す').click();
-    check('打たないと進まない', await raw() === before && await p.page.locator('dialog .adv-msg').isVisible());
-    await p.page.locator('#adv-reset-word').fill('やり直す');
+    check('打たないと進まない', await raw() === before && await p.page.locator('dialog .adv-dialog-wrong').isVisible());   // A-1: 殻の A.prompt の断りの文
+    await p.page.locator('#adv-dialog-input').fill('やり直す');
     await inDialog(p, 'さいしょから やり直す').click();
     await waitView(p, 'onboard');
     const fresh = await stateOf(p);
@@ -283,7 +392,7 @@ await runChecks(async ({ open, check, checkPage }) => {
     await othersSame(p, 'やり直し');
 
     await go(p, 'parent');
-    check('「ひとつ前へ戻す」が中身つきで出る', /レベル12/.test(await p.page.locator('.adv-past').textContent()));
+    check('「前の記録へ戻す」が中身つきで出る', /レベル12/.test(await p.page.locator('.adv-past').textContent()));
     await p.page.evaluate(() => window.ADV_APP.commit({ type: 'settings', patch: { sky: 'day' } }));
     await p.page.locator('#adv-in-file').setInputFiles({ name: 'k.json', mimeType: 'application/json', buffer: bytes(text) });
     await p.page.locator('dialog[open]').waitFor();
@@ -301,12 +410,39 @@ await runChecks(async ({ open, check, checkPage }) => {
     await go(p, 'zukan');
     check('読み込んだだけでは NEW にしない', await p.page.locator('.adv-new, .adv-tab-new').count() === 0);
     await go(p, 'parent');
-    await p.page.getByRole('button', { name: '入れかえる前の記録に戻す' }).click();
+    await p.page.locator('.adv-past [data-source^="prev:"]').first().click();
     await inDialog(p, '戻す').click();
     await waitView(p, 'onboard');
     check('ひとつ前へ戻せる', (await stateOf(p)).xp === 0);
     await othersSame(p, '読み込みと戻し');
     check('控え: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+
+  /* B-2 の 3: 読み込みを2回まちがえても、元の記録へ画面から戻せる */
+  {
+    const p = await start(record({ name: 'もとの子', xp: 1305 }));
+    await go(p, 'parent');
+    await p.page.getByRole('radio', { name: '5回' }).check();   // ふだんの保存で控え（bak・day）もできる
+    for (const [i, name] of ['まちがい1', 'まちがい2'].entries()) {
+      await p.page.locator('#adv-in-file').setInputFiles({ name: 'k.json', mimeType: 'application/json', buffer: bytes(JSON.stringify(record({ name, xp: 5000 + i }))) });
+      await inDialog(p, '入れかえる').click();
+      await p.page.waitForFunction(n => JSON.parse(localStorage.getItem('adv_state_v1')).name === n, name);
+      const theme = await p.page.evaluate(() => [JSON.parse(localStorage.getItem('adv_state_v1')).xp, localStorage.getItem('adv_state_v1_bak').includes('もとの子')]);
+      check(`${name}: 入れかえただけでは、その後の保存をしない（控えを押し出さない）`, theme[0] === 5000 + i && theme[1], theme);
+    }
+    const rows = () => p.page.locator('.adv-past .adv-copy').allTextContents();
+    const list = await rows(), saved2 = await p.page.evaluate(() => window.ADV_STORE.backups());
+    check('控えを全部、日時・レベル・経験値つきで並べる', list.length === saved2.length && list.length >= 3 && list.every((t, i) => t.includes(`レベル${saved2[i].level}・経験値${saved2[i].xp}`) && /月.*日.*時.*分/.test(t)), list);
+    await p.page.locator('.adv-past .adv-copy', { hasText: 'もとの子' }).filter({ hasText: '入れかえる前' }).click();
+    check('戻す前に、日時と中身を見せる', /戻す記録（.*時.*分）/.test(await p.page.locator('dialog[open]').textContent()) && /もとの子・レベル\d+・経験値1305/.test(await p.page.locator('dialog[open]').textContent()));
+    await inDialog(p, '戻す').click();
+    await p.page.waitForFunction(() => JSON.parse(localStorage.getItem('adv_state_v1')).name === 'もとの子');
+    const back = await stateOf(p);
+    check('読み込みを2回まちがえても、元の記録へ画面から戻せる', back.xp === 1305 && back.settings.dailyLimit === 5, back.xp);
+    const kept = (await rows()).join('/');
+    check('戻した後も、ほかの控えが残る', ['まちがい1', 'まちがい2', 'もとの子'].every(n => kept.includes(n)), kept);
+    check('2回のまちがい: エラー0', p.log.errors.length === 0, p.log.errors);
     await p.close();
   }
 

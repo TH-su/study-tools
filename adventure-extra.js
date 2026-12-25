@@ -6,12 +6,11 @@
 
   const A = root.ADV_APP;
   if (!A) return;
-  const { h, art } = A, doc = root.document;
+  const { h, art, rt } = A, doc = root.document;
 
-  const LAND_NAMES = { pf: '素因数の森', mul: 'かけ算の峠', dl: '分配の塔', kj: 'ことわざの里' };
-  const LANDS = Object.keys(LAND_NAMES);
-  const D_MAX = 12;
-  const NAME_MAX = 12;
+  const LANDS = Object.keys(A.lands);
+  const landName = land => A.lands[land].name;
+  const topStep = () => root.ADV_CORE.towerD(Infinity);   // いちばん上の段
   const hasKotowaza = () => typeof KOTOWAZA !== 'undefined';
   const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const percent = (part, all) => Math.round((part / all) * 100);
@@ -19,21 +18,11 @@
   /* ---------- 共通の部品 ---------- */
   const pageHead = (title, to, label) => h('header', { class: 'adv-head' },
     h('button', { class: 'adv-btn adv-btn--back', onclick: () => { A.sfx('tap'); A.go(to || 'home'); } }, label || 'ホーム'),
-    h('h1', {}, title));
+    h('h1', {}, rt(title)));
 
-  // 画面の中の窓。画面を離れると一緒に消える。窓の中のキーは、画面のキー（Escape でホームへ、など）へ渡さない
-  function sheet(box, cls, build) {
-    const dialog = h('dialog', {
-      class: 'adv-dialog ' + cls, 'aria-labelledby': 'adv-sheet-title',
-      onkeydown: e => e.stopPropagation(),
-      onclick: e => { if (e.target === dialog) dialog.close(); },
-      onclose: () => dialog.remove()
-    });
-    dialog.append(...build(() => dialog.close()).filter(Boolean));
-    box.append(dialog);
-    dialog.showModal();
-    return dialog;
-  }
+  // 見るだけの窓（とじる の1ボタン）。body は殻が <p> の中に入れるので、span で組む
+  const showSheet = (title, body) => { A.ask({ title, body, ok: 'とじる', cancel: null }); };
+  const pair = (label, value) => h('span', {}, h('span', {}, label), h('b', {}, value));
 
   // 1つを選ぶ並び。矢印キーの動きは、端末のラジオボタンに任せる
   function choices({ legend, note, options, value, pick }) {
@@ -45,23 +34,28 @@
         h('input', { type: 'radio', name, checked: v === value, onclick: () => pick(v) }),
         h('span', {}, text)))));
   }
-  const setOne = (key, v) => { if (A.state().settings[key] !== v) A.commit({ type: 'settings', patch: { [key]: v } }); };
+  // 記録がほかのまどで入れかわっていて書けなかった時は false（音も粒も出さない。殻がホームへ移す）
+  const setOne = (key, v) => A.state().settings[key] === v || A.commit({ type: 'settings', patch: { [key]: v } }) !== null;
+  // ふりがなは作る時に決まるので、設定を変えた時は今の画面の分を作り直す
+  const redoFurigana = box => { for (const el of box.querySelectorAll('.adv-rt')) el.replaceWith(rt(el.textContent)); };
 
   /* ---------- せってい ---------- */
   let saveName = null;   // 打ちかけの名前。画面を離れる時にも書く
   function nameField() {
-    let saved = A.state().name, stopWaiting = null;
+    const { NAME_MAX } = root.ADV_STATE;
+    let saved = A.state().name, typed = false, stopWaiting = null;
     const note = h('p', { class: 'adv-note', id: 'adv-set-name-note', role: 'status' }, `${NAME_MAX}文字まで。書かなくても いいよ。`);
     const input = h('input', { id: 'adv-set-name', type: 'text', autocomplete: 'off', placeholder: 'れい  ハル', 'aria-describedby': 'adv-set-name-note', value: saved });
     const clip = () => Array.from(input.value.trim()).slice(0, NAME_MAX).join('');
     saveName = () => {
       const name = clip();
-      if (name === saved) return;
+      if (!typed || name === saved) return;   // 前の決まりで付けた長い名前を、開いただけで切らない
+      if (A.commit({ type: 'profile', name }) === null) return;
       saved = name;
-      A.commit({ type: 'profile', name });
       note.textContent = name ? 'なまえを かえたよ' : 'なまえを 消したよ';
     };
     input.addEventListener('input', e => {
+      typed = true;
       if (stopWaiting) stopWaiting();
       if (!e.isComposing) stopWaiting = A.after(500, saveName);
     });
@@ -82,23 +76,27 @@
         nameField(),
         choices({
           legend: '音', options: [['off', 'なし'], ['low', '小'], ['mid', 'ふつう']], value: now.sound,
-          pick: v => { setOne('sound', v); A.sfx('correct'); }
+          pick: v => { if (setOne('sound', v)) A.sfx('correct'); }
         }),
         choices({
           legend: 'うごき', note: 'ひかえめに すると、ゆれや 粒が 出なくなるよ。', options: [['full', 'ふつう'], ['reduced', 'ひかえめ']], value: now.motion,
-          pick: v => { setOne('motion', v); A.fx.burst('sparkle', root.innerWidth / 2, root.innerHeight / 2); }
+          pick: v => { if (setOne('motion', v)) A.fx.burst('sparkle', root.innerWidth / 2, root.innerHeight / 2); }
         }),
         choices({
           legend: '空', note: 'じどうは、端末の 明るさに 合わせるよ。', options: [['auto', 'じどう'], ['day', 'ひる'], ['night', 'よる']], value: now.sky,
           pick: v => setOne('sky', v)
         }),
         choices({
-          legend: 'あいての つよさ', note: '素数スピードで きょうそうする あいての はやさ。', options: [['easy', 'やさしめ'], ['normal', 'ふつう'], ['hard', 'つよめ']], value: now.cpu,
+          legend: 'ふりがな', note: rt('れい  素因数の森・分配の塔'), options: [[true, 'つける'], [false, 'つけない']], value: now.furigana,
+          pick: v => { if (setOne('furigana', v)) redoFurigana(box); }
+        }),
+        choices({
+          legend: 'あいての つよさ', note: rt('素数スピードで きょうそうする あいての はやさ。'), options: [['easy', 'やさしめ'], ['normal', 'ふつう'], ['hard', 'つよめ']], value: now.cpu,
           pick: v => setOne('cpu', v)
         }),
         h('section', { class: 'adv-set-more' },
           h('h2', { class: 'adv-h2' }, 'おうちの 人と いっしょに'),
-          h('p', { class: 'adv-note' }, '学習の 記録・1日の 回数・記録の 控えは ここから。'),
+          h('p', { class: 'adv-note' }, rt('学習の 記録・1日の 回数・記録の 控えは ここから。')),
           h('button', { class: 'adv-btn', onclick: () => { A.sfx('tap'); A.go('parent'); } }, 'おうちの方へ')),
         h('section', { class: 'adv-set-more' },
           h('h2', { class: 'adv-h2' }, 'ほかの 勉強アプリ'),
@@ -129,11 +127,11 @@
     return h('section', {},
       h('h2', {}, '教科ごとの記録'),
       h('p', { class: 'adv-note' }, '「いっぱつ」は、1回目で正解した問題です。'),
-      table('教科ごとの問題数といっぱつの割合', ['教科', '問題数', 'いっぱつ'], LANDS.map(l => [LAND_NAMES[l], `${total(l).n}問`, rateText(total(l))])),
+      table('教科ごとの問題数といっぱつの割合', ['教科', '問題数', 'いっぱつ'], LANDS.map(l => [landName(l), `${total(l).n}問`, rateText(total(l))])),
       used.length ? h('details', { class: 'adv-more' },
         h('summary', {}, '段ごとの内訳を見る'),
-        h('p', { class: 'adv-note' }, `段は1〜${D_MAX}で、大きいほど難しい問題です。1〜8はステージの番号とほぼ同じです。`),
-        used.map(l => [h('h3', {}, LAND_NAMES[l]), table(`${LAND_NAMES[l]}の段ごとの内訳`, ['難しさの段', '問題数', 'いっぱつ'],
+        h('p', { class: 'adv-note' }, `段は1〜${topStep()}で、大きいほど難しい問題です。${root.ADV_CORE.RULES.BOSS_STAGE}までは、ステージの番号とほぼ同じです。`),
+        used.map(l => [h('h3', {}, landName(l)), table(`${landName(l)}の段ごとの内訳`, ['難しさの段', '問題数', 'いっぱつ'],
           Object.entries(s.stats[l]).sort((a, b) => a[0] - b[0]).map(([d, c]) => [`段${d}`, `${c.n}問`, rateText(c)]))])) : null);
   }
 
@@ -153,13 +151,13 @@
 
   const QUESTION_TEXT = { pf: q => `${q.n} の素因数分解`, mul: q => q.prompt, dl: q => q.prompt, kj: q => `「${q.t}」` };
   function weakPoints(weak, today) {
-    const review = r => h('li', {}, h('b', {}, QUESTION_TEXT[r.land](r.q)), h('span', { class: 'adv-note' }, `${LAND_NAMES[r.land]}・${r.due <= today ? 'もう解けます' : `次は ${dayText(r.due)}`}`));
+    const review = r => h('li', {}, h('b', {}, QUESTION_TEXT[r.land](r.q)), h('span', { class: 'adv-note' }, `${landName(r.land)}・${r.due <= today ? 'もう解けます' : `次は ${dayText(r.due)}`}`));
     const FIRST = 5, rest = weak.reviews.slice(FIRST);
     return h('section', {},
       h('h2', {}, '苦手なところ'),
       weak.levels.length
         ? h('ul', { class: 'adv-weak' }, weak.levels.map(w => h('li', {},
-          h('b', {}, `${LAND_NAMES[w.land]} 段${w.d}`), h('span', {}, `いっぱつ ${percent(w.first, w.n)}%（${w.n}問のうち${w.first}問）`))))
+          h('b', {}, `${landName(w.land)} 段${w.d}`), h('span', {}, `いっぱつ ${percent(w.first, w.n)}%（${w.n}問のうち${w.first}問）`))))
         : h('p', {}, '5問以上取り組んで、いっぱつが6割に届かない段は、いまはありません。'),
       h('h3', {}, `もう一度出る問題 ${weak.reviews.length}問`),
       weak.reviews.length ? h('ul', { class: 'adv-weak' }, weak.reviews.slice(0, FIRST).map(review)) : h('p', {}, 'まちがえた問題は、ここに並びます。'),
@@ -187,34 +185,20 @@
     return `${s.name || '名前なし'}・レベル${root.ADV_CORE.levelFromXp(s.xp).level}・経験値${s.xp}・${last ? `最後に遊んだ日 ${last.slice(0, 4)}年${dayText(last)}` : 'まだ遊んでいない記録'}`;
   }
 
-  // 控えがあるか、中身は何かを知るために、保存の写しをメモリに作ってそこで戻してみる（本物の保存には触らない）
-  function pastRecords() {
-    if (A.demo) return [];
-    const STORE = root.ADV_STORE, main = s => JSON.stringify([s.name, s.xp, s.lands, s.tower, s.primes, s.cards]);
-    const tryOn = source => {
-      const copy = STORE.memoryStorage();
-      for (let i = 0; i < root.localStorage.length; i++) {
-        const key = root.localStorage.key(i);
-        if (key.startsWith('adv_')) copy.setItem(key, root.localStorage.getItem(key));
-      }
-      const trial = STORE.create();
-      trial.open({ storage: copy, now: Date.now() });
-      const r = trial.restoreFrom(source, Date.now());
-      return r.ok && main(r.state) !== main(A.state()) ? { source, state: r.state } : null;
-    };
-    try {
-      return ['prev', 'day'].map(tryOn).filter(Boolean);
-    } catch (e) {
-      return [];   // 保存を読めない端末では、控えも無いのと同じ
-    }
+  // 残っている控えの見出しと要点。どれも同じレベルに見える時があるので、いつ・何の時の控えかを添える
+  const copyKind = source => ({ bak: '最後に保存する、1つ前の記録', day: 'その日に遊び始める前の記録' }[source] || '入れかえる前の記録');
+  function copyWhen(at) {
+    if (at === null) return '日時の分からない控え';
+    const d = new Date(at);
+    return `${dayText(root.ADV_STATE.dayKey(at))} ${d.getHours()}時${String(d.getMinutes()).padStart(2, '0')}分`;
   }
+  const copyDigest = c => `${c.name || '名前なし'}・レベル${c.level}・経験値${c.xp}`;
 
-  // 記録を入れかえる。できなければ理由を返し、できたら設定を当て直して画面を開き直す
+  // 記録を入れかえる。できなければ理由を返し、できたら画面を開き直す（設定は殻が当て直す）
   function swap(replace, doneText) {
     const before = A.state(), result = replace();
     if (A.state() === before) return `${REPLACE_ERRORS[result.problem]}${KEPT}`;
     rememberAll();
-    A.commit({ type: 'settings', patch: A.state().settings });   // テーマ・動き・音を、新しい記録の設定に合わせる（殻が当てる）
     A.go(A.state().onboarded ? 'parent' : 'onboard');
     A.toast(doneText);
     return '';
@@ -277,7 +261,7 @@
         title: '経験値が少ない記録です', cancel: 'やめる', ok: '少ない方に入れかえる',
         body: `いまの経験値 ${before.xp} が ${check.state.xp} に減ります。古い控えを選んでいないか、もう一度確かめてください。`
       }) || !box.isConnected)) return;
-      tell(swap(() => STORE.replace(check.state, Date.now(), 'import'), '記録を読み込みました'));
+      tell(swap(() => STORE.replace(check.state, A.clock(), 'import'), '記録を読み込みました'));
     }
     const picker = h('input', {
       id: 'adv-in-file', type: 'file', accept: '.json,application/json,text/plain', hidden: true,
@@ -302,15 +286,18 @@
     const loadPasted = () => { if (pasted.value.trim()) load(pasted.value); else tell('記録の文字を貼ってから押してください。'); };
 
     /* 戻す・やり直す */
-    const PAST = { prev: '入れかえる前の記録に戻す', day: '最後に遊んだ日の、遊ぶ前の記録に戻す' };
-    async function restore({ source, state }) {
+    async function restore(source) {
+      const copy = STORE.backups().find(c => c.source === source);   // 並べた後に中身が変わっていても、押した時の物を見せて戻す
+      if (!copy) { tell(REPLACE_ERRORS.none + KEPT); return; }
       if (!await A.ask({
-        title: 'ひとつ前の記録に戻しますか？', ok: '戻す', cancel: 'やめる',
-        body: h('span', { class: 'adv-swap' }, h('span', {}, h('b', {}, '戻す記録'), digest(state)), h('span', {}, h('b', {}, 'いまの記録'), digest(A.state())))
+        title: 'この記録に戻しますか？', ok: '戻す', cancel: 'やめる',
+        body: h('span', { class: 'adv-swap' }, h('span', {}, h('b', {}, `戻す記録（${copyWhen(copy.at)}）`), copyDigest(copy)), h('span', {}, h('b', {}, 'いまの記録'), digest(A.state())))
       }) || !box.isConnected) return;
-      tell(swap(() => STORE.restoreFrom(source, Date.now()), 'ひとつ前の記録に戻しました'));
+      tell(swap(() => STORE.restoreFrom(source, A.clock()), '選んだ記録に戻しました'));
     }
-    const past = pastRecords();
+    const copyRow = c => h('li', {}, h('button', { class: 'adv-btn adv-copy', 'data-source': c.source, onclick: () => restore(c.source) },
+      h('b', {}, copyWhen(c.at)), h('span', {}, copyDigest(c)), h('span', { class: 'adv-note' }, copyKind(c.source))));
+    const past = STORE.backups(), PAST_FIRST = 4, morePast = past.slice(PAST_FIRST);
     async function startOver() {
       if (!await A.ask({
         title: 'さいしょから やり直しますか？', ok: 'つぎへ', cancel: 'やめる',
@@ -318,25 +305,15 @@
       }) || !box.isConnected) return;
       confirmStartOver();
     }
-    function confirmStartOver() {
+    async function confirmStartOver() {
       const WORDS = ['やり直す', 'やりなおす'];
-      const wrong = h('p', { class: 'adv-msg', 'data-land': 'mul', role: 'alert', hidden: true }, '「やり直す」と入力してください。');
-      const word = h('input', { id: 'adv-reset-word', type: 'text', autocomplete: 'off', onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) reset(); } });
-      const dialog = sheet(box, 'adv-reset', close => [
-        h('h2', { id: 'adv-sheet-title' }, 'ほんとうに やり直しますか？'),
-        h('p', {}, digest(A.state())),
-        h('p', {}, h('label', { for: 'adv-reset-word' }, '下の欄に「やり直す」と入力してください。')),
-        word, wrong,
-        h('div', { class: 'adv-dialog-acts' },
-          h('button', { class: 'adv-btn', onclick: close }, 'やめる'),
-          h('button', { class: 'adv-btn adv-btn--danger', 'data-land': 'mul', onclick: () => reset() }, 'さいしょから やり直す'))]);
-      word.focus();
-      function reset() {
-        if (!WORDS.includes(word.value.trim())) { wrong.hidden = false; word.focus(); return; }
-        dialog.close();
-        const now = Date.now(), fresh = { ...root.ADV_STATE.newState(now, 'reset'), settings: { ...A.state().settings } };
-        tell(swap(() => STORE.replace(fresh, now, 'reset'), 'さいしょからに しました。前の記録は「おうちの方へ」から戻せます'));
-      }
+      const word = await A.prompt({
+        title: 'ほんとうに やり直しますか？', body: digest(A.state()), label: '下の欄に「やり直す」と入力してください。', ok: 'さいしょから やり直す', cancel: 'やめる',
+        check: text => (WORDS.includes(text) ? '' : '「やり直す」と入力してください。')
+      });
+      if (word === null || !box.isConnected) return;
+      const now = A.clock(), fresh = { ...root.ADV_STATE.newState(now, 'reset'), settings: { ...A.state().settings } };
+      tell(swap(() => STORE.replace(fresh, now, 'reset'), 'さいしょからに しました。前の記録は「おうちの方へ」から戻せます'));
     }
 
     return h('section', {},
@@ -354,11 +331,32 @@
       h('div', { class: 'adv-acts' }, h('button', { class: 'adv-btn', onclick: () => picker.click() }, 'ファイルを選ぶ'), picker,
         h('button', { class: 'adv-btn', onclick: () => { pasteBox.hidden = false; pasted.focus(); } }, '文字から読み込む')),
       pasteBox,
-      past.length ? [h('h3', {}, 'ひとつ前へ戻す'), h('ul', { class: 'adv-past' }, past.map(p => h('li', {},
-        h('button', { class: 'adv-btn', onclick: () => restore(p) }, PAST[p.source]), h('span', { class: 'adv-note' }, digest(p.state)))))] : null,
+      past.length ? [h('h3', {}, '前の記録へ戻す'),
+        h('p', {}, 'この端末に残っている控えです。新しい順に並んでいます。いまの記録も控えに残してから戻します。'),
+        h('ul', { class: 'adv-past' }, past.slice(0, PAST_FIRST).map(copyRow)),
+        morePast.length ? h('details', { class: 'adv-more' }, h('summary', {}, `残りの${morePast.length}つを見る`), h('ul', { class: 'adv-past' }, morePast.map(copyRow))) : null] : null,
       h('h3', {}, '最初からやり直す'),
       h('p', {}, '2回確かめてから、記録を最初の状態にします。'),
       h('div', { class: 'adv-acts' }, h('button', { class: 'adv-btn adv-btn--danger', 'data-land': 'mul', onclick: startOver }, 'やり直しに進む')));
+  }
+
+  // レベルと難しさ・クリアの決まり。数は決まりの持ち主（core・speed）から読む
+  function rulesForParents() {
+    const { RULES, startRun, runSummary } = root.ADV_CORE, SPEED = root.ADV_SPEED;
+    const { total, needFirst, maxShown } = runSummary(startRun({ mode: 'stage', land: 'pf', stage: 1 }));
+    return h('section', {},
+      h('h2', {}, 'レベルと難しさ'),
+      h('ul', { class: 'adv-dots-list' },
+        h('li', {}, 'レベルは経験値で上がります。問題の段（難しさ）が上がるほど、1問の経験値も多くなります。'),
+        h('li', {}, `ステージは、番号が大きいほど難しくなります（${RULES.BOSS_STAGE}がボスです）。`),
+        h('li', {}, 'むげんの塔は、上の階ほど難しくなります。'),
+        h('li', {}, '素数スピードの相手は、後に出てくるほど強くなります。')),
+      h('h3', {}, 'クリアの決まり'),
+      h('ul', { class: 'adv-dots-list' },
+        h('li', {}, `ステージは、「いっぱつ」が半分以上でクリアです（${total}問なら${needFirst}問）。解き方を見た問題が${maxShown}問を超えた時も、クリアになりません。`),
+        h('li', {}, `ボスは、${RULES.BOSS_SHIELDS}枚のまもりが1枚でも残っていればクリアです。解き方を見ると1枚減ります。`),
+        h('li', {}, '解き方を見た問題には、経験値が付きません。自分で解いた分の経験値は、クリアできなくても残ります。'),
+        h('li', {}, `素数スピードで押しまちがえると（おてつき）、${SPEED.FREEZE_MS / 1000}秒休みになり、${SPEED.MISS_GIFT_EVERY > 1 ? `${SPEED.MISS_GIFT_EVERY}回ごとに` : ''}自分のかけら1こが相手にわたります。でたらめに押すより、考えて押す方が勝てます。`)));
   }
 
   A.view('parent', {
@@ -367,7 +365,15 @@
       box.append(pageHead('おうちの方へ', 'settings', 'せってい'), h('div', { class: 'adv-page adv-parent' },
         h('p', { class: 'adv-lead' }, `${s.name || 'お子さん'}は、いまレベル${sum.level}（${sum.rank}）。続けている日数は ${count}日、いちばん長くて ${best}日です。お休み券は ${tickets}枚あります。`),
         h('div', { class: 'adv-parent-cols' },
-          h('div', {}, dailyRecord(s, sum.day), weakPoints(sum.weak, sum.day)),
+          h('div', {}, dailyRecord(s, sum.day), weakPoints(sum.weak, sum.day),
+            h('section', {},
+              h('h2', {}, '学びの考え方'),
+              h('ul', { class: 'adv-dots-list' },
+                h('li', {}, 'まちがえた問題は、1日後・3日後・7日後にもう一度出ます。忘れかけたころに解き直すためです。'),
+                h('li', {}, '★3を取ったステージをくり返すと、経験値は半分です。'),
+                h('li', {}, 'ほかの子との順位表や、お金のかかる仕組みはありません。'),
+                h('li', {}, '時間で競うのは「素数スピード」だけです。ほかは、ゆっくり考えられます。'),
+                h('li', {}, '休んだ日は「お休み券」が連続日数を守ります。毎日でなくても大丈夫です。')))),
           h('div', {}, landStats(s),
             h('section', {},
               h('h2', {}, '遊ぶ量'),
@@ -379,14 +385,7 @@
                 legend: '休けいの知らせ', note: '続けて遊んだ時間がこの長さになると、上に知らせを出します。遊びは止めません。',
                 options: [[0, 'なし'], [15, '15分'], [20, '20分'], [30, '30分']], value: s.settings.breakMin, pick: v => setOne('breakMin', v)
               })),
-            h('section', {},
-              h('h2', {}, '学びの考え方'),
-              h('ul', { class: 'adv-dots-list' },
-                h('li', {}, 'まちがえた問題は、1日後・3日後・7日後にもう一度出ます。忘れかけたころに解き直すためです。'),
-                h('li', {}, '先へ進むほど、ステージと塔の問題が難しくなります。★3を取った面をくり返すと、経験値は半分です。'),
-                h('li', {}, 'ほかの子との順位表や、お金のかかる仕組みはありません。'),
-                h('li', {}, '時間で競うのは「素数スピード」だけです。ほかは、ゆっくり考えられます。'),
-                h('li', {}, '休んだ日は「お休み券」が連続日数を守ります。毎日でなくても大丈夫です。'))))),
+            rulesForParents())),
         h('div', { class: 'adv-parent-cols' },
           h('div', {}, backupPanel(box)),
           h('div', {},
@@ -466,40 +465,36 @@
   // その素数に会える、いちばんやさしい段。出る数の決まりをここに写さず、core に問題を作らせて探す
   function whereToMeet(p) {
     const CORE = root.ADV_CORE;
-    for (let d = 1; d <= D_MAX; d++) {
+    for (let d = 1; d <= topStep(); d++) {
       const rng = CORE.makeRng(d);
-      for (let i = 0; i < 300; i++) if (CORE.genQuestion('pf', d, rng, { recent: [] }).factors.includes(p)) return d <= 8 ? `素因数の森の ステージ${d}` : 'むげんの塔の 上の ほう';
+      for (let i = 0; i < 300; i++) if (CORE.genQuestion('pf', d, rng, { recent: [] }).factors.includes(p)) return d <= CORE.RULES.BOSS_STAGE ? `${landName('pf')}の ステージ${d}` : 'むげんの塔の 上の ほう';
     }
     return '';
   }
-  function primeSheet(box, p, mine) {
+  function primeSheet(p, mine) {
     const no = root.ADV_CORE.PRIMES.indexOf(p) + 1;
     A.sfx('shard');
-    sheet(box, 'adv-gem-sheet', close => [
-      h('div', { class: 'adv-gem-big', 'data-kira': mine.kira ? '1' : null }, art(root.ADV_ART.shard(p))),
-      h('h2', { id: 'adv-sheet-title' }, `素数 ${p}`),
-      mine.kira ? h('p', { class: 'adv-gem-kira' }, art(root.ADV_ART.star(true), 'adv-inline'), 'キラの 生き物を たおした！') : null,
-      h('dl', { class: 'adv-facts' },
-        h('div', {}, h('dt', {}, '出会った日'), h('dd', {}, mine.first ? dayText(mine.first) : 'わからない')),
-        h('div', {}, h('dt', {}, 'たおした数'), h('dd', {}, `${mine.count}こ`)),
-        h('div', {}, h('dt', {}, '小さい方から'), h('dd', {}, `${no}番目の 素数`))),
-      mine.kira ? null : h('p', { class: 'adv-note' }, `キラの 生き物から 出ると、${p}が 光るよ。`),
-      h('div', { class: 'adv-dialog-acts' }, h('button', { class: 'adv-btn', onclick: close }, 'とじる'))]);
+    showSheet(`素数 ${p}`, h('span', { class: 'adv-gem-sheet' },
+      h('span', { class: 'adv-gem-big', 'data-kira': mine.kira ? '1' : null }, art(root.ADV_ART.shard(p))),
+      mine.kira ? h('b', {}, art(root.ADV_ART.star(true), 'adv-inline'), 'キラの 生き物を たおした！') : null,
+      h('span', { class: 'adv-facts' },
+        pair('出会った日', mine.first ? dayText(mine.first) : 'わからない'), pair('たおした数', `${mine.count}こ`), pair('小さい方から', `${no}番目の 素数`)),
+      mine.kira ? null : h('span', { class: 'adv-note' }, `キラの 生き物から 出ると、${p}が 光るよ。`)));
   }
-  function drawPrimes(panel, box, fresh) {
+  function drawPrimes(panel, fresh) {
     const { PRIMES } = root.ADV_CORE, ART = root.ADV_ART, mine = A.state().primes;
     const have = PRIMES.filter(p => own(mine, p)), next = PRIMES.find(p => !own(mine, p));
     const kira = have.filter(p => mine[p].kira).length;
     const gem = p => (own(mine, p)
-      ? h('li', {}, h('button', { class: 'adv-gem', 'data-kira': mine[p].kira ? '1' : null, onclick: () => primeSheet(box, p, mine[p]) },
+      ? h('li', {}, h('button', { class: 'adv-gem', 'data-kira': mine[p].kira ? '1' : null, onclick: () => primeSheet(p, mine[p]) },
         named(`素数 ${p}${mine[p].kira ? '、キラ' : ''}${fresh.has(p) ? '、NEW' : ''}`), art(ART.shard(p)), mine[p].kira ? art(ART.star(true), 'adv-gem-star') : null, isNew(fresh, p, true)))
       : h('li', { 'aria-hidden': 'true' }, h('span', { class: 'adv-gem-none' }, '？')));
     const before = PRIMES[PRIMES.indexOf(next) - 1], place = next && whereToMeet(next);
     panel.append(
       tally(have.length, PRIMES.length, 'こ', kira ? `キラは ${kira}こ` : ''),
       h('p', { class: 'adv-aim' }, next
-        ? [h('b', {}, 'つぎの ねらい'), `${before ? `${before}の つぎに 大きい` : 'いちばん 小さい'} 素数は なんだろう？ ${place ? `${place}で 会えるかも。` : ''}`]
-        : [h('b', {}, 'ぜんぶ あつめた！'), '997までの 素数が みんな そろったよ。']));
+        ? [h('b', {}, 'つぎの ねらい'), rt(`${before ? `${before}の つぎに 大きい` : 'いちばん 小さい'} 素数は なんだろう？ ${place ? `${place}で 会えるかも。` : ''}`)]
+        : [h('b', {}, 'ぜんぶ あつめた！'), rt(`${PRIMES[PRIMES.length - 1]}までの 素数が みんな そろったよ。`)]));
     // 100ごとに区切る。どのあたりが空いているかが見える
     for (let from = 0; from < 1000; from += 100) {
       const group = PRIMES.filter(p => p >= from && p < from + 100);
@@ -515,32 +510,28 @@
   const HAND = 24;   // 一度に並べる枚数
   const rankOf = item => root.ADV_STATE.cardRank(own(A.state().cards, item.t));
 
-  function cardSheet(box, item) {
+  function cardSheet(item) {
     const rank = rankOf(item), { first } = A.state().cards[item.t];
     const more = rank < 3 ? `べつの日に あと ${rank + 1 - first}回 いっぱつで こたえると、${RANKS[rank + 1].name}の 札に なるよ。` : 'いちばん 上の、きんの 札だよ。';
     A.sfx('tap');
-    const dialog = sheet(box, 'adv-fuda-sheet', close => [
-      h('h2', { id: 'adv-sheet-title' }, item.t),
-      h('p', { class: 'adv-fuda-yomi' }, item.y),
-      h('dl', { class: 'adv-fuda-words' },
-        h('div', {}, h('dt', {}, 'いみ'), h('dd', {}, item.m)),
-        h('div', {}, h('dt', {}, 'れい文'), h('dd', {}, item.e))),
-      h('p', { class: 'adv-note' }, `${item.k}・${item.tags.join('・')}`),
-      h('p', { class: 'adv-fuda-rank' }, art(root.ADV_ART.medal(RANKS[rank].key)), h('span', {}, h('b', {}, `${RANKS[rank].name}の 札`), more)),
-      h('div', { class: 'adv-dialog-acts' }, h('button', { class: 'adv-btn', onclick: close }, 'とじる'))]);
-    if (A.motion() === 'full') dialog.animate([{ transform: 'perspective(900px) rotateY(88deg) scale(.86)' }, { transform: 'perspective(900px) rotateY(-8deg) scale(1.02)', offset: 0.7 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
+    showSheet(item.t, h('span', { class: 'adv-fuda-sheet' },
+      h('span', { class: 'adv-fuda-yomi' }, item.y),
+      h('span', { class: 'adv-fuda-words' }, [['いみ', item.m], ['れい文', item.e]].map(([label, text]) => h('span', {}, h('b', {}, label), h('span', {}, text)))),
+      h('span', { class: 'adv-note' }, `${item.k}・${item.tags.join('・')}`),
+      h('span', { class: 'adv-fuda-rank' }, art(root.ADV_ART.medal(RANKS[rank].key)), h('span', {}, h('b', {}, `${RANKS[rank].name}の 札`), more))));
+    if (A.motion() === 'full') doc.querySelector('dialog[open]').animate([{ transform: 'perspective(900px) rotateY(88deg) scale(.86)' }, { transform: 'perspective(900px) rotateY(-8deg) scale(1.02)', offset: 0.7 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
   }
-  function fuda(box, item, fresh) {
+  function fuda(item, fresh) {
     const rank = rankOf(item);
     if (!rank) return h('li', { 'aria-hidden': 'true' }, h('span', { class: 'adv-fuda adv-fuda--back', 'data-land': 'kj' }, h('span', {}, '？')));
     const isFresh = fresh.has(KOTOWAZA.indexOf(item));
-    return h('li', {}, h('button', { class: 'adv-fuda', onclick: () => cardSheet(box, item) },
+    return h('li', {}, h('button', { class: 'adv-fuda', onclick: () => cardSheet(item) },
       named(`${item.t}、${RANKS[rank].name}の札${isFresh ? '、NEW' : ''}`),
       h('span', { class: 'adv-fuda-text', 'aria-hidden': 'true' }, item.t),
       h('span', { class: 'adv-fuda-medal', 'aria-hidden': 'true' }, art(root.ADV_ART.medal(RANKS[rank].key)), RANKS[rank].name),
       isFresh ? newMark(true) : null));
   }
-  function drawCards(panel, box, fresh) {
+  function drawCards(panel, fresh) {
     if (!hasKotowaza()) {
       panel.append(h('p', { class: 'adv-aim' }, h('b', {}, 'いまは 見られません'), 'ことわざの データが 読みこめなかったよ。ひらき直すと 見られるかも。あつめた 札は なくなっていないよ。'));
       return;
@@ -572,7 +563,7 @@
     function lay() {
       const from = laid;
       laid = Math.min(items.length, from + HAND);
-      list.append(...items.slice(from, laid).map(c => fuda(box, c, fresh)));
+      list.append(...items.slice(from, laid).map(c => fuda(c, fresh)));
       more.hidden = laid >= items.length;
       more.textContent = `もっと 見る（あと ${items.length - laid}まい）`;
       if (!watch) return;
@@ -580,39 +571,38 @@
       if (!more.hidden) watch.observe(more);   // 見張り直すと、まだ見えている時にもう一度呼ばれる
     }
     panel.append(tally(have(KOTOWAZA), KOTOWAZA.length, 'まい', golds ? `きんの 札は ${golds}まい` : ''),
-      have(KOTOWAZA) ? '' : h('p', { class: 'adv-aim' }, h('b', {}, 'さいしょの 1まいを めくろう'), 'ことわざの里で せいかいすると、札が おもてに なるよ。'),
+      have(KOTOWAZA) ? '' : h('p', { class: 'adv-aim' }, h('b', {}, 'さいしょの 1まいを めくろう'), rt(`${landName('kj')}で せいかいすると、札が おもてに なるよ。`)),
       h('div', { class: 'adv-find' }, kind, theme), result, list, more);
     deal();
   }
 
   /* ---------- 図鑑: 数の体のひみつ ---------- */
-  const SECRET_AT = 5;   // この数だけ出会うと気づく（記録の secret の知らせと同じ）
+  // 開き方の決まりは ADV_STATE.secrets。ここは文と、見本に出す生き物の数だけ。並びの番号は「見た」の印に使うので変えない
   const MARKS = [
     { mark: 'horn', n: 2, name: 'つの', line: 'つのの ある 生き物は、2で われる。', why: 'いちの位が 0・2・4・6・8 の 数だよ。' },
     { mark: 'tail', n: 3, name: 'しっぽ', line: 'しっぽの ある 生き物は、3で われる。', why: 'ぜんぶの 位を たした数も、3で われるよ。' },
-    { mark: 'spot', n: 5, name: '星の もよう', line: '星の もようの ある 生き物は、5で われる。', why: 'いちの位が 0か 5の 数だよ。' }
+    { mark: 'spot', n: 5, name: '星の もよう', line: '星の もようの ある 生き物は、5で われる。', why: 'いちの位が 0か 5の 数だよ。' },
+    { mark: 'eyes', n: 30, name: '目の数', line: '目の数は、ちがう 素数が いくつ かくれているか。', why: '30＝2×3×5 だから 目は 3つ。わると 目も へっていくよ。' }
   ];
-  const EYES = { n: 30, name: '目の数', line: '目の数は、ちがう 素数が いくつ かくれているか。', why: '30＝2×3×5 だから 目は 3つ。わると 目も へっていくよ。' };
-  const marksLeft = s => MARKS.map(m => Math.max(0, SECRET_AT - s.marks[m.mark]));
-  // 目の数には数えが無いので、ほかの3つに気づいた時に開く
-  const secretsOpen = s => { const open = marksLeft(s).map(n => n === 0); return [...open, open.every(Boolean)]; };
-  function drawSecrets(panel, box, fresh) {
-    const s = A.state(), left = marksLeft(s), open = secretsOpen(s), ART = root.ADV_ART;
-    const hint = i => (i < MARKS.length ? `あと ${left[i]}たい` : `ほかの ひみつを あと ${left.filter(n => n > 0).length}つ 見つけると わかるよ`);
-    panel.append(tally(open.filter(Boolean).length, open.length, 'つ', ''),
-      h('p', { class: 'adv-aim' }, h('b', {}, 'けんきゅうノート'), '同じ しるしの 生き物を 5たい たおすと、ひみつに 気づけるよ。'),
-      h('ol', { class: 'adv-notebook' }, [...MARKS, EYES].map((m, i) => h('li', { 'data-open': open[i] ? '1' : null },
-        h('div', { class: 'adv-notebook-art' }, art(ART.creature({ n: m.n, land: 'pf', mood: open[i] ? 'happy' : 'idle', shadow: !open[i], showNumber: open[i] })), open[i] ? isNew(fresh, i) : null),
-        h('div', {},
-          h('h2', {}, open[i] ? m.name : '？？？'),
-          open[i] ? [h('p', {}, m.line), h('p', { class: 'adv-note' }, m.why)] : [
-            h('p', {}, hint(i)),
-            i < MARKS.length ? h('span', { class: 'adv-pips', 'aria-hidden': 'true' }, Array.from({ length: SECRET_AT }, (_, k) => h('i', { 'data-on': k < s.marks[m.mark] ? '1' : null }))) : null])))));
+  const secretsOpen = s => { const all = root.ADV_STATE.secrets(s); return MARKS.map(m => all[m.mark].open); };
+  function drawSecrets(panel, fresh) {
+    const all = root.ADV_STATE.secrets(A.state()), ART = root.ADV_ART;
+    const closed = (mark, { count, need }) => (mark === 'eyes'
+      ? h('p', {}, `ほかの ひみつを あと ${need - count}つ 見つけると わかるよ`)
+      : [h('p', {}, `あと ${need - count}たい`), h('span', { class: 'adv-pips', 'aria-hidden': 'true' }, Array.from({ length: need }, (_, k) => h('i', { 'data-on': k < count ? '1' : null })))]);
+    panel.append(tally(MARKS.filter(m => all[m.mark].open).length, MARKS.length, 'つ', ''),
+      h('p', { class: 'adv-aim' }, h('b', {}, 'けんきゅうノート'), `同じ しるしの 生き物を ${all.horn.need}たい たおすと、ひみつに 気づけるよ。`),
+      h('ol', { class: 'adv-notebook' }, MARKS.map((m, i) => {
+        const { open } = all[m.mark];
+        return h('li', { 'data-open': open ? '1' : null },
+          h('div', { class: 'adv-notebook-art' }, art(ART.creature({ n: m.n, land: 'pf', mood: open ? 'happy' : 'idle', shadow: !open, showNumber: open })), open ? isNew(fresh, i) : null),
+          h('div', {}, h('h2', {}, open ? m.name : '？？？'), open ? [h('p', {}, rt(m.line)), h('p', { class: 'adv-note' }, m.why)] : closed(m.mark, all[m.mark])));
+      })));
   }
 
   /* ---------- 図鑑: ライバル ---------- */
   const wonAgainst = (s, i) => { const r = own(s.speed.rivals, i); return r && r.wins > 0; };
-  function drawRivals(panel, box, fresh) {
+  function drawRivals(panel, fresh) {
     const s = A.state(), sum = A.summary(), ART = root.ADV_ART, open = sum.rivalsOpen;
     const beaten = ART.RIVALS.filter((_, i) => wonAgainst(s, i)).length, next = open.findIndex((on, i) => on && !wonAgainst(s, i));
     const row = (r, i) => {
@@ -627,24 +617,24 @@
     };
     panel.append(tally(beaten, ART.RIVALS.length, '人', ''),
       next >= 0 ? h('div', { class: 'adv-aim' }, h('p', {}, h('b', {}, 'つぎの あいて'), `${ART.RIVALS[next].name}に かつと、絵が 見えるように なるよ。`),
-        h('button', { class: 'adv-btn', onclick: () => { A.sfx('tap'); A.go('speed'); } }, '素数スピードへ'))
-        : h('p', { class: 'adv-aim' }, beaten ? [h('b', {}, 'ぜんいんに かった！'), '★3を ねらって、もういちど たたかえるよ。'] : [h('b', {}, 'まだ 会えないよ'), `素数スピードは Lv${root.ADV_CORE.UNLOCK_LEVEL.speed}で ひらくよ。`]),
+        h('button', { class: 'adv-btn', onclick: () => { A.sfx('tap'); A.go('speed'); } }, rt('素数スピードへ')))
+        : h('p', { class: 'adv-aim' }, beaten ? [h('b', {}, 'ぜんいんに かった！'), '★3を ねらって、もういちど たたかえるよ。'] : [h('b', {}, 'まだ 会えないよ'), rt(`素数スピードは Lv${root.ADV_CORE.UNLOCK_LEVEL.speed}で ひらくよ。`)]),
       h('ol', { class: 'adv-foes' }, ART.RIVALS.map(row)));
   }
 
   /* ---------- 図鑑: あゆみ ---------- */
   const FORM_ID = 100;   // 称号の番号と重ならないように、相棒の姿は 100 番台で覚える
-  function drawWalk(panel, box, fresh) {
+  function drawWalk(panel, fresh) {
     const s = A.state(), sum = A.summary(), ART = root.ADV_ART, { TITLES } = root.ADV_CORE;
     const fact = (label, value) => h('div', {}, h('dt', {}, label), h('dd', {}, value));
     const nextTitle = TITLES.find(t => t.level > sum.level);
     panel.append(
       h('dl', { class: 'adv-steps-facts' },
         fact('うでまえ', sum.rank),
-        fact('塔の さいこう', s.tower.best ? `${s.tower.best}階` : 'まだ'),
+        fact(rt('塔の さいこう'), s.tower.best ? `${s.tower.best}階` : 'まだ'),
         fact('つづいた 記録', `${s.streak.best}日`)),
       h('section', { class: 'adv-walk' },
-        h('h2', {}, '相棒の すがた', h('span', {}, `${sum.form}/${ART.COMPANION_FORMS.length}`)),
+        h('h2', {}, rt('相棒の すがた'), h('span', {}, `${sum.form}/${ART.COMPANION_FORMS.length}`)),
         h('ol', { class: 'adv-forms' }, ART.COMPANION_FORMS.map(f => {
           const met = f.form <= sum.form;
           return h('li', { 'data-met': met ? '1' : null, 'data-now': f.form === sum.form ? '1' : null },
@@ -652,12 +642,12 @@
             h('span', {}, met ? f.name : `Lv${f.level}で`));
         }))),
       h('section', { class: 'adv-walk' },
-        h('h2', {}, '称号', h('span', {}, `${sum.title.no}/${TITLES.length}`)),
+        h('h2', {}, rt('称号'), h('span', {}, `${sum.title.no}/${TITLES.length}`)),
         h('ol', { class: 'adv-titles' }, TITLES.map(t => {
           const met = t.level <= sum.level, isNext = t === nextTitle;
           return h('li', { 'data-met': met ? '1' : null, 'data-now': t.no === sum.title.no ? '1' : null },
             h('div', { class: 'adv-titles-art' }, art(ART.titleBadge(t.no)), met ? isNew(fresh, t.no) : null),
-            h('div', {}, h('b', {}, met || isNext ? t.name : '？？？'),
+            h('div', {}, h('b', {}, met || isNext ? rt(t.name) : '？？？'),
               h('span', { class: 'adv-note' }, t.no === sum.title.no ? 'いまの 称号' : met ? `Lv${t.level}で もらった` : isNext ? `Lv${t.level}で もらえるよ（あと ${t.level - sum.level}）` : `Lv${t.level}で`)));
         }))));
   }
@@ -694,7 +684,7 @@
         tabs.forEach(t => { t.setAttribute('aria-selected', t === tab); t.tabIndex = t === tab ? 0 : -1; });
         panel.setAttribute('aria-labelledby', tab.id);
         panel.replaceChildren();
-        KINDS[kind].draw(panel, box, fresh);
+        KINDS[kind].draw(panel, fresh);
         welcome(panel);
         const badge = tab.querySelector('.adv-tab-new');
         if (badge) badge.remove();
@@ -719,32 +709,45 @@
   });
 
   /* ---------- むげんの塔の入口 ---------- */
-  const GUARD_EVERY = 5;
+  // この階の段・問題の数・次の番人の階。core に実際に始めさせて読む（決まりをここに写さない）
+  function floorFacts(floor) {
+    const CORE = root.ADV_CORE, run = CORE.runNextQuestion(CORE.startRun({ mode: 'tower', floor }), CORE.makeRng(floor), { recent: [] });
+    const { total } = CORE.runSummary(run);
+    let guard = floor;
+    while (!CORE.isGuardFloor(guard)) guard += 1;
+    return { step: run.q.d, total, guard };
+  }
   function towerPicture(floor, best, form) {
-    const top = floor + 5, bottom = Math.max(1, floor - 3), ART = root.ADV_ART;
-    const level = n => h('li', { class: 'adv-floor', 'data-now': n === floor ? '1' : null, 'data-done': n < floor ? '1' : null, 'data-guard': n % GUARD_EVERY === 0 ? '1' : null },
+    const top = floor + 5, bottom = Math.max(1, floor - 3), ART = root.ADV_ART, { isGuardFloor } = root.ADV_CORE;
+    // 窓の明かりは、のぼった階だけ（ちからで上の階から始めた時、下の階はまだ）
+    const level = n => h('li', { class: 'adv-floor', 'data-now': n === floor ? '1' : null, 'data-done': n <= best ? '1' : null, 'data-guard': isGuardFloor(n) ? '1' : null },
       h('span', { class: 'adv-floor-no' }, `${n}階`),
       h('span', { class: 'adv-floor-wall' },
         n === floor ? h('span', { class: 'adv-floor-me' }, art(ART.companion(form, 'happy'))) : [h('i'), h('i'), h('i')]),
-      h('span', { class: 'adv-floor-tag' }, n === floor ? 'いま ここ' : n === best ? 'さいこう' : n % GUARD_EVERY === 0 ? '番人' : ''));
-    return h('div', { class: 'adv-sky', 'data-land': 'dl', 'data-sky': doc.documentElement.dataset.theme === 'night' ? 'yoru' : 'hiru', role: 'img', 'aria-label': `塔の ${floor}階に いるよ。いちばん 高く のぼったのは ${best}階` },
+      h('span', { class: 'adv-floor-side' }, h('span', { class: 'adv-floor-tag' }, n === floor ? 'いま ここ' : n === best ? 'さいこう' : isGuardFloor(n) ? '番人' : '')));
+    return h('div', { class: 'adv-sky', 'data-land': 'dl', 'data-sky': doc.documentElement.dataset.theme === 'night' ? 'yoru' : 'hiru', role: 'img', 'aria-label': `塔の ${floor}階に いるよ。${best ? `いちばん 高く のぼったのは ${best}階` : 'まだ のぼっていないよ'}` },
       h('ol', { class: 'adv-floors', 'aria-hidden': 'true' }, Array.from({ length: top - bottom + 1 }, (_, i) => level(top - i))),
       h('p', { class: 'adv-ground-line', 'data-ground': bottom === 1 ? '1' : null, 'aria-hidden': 'true' }, `${best ? `さいこう ${best}階・` : ''}${bottom > 1 ? `この下に ${bottom - 1}階ぶん` : 'ここから スタート'}`));
   }
-  function powerRow(land, rating) {
-    const step = Math.round(rating);   // 塔で出す段と同じ丸め方（設計の 4.3）
-    return h('li', { 'data-land': land },
-      art(root.ADV_ART.landEmblem(land), 'adv-power-mark'),
-      h('span', { class: 'adv-power-name' }, LAND_NAMES[land]),
-      h('span', { class: 'adv-power-step' }, `${step}`, h('span', {}, `/${D_MAX}`)),
-      h('span', { class: 'adv-power-bar', 'aria-hidden': 'true' }, Array.from({ length: D_MAX }, (_, i) => h('i', { 'data-on': i < step ? '1' : null }))));
-  }
+  // 段の数と目もり。階の難しさと、きみの ちから を同じ形で見くらべる
+  const stepMeter = step => [
+    h('span', { class: 'adv-power-step' }, `${step}`, h('span', {}, `/${topStep()}`)),
+    h('span', { class: 'adv-power-bar', 'aria-hidden': 'true' }, Array.from({ length: topStep() }, (_, i) => h('i', { 'data-on': i < step ? '1' : null })))];
+  const powerRow = (land, rating) => h('li', { 'data-land': land },
+    art(root.ADV_ART.landEmblem(land), 'adv-power-mark'), h('span', { class: 'adv-power-name' }, rt(landName(land))), stepMeter(Math.round(rating)));
   A.view('tower', {
     enter(box) {
-      const s = A.state(), sum = A.summary(), { floor, best } = s.tower, open = sum.unlocks.tower, need = root.ADV_CORE.UNLOCK_LEVEL.tower;
+      const s = A.state(), sum = A.summary(), { floor, best } = s.tower, open = sum.unlocks.tower, { RULES, UNLOCK_LEVEL, isGuardFloor } = root.ADV_CORE, need = UNLOCK_LEVEL.tower;
+      const { step, total, guard } = floorFacts(floor), lands = LANDS.filter(l => l !== 'kj' || hasKotowaza());
+      // まだ1階ものぼっていないのに上の階にいるのは、塔が開いた時に ちからで決まったから
+      const note = sum.limitReached ? 'きょうの 回数は ここまで。また あした のぼろう' : best === 0 && floor > 1 ? `きみの ちからなら ${floor}階から！`
+        : isGuardFloor(floor) ? rt(`${floor}階は 番人の 階！`) : `${floor}階に ちょうせん`;
       const start = open
-        ? [h('button', { class: 'adv-btn adv-btn--main adv-climb', 'aria-describedby': 'adv-climb-note', onclick: () => { A.sfx('go'); A.go('play', { mode: 'tower', floor }); } }, 'のぼる'),
-          h('p', { id: 'adv-climb-note' }, sum.limitReached ? 'きょうの 回数は ここまで。また あした のぼろう' : floor % GUARD_EVERY === 0 ? `${floor}階は 番人の 階！` : `${floor}階に ちょうせん`)]
+        ? [h('button', { class: 'adv-btn adv-btn--main adv-climb', 'aria-describedby': 'adv-climb-note', onclick: e => A.enterPlay({ mode: 'tower', floor }, e.currentTarget) }, 'のぼる'),
+          h('p', { id: 'adv-climb-note' }, note),
+          h('div', { class: 'adv-tower-now' },
+            h('p', { class: 'adv-tower-step' }, h('span', { class: 'adv-power-name' }, 'この階の むずかしさ'), stepMeter(step)),
+            h('p', {}, rt(guard === floor ? `${RULES.TOWER_GUARD_PASS}問 いっぱつで、番人に かてるよ` : `つぎの 番人は ${guard}階（あと ${guard - floor}階）`)))]
         : [h('p', { class: 'adv-locked' }, art(root.ADV_ART.lockIcon()), h('span', {}, h('b', {}, `Lv${need}で ひらくよ`), `いまは Lv${sum.level}。あと ${need - sum.level}つ レベルを 上げよう。`))];
       const picture = towerPicture(floor, best, sum.form);
       box.append(pageHead('むげんの塔'), h('div', { class: 'adv-page adv-tower' },
@@ -754,13 +757,15 @@
           h('section', {},
             h('h2', {}, 'のぼりかた'),
             h('ol', { class: 'adv-tower-rules' },
-              h('li', {}, '1つの 階は 5問。4つの 国の 問題が まざるよ。'),
-              h('li', {}, '3問 いっぱつで とけたら、つぎの 階へ。たりない時は、同じ 階に なんどでも。'),
-              h('li', {}, '5階ごとに 番人が いて、すこし むずかしく なるよ。'))),
+              h('li', {}, `1つの 階は ${total}問。${lands.length}つの 国の 問題が まざるよ。`),
+              h('li', {}, '上の 階ほど、むずかしく なるよ。'),
+              h('li', {}, `${RULES.TOWER_PASS}問 いっぱつで とけたら、つぎの 階へ。たりない時は、同じ 階に なんどでも。`),
+              h('li', {}, rt(`${total}問とも いっぱつなら 2かい のぼれるよ。番人の 階は とびこせないよ。`)),
+              h('li', {}, rt(`${RULES.TOWER_GUARD_EVERY}階ごとに 番人が いて、すこし むずかしいよ。${RULES.TOWER_GUARD_PASS}問 いっぱつで かてるよ。`)))),
           h('section', {},
             h('h2', {}, 'きみの ちから'),
-            h('p', { class: 'adv-note' }, 'ちからに 合わせた 問題が 出るよ。いっぱつで とけるほど 上がるよ。'),
-            h('ul', { class: 'adv-power' }, LANDS.filter(l => l !== 'kj' || hasKotowaza()).map(l => powerRow(l, s.rating[l])))))));
+            h('p', { class: 'adv-note' }, 'とける 問題の むずかしさだよ。いっぱつで とけるほど 上がるよ。'),
+            h('ul', { class: 'adv-power' }, lands.map(l => powerRow(l, s.rating[l])))))));
       if (open && A.motion() === 'full') {
         const floors = [...picture.querySelectorAll('.adv-floor')].reverse();
         floors.forEach((f, i) => f.animate([{ transform: 'translateY(-60px)', opacity: 0 }, { transform: 'translateY(4px) scaleY(.94)', opacity: 1, offset: 0.7 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: i * 80, easing: 'ease-out', fill: 'backwards' }));

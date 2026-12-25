@@ -128,16 +128,38 @@ test('ライバル8人・相棒6つの姿', () => {
   assert.equal(new Set(Array.from({ length: 6 }, (_, i) => ART.companion(i + 1))).size, 6);
 });
 
-test('hints:false では、割れる数の手がかり（つの・しっぽ・星のもよう）を出さない。体の色と形・目・素数の光は同じ', () => {
-  for (const n of [2, 3, 5, 6, 30, 60, 77, 210]) for (const land of LANDS) {
+test('hints:false では、割れる数の手がかり（つの・しっぽ・星のもよう）と素数の印（光・丸い体・薄紫）を出さない。目は同じ', () => {
+  for (const n of [2, 3, 5, 6, 7, 17, 30, 47, 60, 77, 210]) for (const land of LANDS) {
     const plain = ART.creature({ n, land }), bare = ART.creature({ n, land, hints: false });
-    for (const cls of ['adv-horn', 'adv-tail', 'adv-spot']) assert.equal(count(bare, cls), 0, `${land} ${n} の ${cls}`);
-    for (const cls of ['adv-eye', 'adv-glow']) assert.equal(count(bare, cls), count(plain, cls), `${n} の ${cls}`);
-    // 手がかりの付く数の生き物（pf）は体を、付かない国の生き物は絵の全部を比べる
-    if (land === 'pf') assert.equal(bodyOf(bare), bodyOf(plain), `${n} の体`); else assert.equal(bare, plain, `${land} ${n}`);
+    for (const cls of ['adv-horn', 'adv-tail', 'adv-spot', 'adv-glow']) assert.equal(count(bare, cls), 0, `${land} ${n} の ${cls}`);
+    assert.equal(count(bare, 'adv-eye'), count(plain, 'adv-eye'), `${n} の目`);
     assert.equal(ART.creature({ n, land, hints: true }), plain, '書かない時は今までどおり');
     checkSvg(bare, `${n} 手がかりなし`);
+    // 手がかりの付く数の生き物（pf）は体を、付かない国の生き物は絵の全部を比べる
+    if (land !== 'pf') { assert.equal(bare, plain, `${land} ${n}`); continue; }
+    if (omega[n] === 1) assert.notEqual(bodyOf(bare), bodyOf(plain), `${n} は丸い体にしない`);
+    else assert.equal(bodyOf(bare), bodyOf(plain), `${n} の体`);
   }
+  // 割っていって素数になった時も光らない
+  assert.equal(count(ART.creature({ n: 5, seed: 60, hints: false }), 'adv-glow'), 0);
+});
+
+test('hints:false の時、素数と素数でない数の絵が、数字の所を除いて見分けられない（素数だけの色・光・形が出ない）', () => {
+  // 数字の後ろの白い丸は、けた数で幅が変わるので除く
+  const look = o => ART.creature({ land: 'pf', hints: false, ...o }).replace(/<ellipse cx="120" cy="150"[^>]*>/, '');
+  const colorsOf = s => s.match(/#[0-9a-f]{6}/g);
+  const numbers = Array.from({ length: 299 }, (_, i) => i + 2);
+  const isPrime = n => omega[n] === 1 && !numbers.some(d => d < n && n % d === 0);
+  const primes = numbers.filter(isPrime), others = numbers.filter(n => !isPrime(n));
+  // 同じ子（seed）なら、素数とその2乗（目の数が同じ）で絵が1字も違わない。はじめから素数の子も、割って素数になった子も
+  for (const p of primes.filter(n => n * n <= MAX)) for (const seed of [p, p * p, p * 6]) for (const mood of ['idle', 'happy']) {
+    assert.equal(look({ n: p, seed, mood }), look({ n: p * p, seed, mood }), `${p} と ${p * p}（seed ${seed}）`);
+  }
+  // はじめに出た時も、素数にだけ出る色が無い
+  const usual = new Set(others.flatMap(n => colorsOf(look({ n }))));
+  for (const p of primes) assert.deepEqual(colorsOf(look({ n: p })).filter(c => !usual.has(c)), [], `${p} だけの色`);
+  // 薄紫は、手がかりありの時だけ（この確かめが色を見分けられる事の裏づけ）
+  assert.ok(colorsOf(ART.creature({ n: 7, land: 'pf' })).some(c => !usual.has(c)));
 });
 
 test('たまご: ひびは3段で、おかしな数でも絵になる', () => {

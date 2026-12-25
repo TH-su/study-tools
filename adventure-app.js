@@ -67,6 +67,9 @@
 // lands.pf・mul・dl・kj → {name, about, place, color}   国の名前・ひとこと・景色の絵（art に渡す svg）・色（粒の colors 用）。
 //     画面の色は今までどおり data-land を付けて CSS の変数で
 // clock()                                      今の時刻（ms）。見本では決まった日時から進む。Date.now() の代わりに使う（経過の時間は performance.now()）
+// onCover(fn)                                  「たてに してね」の案内が画面をおおった時に fn(true)、消えた時に fn(false) を呼ぶ。画面が変わると外れる。
+//     登録した時には呼ばないので、始める前に covered() も見る（はじめから横向きの時）
+// covered() → 真偽                             今、その案内が画面をおおっているか
 // keyHints() → 真偽                            キーの割り当ての小さい印を出すか（マウスのある端末か、キーを1回押した後）。
 //     CSS では html[data-keys] が同じ意味。押した時に付くので、CSS で出し分けると描き直さなくてよい
 // after(ms, fn)・every(ms, fn) → 止める関数    今の画面に結び付き、離れると止まる。画面の中で setTimeout・setInterval を直接使わない
@@ -358,8 +361,8 @@
   }
 
   /* ---------- 画面に結び付くタイマーとキー ---------- */
-  let scope = null;   // {timers: 止める関数の集まり, keys: [Map…], guard: 離れてよいかを答える関数}
-  const newScope = () => ({ timers: new Set(), keys: [], guard: null });
+  let scope = null;   // {timers: 止める関数の集まり, keys: [Map…], guard: 離れてよいかを答える関数, covers: [横向きの案内の出入りを聞く関数…]}
+  const newScope = () => ({ timers: new Set(), keys: [], guard: null, covers: [] });
   function endScope() {
     if (scope) for (const stop of [...scope.timers]) stop();
     scope = newScope();
@@ -1717,7 +1720,19 @@
       root.navigator.storage.persist().then(nothing, nothing);
     }
   }
-  // スマホを横にした時の案内。出すかどうかは CSS が画面の向きと高さで決める
+  // スマホを横にした時の案内。出すかどうかは CSS が決める。下の条件は adventure.css の .adv-turn と同じにする
+  const turnQuery = root.matchMedia('(orientation: landscape) and (max-height: 480px)');
+  const covered = () => turnQuery.matches;
+  const onCover = fn => { scope.covers.push(fn); };
+  function tellCover() {
+    for (const fn of [...scope.covers]) {
+      try {
+        fn(covered());
+      } catch (e) {
+        reportError(e);   // 1つが落ちても、残りには知らせる
+      }
+    }
+  }
   const turnPhone = () => h('div', { class: 'adv-turn' },
     art(scene(150, 150, '<g class="adv-turn-phone"><rect x="44" y="16" width="62" height="118" rx="12" fill="#1b2440"/><rect x="50" y="28" width="50" height="90" rx="4" fill="#cdeeff"/>' +
       '<path d="M50 92Q75 74 100 92V114Q100 118 96 118H54Q50 118 50 114Z" fill="#8fd07a"/><circle cx="86" cy="44" r="7" fill="#ffd95e"/><path d="M68 126h14" stroke="#fff6df" stroke-width="3"/></g>'), 'adv-turn-art'),
@@ -1730,6 +1745,7 @@
     doc.body.append(turnPhone());
     markKeys();
     if (mouseQuery.addEventListener) mouseQuery.addEventListener('change', markKeys);
+    if (turnQuery.addEventListener) turnQuery.addEventListener('change', tellCover);
     fx.init(el('adv-fx'));
     // 音は、押した時に起こさないと鳴らない端末がある
     for (const type of ['pointerdown', 'click', 'keydown']) doc.addEventListener(type, () => fx.unlockAudio(), true);
@@ -1766,7 +1782,7 @@
   });
 
   root.ADV_APP = {
-    view, go, state, summary, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, keyHints,
+    view, go, state, summary, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, keyHints, onCover, covered,
     nextStop, guardLeave, leave, depart, enterPlay, showLimit, lands: LANDS, clock, demo, demoScene, demoState, motion, celebrate
   };
   // ほかの画面のファイルが全部読まれてから始める

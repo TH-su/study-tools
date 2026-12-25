@@ -9,14 +9,24 @@
 
   const TICK_MS = 50;
   const FLY_MS = 380;              // かけらが飛んで枠に入るまで
+  const GIFT_MS = 760;             // おてつきの罰のかけらが、相手の枠へ渡るまで
   const FACE_MS = 900, WORDS_MS = 1700, FLINCH_MS = 260;
   const FINISH_MS = 1900;          // 決まってから結果の画面まで
   const HURRY_SECONDS = 5;
   const ROPE_FULL = 6;             // 綱の結び目が はしまで届く点差
   const KEY_NAMES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'Q', 'W', 'E', 'R', 'T'];
+  const MISS_RULE = `おてつき${S.MISS_GIFT_EVERY > 1 ? ` ${S.MISS_GIFT_EVERY}かいで` : 'すると'} かけらが 1こ あいてに わたる`;
   const STRENGTH = { easy: 'やさしめ', normal: 'ふつう', hard: 'つよめ' };
   const RIVALS = ART.RIVALS;
   const POP = 'cubic-bezier(.2,1.5,.4,1)', OUT = 'cubic-bezier(.2,.8,.2,1)';
+
+  const suggestFor = i => S.suggestStrength(A.state().speed.rivals[i]);
+  // 負けた時の言葉は、点の差で決める（大差で「おしい」と言わない）
+  function loseWords(margin) {
+    if (margin >= -2) return { shout: 'おしい！', head: `おしい！ あと ${-margin}こ` };
+    if (margin >= -5) return { shout: 'いい しょうぶ！', head: 'いい しょうぶ！' };
+    return { shout: 'ここから！', head: 'ここから つよく なろう！' };
+  }
 
   const rivalOf = setup => (setup.mode === 'vs' ? setup.rival : setup.level - 1);
   const moving = () => A.motion() === 'full';
@@ -55,26 +65,19 @@
   });
   const openSelect = pick => open(drawSelect, { pick });
 
-  async function showLimit() {
-    const see = await A.ask({
-      title: 'きょうは ここまで。また あした', body: 'きょうの ぼうけんは おしまい。あつめた物は ずかんで 見られるよ。',
-      ok: 'ずかんを 見る', cancel: 'とじる'
-    });
-    if (see) A.go('zukan');
-  }
-  // 対戦を始める道は、ここ1つだけ。setup は {mode:'vs', rival} か {mode:'solo', level}
+  // 対戦を始める道は、ここ1つだけ。setup は {mode:'vs', rival, strength} か {mode:'solo', level}
   function begin(setup) {
-    if (A.summary().limitReached) { showLimit(); return; }
+    if (A.summary().limitReached) { A.showLimit(); return; }
     A.sfx('go');
     const seed = Math.floor(Math.random() * 2 ** 31);
-    open(drawMatch, { setup, state: S.speedInit({ ...setup, strength: A.state().settings.cpu, seed }), now: () => root.performance.now() });
+    open(drawMatch, { setup, state: S.speedInit({ ...setup, seed }), now: () => root.performance.now() });
   }
 
   /* ---------- 相手えらび ---------- */
   function drawSelect(box, { pick }) {
     const s = A.state(), sum = A.summary(), openTo = sum.rivalsOpen.lastIndexOf(true);
     const usable = i => Number.isInteger(i) && sum.rivalsOpen[i];
-    let at = [pick, lastPick, openTo].find(usable) || 0;
+    let at = [pick, lastPick, openTo].find(usable) || 0, strength = 'easy';
     const recordOf = i => s.speed.rivals[i] || { wins: 0, losses: 0, stars: 0 };
     const lockText = i => (i === 0 || !sum.unlocks.speed ? 'Lv2 で ひらくよ' : `${RIVALS[i - 1].name}に かつと ひらくよ`);
 
@@ -103,20 +106,33 @@
       return [
         h('h2', {}, name),
         h('p', {}, tagline),
-        h('p', { class: 'adv-sp-record' }, starRow(mine.stars), mine.wins + mine.losses ? `かち ${mine.wins}・まけ ${mine.losses}` : 'はじめての あいて'),
-        mine.stars === 3 ? h('p', { class: 'adv-sp-half' }, '★3で かった あいては、けいけんち はんぶん') : null
-      ].filter(Boolean);
+        h('p', { class: 'adv-sp-record' }, starRow(mine.stars), mine.wins + mine.losses ? `かち ${mine.wins}・まけ ${mine.losses}` : 'はじめての あいて')
+      ];
+    }
+    // 相手をえらび直すたびに、その相手に勧める強さから始める
+    function strengthPicker(i) {
+      const best = suggestFor(i);
+      const buttons = Object.entries(STRENGTH).map(([key, text]) => h('button', { class: 'adv-sp-level', onclick: () => { A.sfx('tap'); set(key); } }, text));
+      function set(key) {
+        strength = key;
+        buttons.forEach((b, k) => b.setAttribute('aria-pressed', String(Object.keys(STRENGTH)[k] === key)));
+      }
+      set(best);
+      return h('div', { class: 'adv-sp-strength', role: 'group', 'aria-label': 'あいての つよさ' },
+        h('p', {}, h('b', {}, 'あいての つよさ'), ' ', h('span', {}, `おすすめは ${STRENGTH[best]}`)), h('div', { class: 'adv-sp-levels' }, buttons));
     }
     function heroActs(i) {
       if (!sum.unlocks.speed) return [h('button', { class: 'adv-btn adv-btn--main', onclick: () => { A.sfx('tap'); A.go('home'); } }, 'ぼうけんで Lv2に なろう')];
       if (!usable(i)) return [h('button', { class: 'adv-btn', onclick: () => { A.sfx('tap'); choose(openTo, true); } }, `${RIVALS[openTo].name}に いどむ`)];
       const best = s.speed.soloBest[i + 1];
       return [
-        h('button', { class: 'adv-btn adv-btn--main', onclick: () => begin({ mode: 'vs', rival: i }) }, `${RIVALS[i].name}と たいけつ`),
+        recordOf(i).stars === 3 ? h('p', { class: 'adv-sp-half' }, '★3の あいては けいけんち はんぶん') : null,
+        strengthPicker(i),
+        h('button', { class: 'adv-btn adv-btn--main', onclick: () => begin({ mode: 'vs', rival: i, strength }) }, `${RIVALS[i].name}と たいけつ`),
         h('button', { class: 'adv-btn adv-sp-solo', onclick: () => begin({ mode: 'solo', level: i + 1 }) },
           h('span', {}, 'ひとりで タイムアタック'),
           h('span', { class: 'adv-sp-solo-sub' }, `${i + 1}の だん・${S.LIMIT_MS.solo / 1000}びょう・${best ? `じこベスト ${best}こ` : 'まだ きろくなし'}`))
-      ];
+      ].filter(Boolean);
     }
     function choose(i, byHand) {
       at = i;
@@ -135,14 +151,12 @@
     box.append(...[
       h('header', { class: 'adv-head' },
         h('button', { class: 'adv-btn adv-btn--back', onclick: () => { A.sfx('tap'); A.go('home'); } }, 'ホーム'),
-        h('h1', {}, '素数スピード'),
-        h('p', { class: 'adv-sp-about' }, `われる 素数を 先に おして、かけらを ${S.GOAL}こ あつめた方が かち`)),
+        h('h1', {}, A.rt('素数スピード')),
+        h('div', { class: 'adv-sp-about' }, h('p', {}, A.rt(`われる 素数を 先に おして、かけらを ${S.GOAL}こ あつめた方が かち`)), h('p', {}, MISS_RULE))),
       stopped ? h('p', { class: 'adv-sp-stopped', role: 'status' }, 'さっきの たいけつは ちゅうだん しました') : null,
       h('div', { class: 'adv-sp-night adv-sp-select' },
         h('section', { class: 'adv-sp-hero', 'aria-label': 'えらんだ あいて' }, face, words, acts),
-        h('ol', { class: 'adv-sp-cast', 'aria-label': 'あいて。右へ いくほど つよい' }, tiles.map(t => h('li', {}, t)))),
-      h('p', { class: 'adv-sp-strength' }, h('span', {}, 'あいての つよさ：', h('b', {}, STRENGTH[s.settings.cpu])),
-        h('button', { class: 'adv-btn', 'aria-label': 'あいての つよさを かえる', onclick: () => { A.sfx('tap'); A.go('settings'); } }, 'かえる'))
+        h('ol', { class: 'adv-sp-cast', 'aria-label': 'あいて。右へ いくほど つよい' }, tiles.map(t => h('li', {}, t))))
     ].filter(Boolean));
     choose(at, false);
     tiles.forEach((t, i) => move(t, [{ transform: 'translateY(24px) scale(.8)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 360, delay: 45 * i, easing: POP, fill: 'backwards' }));
@@ -175,18 +189,18 @@
   function drawMatch(box, { setup, state: first, now, still }) {
     const vs = setup.mode === 'vs', no = rivalOf(setup), name = RIVALS[no].name;
     const form = A.summary().form, best = vs ? 0 : A.state().speed.soloBest[setup.level] || 0;
-    const eid = `speed:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 10)}`;
+    const eid = `speed:${A.clock().toString(36)}:${Math.random().toString(36).slice(2, 10)}`;
     let state = first, step = first.step;
     let stopTick = () => {}, stopCpu = null, turn = 0, lean = null;
-    let mood = { me: null, cpu: null, creature: null }, words = null;   // それぞれ {value, until}
+    let mood = { me: null, cpu: null, creature: null }, words = null, change = { me: null, cpu: null };   // それぞれ {value, until}
     const shown = {};   // 今 画面に出ている値。変わった所だけ書き直す
 
     /* 部品（対戦の間ずっと同じ物を使う。作り直すと、押している指やフォーカスが外れる） */
     const slots = who => h('span', { class: 'adv-sp-slots', 'aria-hidden': 'true' }, Array.from({ length: S.GOAL }, () => h('i', {})));
     const side = (who, label) => {
-      const parts = { face: h('span', { class: 'adv-sp-face' }), score: h('b', { class: 'adv-sp-score' }, '0'), slots: vs ? slots(who) : null };
+      const parts = { face: h('span', { class: 'adv-sp-face' }), score: h('b', { class: 'adv-sp-score' }, '0'), slots: vs ? slots(who) : null, change: h('b', { class: 'adv-sp-change', 'aria-hidden': 'true', hidden: true }) };
       parts.box = h('div', { class: 'adv-sp-side', 'data-who': who, 'data-land': who === 'cpu' ? 'mul' : null },
-        parts.face, h('p', { class: 'adv-sp-name' }, h('span', {}, label), h('span', {}, parts.score, 'こ')), parts.slots);
+        parts.face, h('p', { class: 'adv-sp-name' }, h('span', {}, label), h('span', {}, parts.score, 'こ')), parts.slots, parts.change);
       return parts;
     };
     const sides = { me: side('me', 'きみ'), cpu: side('cpu', vs ? name : 'じこベスト') };
@@ -200,8 +214,9 @@
     const line = h('p', { class: 'adv-sp-line' });
     const keyButtons = state.keys.map((p, i) => onPress(h('button', { class: 'adv-sp-key', 'aria-label': `${p}で わる`, 'aria-keyshortcuts': KEY_NAMES[i], 'data-key': KEY_NAMES[i] },
       A.art(ART.shard(p))), () => tap(i)));
-    const declareButton = onPress(h('button', { class: 'adv-btn adv-btn--main adv-sp-declare', 'aria-keyshortcuts': 'Enter P' }, '素数だ！', h('kbd', { 'aria-hidden': 'true' }, 'Enter')), () => declare());
-    const ice = h('div', { class: 'adv-sp-ice', hidden: true }, h('span', { class: 'adv-sp-ring' }), h('span', {}, 'おてつき'));
+    const declareButton = onPress(h('button', { class: 'adv-btn adv-btn--main adv-sp-declare', 'aria-keyshortcuts': 'Enter P' }, A.rt('素数だ！'), h('kbd', { 'aria-hidden': 'true' }, 'Enter')), () => declare());
+    const iceSub = h('span', { class: 'adv-sp-ice-sub' });
+    const ice = h('div', { class: 'adv-sp-ice', hidden: true }, h('span', { class: 'adv-sp-ring' }), h('span', {}, 'おてつき', iceSub));
     const pad = h('div', { class: 'adv-sp-pad' }, h('div', { class: 'adv-sp-keys', vars: { '--adv-per-row': state.keys.length > 6 ? Math.ceil(state.keys.length / 2) : 6 } }, keyButtons), declareButton, ice);
     const field = h('div', { class: 'adv-sp-field' },
       h('div', { class: 'adv-sp-night adv-sp-arena' }, h('i', { class: 'adv-sp-air', 'data-land': 'mul' }), h('div', { class: 'adv-sp-bar' }, stopButton, timeText, timeBar), sides.me.box, sides.cpu.box, rope, stage, line), pad);
@@ -218,7 +233,7 @@
       const r = S.speedStep(state, { t: now(), ...event });
       state = r.state;
       if (r.cpu === 'replan') planCpu();
-      for (const f of r.fx) PLAY[f.type](f);
+      for (const f of r.fx) PLAY[f.type](f, r.fx);
       paint();
     }
     const startTick = () => { stopTick = A.every(TICK_MS, () => send({ type: 'tick' })); };
@@ -263,6 +278,28 @@
       goal.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.9)', offset: 0.45 }, { transform: 'none' }], { duration: 340, delay: FLY_MS - 30, fill: 'backwards' });
       A.after(FLY_MS, () => A.fx.burst('sparkle', to.x, to.y, { count: 7, power: 0.5 }));
     }
+    const showChange = (who, text) => { change[who] = { value: text, until: now() + FACE_MS + 300 }; };
+    // おてつきの罰。持ち主の枠から1こ はがれて、相手の枠へ渡る。0こだった時（taken が false）は、相手の枠の近くに あらわれて入る
+    function flyLoot(from, to, taken) {
+      if (!moving()) return;
+      const lost = sides[from].slots.children[state.points[from]], goal = sides[to].slots.children[state.points[to] - 1], b = spotOf(goal);
+      const a = taken ? spotOf(lost) : { x: b.x, y: b.y + 90 };
+      const gem = h('i', { class: 'adv-sp-loot', 'data-who': taken ? from : to, 'data-land': 'mul', vars: { '--adv-x': a.x + 'px', '--adv-y': a.y + 'px' } });
+      box.append(gem);
+      const dx = b.x - a.x, dy = b.y - a.y;
+      gem.animate([
+        { transform: 'scale(.4)', easing: 'cubic-bezier(.2,1.4,.4,1)' },
+        { transform: 'translateY(34px) scale(1.25) rotate(-16deg)', offset: 0.34, easing: 'cubic-bezier(.6,0,.8,.5)' },
+        { transform: `translate(${dx * 0.55}px,${dy * 0.55 + 46}px) scale(1.1) rotate(${dx < 0 ? -150 : 150}deg)`, offset: 0.7, easing: 'cubic-bezier(.3,.5,.6,1)' },
+        { transform: `translate(${dx}px,${dy}px) scale(.4) rotate(${dx < 0 ? -360 : 360}deg)` }
+      ], { duration: GIFT_MS, fill: 'forwards' }).onfinish = () => gem.remove();
+      goal.animate([{ transform: 'scale(0)' }, { transform: 'scale(2.1)', offset: 0.45 }, { transform: 'none' }], { duration: 360, delay: GIFT_MS - 30, fill: 'backwards' });
+      if (taken) lost.animate([{ transform: 'scale(1.9)' }, { transform: 'scale(.5)', offset: 0.5 }, { transform: 'none' }], { duration: 320 });
+      A.after(GIFT_MS, () => {
+        A.fx.burst('sparkle', b.x, b.y, { count: 12, power: 0.7 });
+        move(sides[to].face, [{ transform: 'none' }, { transform: 'translateY(-18%) scale(1.1)', offset: 0.35 }, { transform: 'none' }], { duration: 380 });
+      });
+    }
     // 割って消えた印（つの・しっぽ・星）が、体から ぽろっと取れて落ちる
     function dropMarks(before, after) {
       const picture = creature.querySelector('svg');
@@ -286,6 +323,7 @@
       },
       number({ n, step: no1 }) {
         A.sfx(no1 === 1 ? 'go' : 'tap');
+        if (no1 === 1) keyButtons.forEach((b, i) => move(b, [{ transform: 'scale(.88)' }, { transform: 'scale(1.07)', offset: 0.5 }, { transform: 'none' }], { duration: 300, delay: 18 * i }));
         mood.creature = null;
         drawCreature();
         const inn = [{ transform: 'translateY(-70%) scale(.7,1.25)', opacity: 0 }, { transform: 'translateY(4%) scale(1.14,.84)', opacity: 1, offset: 0.55 }, { transform: 'translateY(-3%) scale(.97,1.05)', offset: 0.78 }, { transform: 'none', opacity: 1 }];
@@ -318,18 +356,31 @@
         move(creature.firstChild, [{ transform: 'scale(1.3,.6)' }, { transform: 'translateY(-14%) scale(1.08)', offset: 0.35 }, { transform: 'translateY(-14%) scale(1.1)', offset: 0.55 }, { transform: 'translateY(-60%) scale(0) rotate(40deg)' }], { duration: 640, fill: 'forwards' });
         if (moving()) A.after(420, () => burst('star', creature, { count: 12, power: 0.8 }));
       },
-      miss({ who, by, rem, p }) {
+      // 罰のかけらが動く時は、すぐ後に gift が来る（ひとりの時と延長の間は来ない）。読み上げは、続けて出すと前の文が消えるので1回にまとめる
+      miss({ who, by, rem, p }, all) {
+        const gift = all.some(f => f.type === 'gift');
         if (who === 'cpu') {
           A.sfx('star');
           burst('frost', sides.cpu.face);
-          tell(`${name}が おてつき！ いまの うち！`, 'me');
+          tell(gift ? `${name}が おてつき！ 1こ もらった！` : `${name}が おてつき！ いまの うち！`, 'me');
           return;
         }
         A.sfx('miss');
         burst('frost', pad, { count: 18, power: 1.6 });
         move(pad, [0, -7, 6, -4, 2, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 320 });
+        move(sides.me.face, [0, -9, 8, -6, 3, 0].map(x => ({ transform: `translateX(${x}%) rotate(${x / 2}deg)` })), { duration: 420 });
+        iceSub.textContent = gift ? `1こ ${name}へ` : '';
         tell(by === 'declare' ? `${rem}は まだ われるよ` : `${rem}は ${p}で われないよ`, 'cpu');
-        A.say(`おてつき。${words.value}`);
+        if (!gift) A.say(`おてつき。${words.value}`);
+      },
+      gift({ to, taken }) {
+        const gets = to === 'you' ? 'me' : 'cpu', gives = gets === 'me' ? 'cpu' : 'me', { me, cpu } = state.points;
+        flyLoot(gives, gets, taken);
+        showChange(gets, '＋1');
+        if (taken) showChange(gives, '−1');
+        feel(gets, 'happy', FACE_MS + 300);
+        if (gives === 'cpu') feel('cpu', 'sad', S.FREEZE_MS + FACE_MS);   // 氷がとけた後の顔
+        A.say(gives === 'me' ? `おてつき。${words.value}。かけらが 1こ ${name}に わたった。${me}たい${cpu}` : `${words.value} ${me}たい${cpu}`);
       },
       overtime() { A.sfx('boss'); A.say('えんちょう。つぎの 1こで きまる'); },
       pause() {
@@ -355,12 +406,12 @@
     }
     const current = (box1, t) => (box1 && t < box1.until ? box1 : null);
     function drawCreature() {
-      const now1 = current(mood.creature, now());
       if (state.n === null) return;
-      const key = `${state.questionNo}:${state.rem}:${now1 ? now1.value : 'idle'}`;
-      put('creature', key, () => creature.querySelector('.adv-art')
-        ? creature.querySelector('.adv-art').replaceWith(A.art(ART.creature({ n: state.rem, seed: state.n, land: 'pf', mood: now1 ? now1.value : 'idle' })))
-        : creature.prepend(A.art(ART.creature({ n: state.rem, seed: state.n, land: 'pf' }))));
+      const now1 = current(mood.creature, now()), feeling = now1 ? now1.value : 'idle';
+      put('creature', `${state.questionNo}:${state.rem}:${feeling}`, () => {
+        const picture = A.art(ART.creature({ n: state.rem, seed: state.n, land: 'pf', mood: feeling, hints: S.RIVALS[no].hints })), old = creature.querySelector('.adv-art');
+        if (old) old.replaceWith(picture); else creature.prepend(picture);
+      });
     }
     function lastOf(v) {
       if (!vs || v.phase === 'done') return '';
@@ -369,6 +420,8 @@
       return mine ? 'me' : its ? 'cpu' : '';
     }
     const LAST_WORDS = { me: 'あと 1こで かち！', cpu: `${name}が あと 1こ！ とめよう`, both: 'つぎの 1こで きまる！', '': 'われる 素数を 先に おそう' };
+    // 何も起きていない時の顔。あと1こに なると、追う方・追われる方の気持ちが出る
+    const CALM = { me: { me: 'trick' }, cpu: { me: 'sad', cpu: 'happy' } };
     function paint() {
       const t = now(), v = S.speedView(state, t), limit = S.LIMIT_MS[setup.mode];
       step = v.step;
@@ -391,22 +444,33 @@
         if (x && !v.overtime && !still) A.sfx('boss');
       });
       put('cover', v.hidden, x => { creature.hidden = number.hidden = x; });
-      put('counting', v.phase === 'count', x => { count.hidden = !x; });
+      put('counting', v.phase === 'count', x => {
+        count.hidden = !x;
+        pad.toggleAttribute('data-wait', x);
+      });
       put('number', v.hidden || v.rem === 1 ? '' : String(v.rem), x => {
         number.textContent = x;
         number.style.setProperty('--adv-digits', Math.max(2, x.length));
       });
       if (!v.hidden) drawCreature();
-      put('ice', Math.ceil(v.freeze.me / TICK_MS), x => {
+      const over = v.phase === 'done';
+      put('ice', over ? 0 : Math.ceil(v.freeze.me / TICK_MS), x => {
         ice.hidden = x === 0;
         ice.style.setProperty('--adv-v', x * TICK_MS / S.FREEZE_MS);
       });
       const myMood = current(mood.me, t), itsMood = current(mood.cpu, t);
-      put('face-me', myMood ? myMood.value : 'idle', x => sides.me.face.replaceChildren(A.art(ART.companion(form, x))));
-      put('face-cpu', v.freeze.cpu > 0 ? 'frozen' : itsMood ? itsMood.value : 'idle', x => sides.cpu.face.replaceChildren(A.art(A.rivalArt(no, x))));
+      put('face-me', myMood ? myMood.value : CALM.me[shown.last] || 'idle', x => sides.me.face.replaceChildren(A.art(ART.companion(form, x))));
+      put('face-cpu', v.freeze.cpu > 0 && !over ? 'frozen' : itsMood ? itsMood.value : CALM.cpu[shown.last] || 'idle', x => sides.cpu.face.replaceChildren(A.art(A.rivalArt(no, x))));
+      for (const who of ['me', 'cpu']) {
+        const c = current(change[who], t);
+        put('change-' + who, c ? c.value : '', x => {
+          sides[who].change.hidden = !x;
+          sides[who].change.textContent = x;
+        });
+      }
       const say1 = current(words, t);
       put('line', say1 ? `${say1.who}|${say1.value}` : `|${v.phase === 'count' ? 'よーい……' : LAST_WORDS[shown.last]}`, () => {
-        line.textContent = say1 ? say1.value : v.phase === 'count' ? 'よーい……' : LAST_WORDS[shown.last];
+        line.replaceChildren(A.rt(say1 ? say1.value : v.phase === 'count' ? 'よーい……' : LAST_WORDS[shown.last]));
         line.dataset.who = say1 ? say1.who : '';
       });
     }
@@ -418,15 +482,16 @@
       dropCpu();
       stopTick();
       const res = S.speedResult(state);
-      const done = settle({ setup, res, eid });
       pad.inert = stopButton.disabled = true;
+      const done = settle({ setup, res, eid });
+      if (!done) return;   // ほかの まどで 記録が 入れかわった。殻がホームへ移す
       const cheer = vs ? res.won : true;
       words = { value: !vs ? `${res.shards}こ とれたよ` : res.timeUp ? 'じかんで きまり' : `${res.won ? 'きみ' : name}が ${S.GOAL}こ そろえた`, who: cheer ? 'me' : 'cpu', until: Infinity };
       mood.me = { value: cheer ? 'trick' : 'idle', until: Infinity };
       mood.cpu = { value: vs && res.won ? 'sad' : 'happy', until: Infinity };
       A.sfx(cheer ? 'win' : 'lose');
       box.dataset.over = '';
-      count.textContent = !vs ? 'そこまで！' : res.won ? 'やった！' : 'おしい！';
+      count.textContent = !vs ? 'そこまで！' : res.won ? 'やった！' : loseWords(res.margin).shout;
       count.hidden = false;
       move(count, [{ transform: 'scale(.2) rotate(-14deg)', opacity: 0 }, { transform: 'scale(1.2) rotate(4deg)', opacity: 1, offset: 0.55 }, { transform: 'none' }], { duration: 480 });
       if (cheer) burst('confetti', stage, { count: 90 });
@@ -436,15 +501,24 @@
     /* 止める・やめる */
     function pause() { send({ type: 'pause' }); }
     function resume() {
+      if (A.covered && A.covered()) return;   // 「たてに してね」の下で 始めない
       A.fx.resume();
       A.fx.unlockAudio();
       send({ type: 'resume' });
       box.querySelector('h1').focus({ preventScroll: true });
     }
+    const askQuit = () => A.ask({ title: 'たいけつを やめる？', body: 'やめても まけには ならないよ。きろくも しないよ。', ok: 'やめる', cancel: 'もどる' });
     async function quit() {
-      const yes = await A.ask({ title: 'たいけつを やめる？', body: 'やめても まけには ならないよ。きろくも しないよ。', ok: 'やめる', cancel: 'もどる' });
-      if (yes && box.isConnected) openSelect(no);
+      if (await askQuit() && box.isConnected) openSelect(no);
     }
+    // 対戦中の「戻る」は、離れずに止める。止めた後の「戻る」は、「やめる」と同じ確かめ
+    A.guardLeave(() => {
+      if (state.phase === 'done') return true;
+      if (state.phase === 'paused') return askQuit();
+      pause();
+      return false;
+    });
+    if (A.onCover) A.onCover(on => { if (on) pause(); });
     const onHide = () => { if (doc.hidden) pause(); };
     doc.addEventListener('visibilitychange', onHide);
     cleanUp = () => {
@@ -468,17 +542,18 @@
       planCpu();
       paint();
     }
-    if (doc.hidden) pause();
+    if (doc.hidden || (A.covered && A.covered())) pause();
   }
 
   /* ---------- 結果 ---------- */
-  // 決まった瞬間に記録する（この後すぐ画面を閉じても残る）。同じ eid は2度入らない
+  // 決まった瞬間に記録する（この後すぐ画面を閉じても残る）。同じ eid は2度入らない。記録が入れかわっていて入らなかった時は null
   function settle({ setup, res, eid }) {
     const best = setup.mode === 'solo' ? A.state().speed.soloBest[setup.level] || 0 : 0;
     const event = setup.mode === 'solo'
       ? { type: 'speedEnd', eid, mode: 'solo', level: setup.level, shards: res.shards, ms: res.ms }
-      : { type: 'speedEnd', eid, mode: 'vs', rival: setup.rival, shards: res.me, won: res.won, stars: res.stars, ms: res.ms };
+      : { type: 'speedEnd', eid, mode: 'vs', rival: setup.rival, strength: setup.strength, shards: res.me, won: res.won, stars: res.stars, ms: res.ms };
     const rewards = A.commit(event);
+    if (!rewards) return null;
     A.session.clear();
     return { setup, res, rewards, best };
   }
@@ -496,14 +571,18 @@
     const celebrate = () => (party = party || A.celebrate(rewards));
     const then = fn => async () => { A.sfx('tap'); await celebrate(); if (box.isConnected) fn(); };
 
-    const headline = !vs ? `${res.shards}こ とれた！` : won ? ['やった！ ', h('span', { class: 'adv-sp-keep' }, `${name}に`), ' かった！'] : `おしい！ あと ${res.timeUp ? -res.margin : S.GOAL - res.me}こ`;
+    const headline = !vs ? `${res.shards}こ とれた！` : won ? ['やった！ ', h('span', { class: 'adv-sp-keep' }, `${name}に`), ' かった！'] : loseWords(res.margin).head;
     const newBest = !vs && res.shards > best;
     const stars = won ? starRow(res.stars) : null;
     const me = h('span', { class: 'adv-sp-end-me' }, A.art(ART.companion(form, happy ? 'trick' : 'happy')));
     const it = h('span', { class: 'adv-sp-end-it' }, A.art(A.rivalArt(no, won ? 'sad' : 'happy')));
     const gain = xp === 0 ? null : h('p', { class: 'adv-sp-gain' }, 'けいけんち ', h('b', {}, `＋${xp}`));
-    const again = h('button', { class: `adv-btn${opened ? '' : ' adv-btn--main'}`, onclick: then(() => begin(setup)) }, 'もういちど');
-    const next = hasNext && (won || opened) ? h('button', { class: `adv-btn${opened ? ' adv-btn--main' : ''}`, onclick: then(() => begin({ mode: 'vs', rival: no + 1 })) }, `つぎの あいて ${RIVALS[no + 1].name}`) : null;
+    // 勧める強さが今と同じなら、変えずに「もういちど」
+    const wish = { easier: 'easy', harder: 'hard' }[res.advice], change = wish && wish !== setup.strength;
+    const tip = res.advice !== 'easier' ? null : change ? 'やさしめに すると、あいてが ゆっくりに なるよ' : '小さい 素数から じゅんに、われるか たしかめて みよう';
+    const againText = !change ? 'もういちど' : wish === 'easy' ? 'やさしめで もういちど' : 'つよめに ちょうせん';
+    const again = h('button', { class: `adv-btn${opened ? '' : ' adv-btn--main'}`, onclick: then(() => begin(change ? { ...setup, strength: wish } : setup)) }, againText);
+    const next = hasNext && (won || opened) ? h('button', { class: `adv-btn${opened ? ' adv-btn--main' : ''}`, onclick: then(() => begin({ mode: 'vs', rival: no + 1, strength: suggestFor(no + 1) })) }, `つぎの あいて ${RIVALS[no + 1].name}`) : null;
     box.classList.add('adv-sp-night', 'adv-sp-end');
     box.append(...[
       h('div', { class: 'adv-sp-end-stage' }, me, it),
@@ -512,6 +591,7 @@
       vs ? h('p', { class: 'adv-sp-end-score' }, h('span', {}, 'きみ ', h('b', {}, String(res.me))), h('span', {}, `${name} `, h('b', {}, String(res.cpu))))
         : h('p', { class: 'adv-sp-end-best' }, newBest ? (best ? `じこベスト こうしん！ まえは ${best}こ` : 'はじめての きろく！') : `じこベストは ${best}こ`),
       opened ? h('p', { class: 'adv-sp-end-open' }, `${RIVALS[no + 1].name}が まっているよ`) : null,
+      tip ? h('p', { class: 'adv-sp-end-tip' }, A.rt(tip)) : null,
       gain,
       h('div', { class: 'adv-sp-end-acts' }, opened ? [next, again] : [again, next], h('button', { class: 'adv-btn', onclick: then(() => openSelect()) }, 'あいてえらびへ'))
     ].filter(Boolean));
@@ -550,7 +630,7 @@
     // 最後の手がちょうど「今」になるように、始めた時刻を決める
     return play(demoNow() - play(0).t);
   }
-  const DEMO = { mode: 'vs', rival: 1 };
+  const DEMO = { mode: 'vs', rival: 1, strength: 'normal' };
   A.demoScene('speed-select', () => {
     const past = [[0, true, 3], [0, false, 0], [1, false, 0], [1, true, 1]];
     past.forEach(([rival, won, stars], i) => A.commit({ type: 'speedEnd', eid: `demo:speed:${i}`, mode: 'vs', rival, shards: won ? 10 : 7, won, stars, ms: 50000 }));

@@ -1,6 +1,6 @@
 // 今あるアプリ（入口・素因数分解・分配法則ラボ）から冒険モードへ入るリンクの機械の確かめ。
 //   node tests/entry-check.mjs
-// 直す前との比べは git の HEAD の版で行う（ファイルは作らず、一時の名前の住所で配る）。
+// 直す前との比べは、main から分かれた所の版で行う（取れない時は HEAD。ファイルは作らず、一時の名前の住所で配る）。
 // 127.0.0.1 の外への通信は止める（素因数分解のアプリはクラウドへ読みに行く作りのため）。
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -8,7 +8,17 @@ import { runChecks, measure, SIZES } from './lib.mjs';
 
 const ROOT = new URL('../', import.meta.url);
 const git = (...args) => execFileSync('git', args, { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 });
-const head = file => git('show', 'HEAD:' + file);
+// コミットした後も、PR の間は直す前と比べられるようにする
+function findBase() {
+  try {
+    return git('merge-base', 'HEAD', 'origin/main').toString().trim();
+  } catch (e) {
+    process.stdout.write('main から分かれた所が取れないので、HEAD と比べます\n');
+    return 'HEAD';
+  }
+}
+const BASE = findBase();
+const head = file => git('show', `${BASE}:${file}`);
 const now = file => fs.readFileSync(new URL(file, ROOT));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -59,7 +69,7 @@ await runChecks(async ({ url, open, check }) => {
   const context = seed.page.context();
   await seed.close();
 
-  // まっさらな記録で1つの画面を開く。old は HEAD の版を一時の名前で配る
+  // まっさらな記録で1つの画面を開く。old は直す前の版を一時の名前で配る
   async function visit(file, { width = 375, old = false } = {}) {
     const page = await context.newPage();
     const errors = [];
@@ -174,15 +184,15 @@ await runChecks(async ({ url, open, check }) => {
   }
 
   /* ファイルの中身 */
-  check('ことわざじてんが HEAD と1バイトも違わない', now('kotowaza-jiten.html').equals(head('kotowaza-jiten.html')));
+  check('ことわざじてんが直す前と1バイトも違わない', now('kotowaza-jiten.html').equals(head('kotowaza-jiten.html')));
   for (const [file, { added, removed }] of Object.entries(EDITS)) {
     const lines = now(file).toString().split('\n');
     check(file + ': 足した行が1回ずつある', added.every(line => lines.filter(l => l === line).length === 1));
-    // コミットした後は HEAD にリンクが入り、差分は無くなる。行の数は、まだ入っていない時だけ比べられる
+    // main に取り込まれた後は、比べる元にもリンクが入り、差分は無くなる。行の数は、まだ入っていない時だけ比べられる
     if (head(file).includes('./adventure.html')) continue;
-    const numstat = git('diff', '--numstat', 'HEAD', '--', file).toString().trim().split('\t').slice(0, 2).map(Number);
+    const numstat = git('diff', '--numstat', BASE, '--', file).toString().trim().split('\t').slice(0, 2).map(Number);
     check(file + ': 差分の行の数', same(numstat, [added.length, removed.length]), numstat);
-    const diff = git('diff', '--no-color', '--no-ext-diff', '-U0', 'HEAD', '--', file).toString().split('\n').filter(l => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l));
+    const diff = git('diff', '--no-color', '--no-ext-diff', '-U0', BASE, '--', file).toString().split('\n').filter(l => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l));
     const pick = sign => diff.filter(l => l[0] === sign).map(l => l.slice(1));
     check(file + ': 差分が決めた行だけ', same(pick('+'), added) && same(pick('-'), removed), diff);
   }

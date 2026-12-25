@@ -8,6 +8,7 @@ const SCENES = ['home-new', 'home-rich', 'map', 'onboard', 'levelup', 'evolve', 
 const OTHER_APPS = { pf_history: '[1,2]', mul_best: '9', dl_x: '{"a":1}', kj_seen: 'はい' };
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const storageOf = p => p.page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
 const viewOf = p => p.page.evaluate(() => document.documentElement.dataset.view || '');
 const wordsOf = (p, css) => p.page.locator(css).first().textContent();
@@ -666,6 +667,25 @@ await runChecks(async ({ open, check, checkPage, shot, inView }) => {
     const p = await open('#demo=home-rich', { width, height });
     const r = await p.page.evaluate(() => { const t = document.querySelector('.adv-turn'), b = t.getBoundingClientRect(); return { on: t.checkVisibility(), full: b.width === innerWidth && b.height === innerHeight && t.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2)) }; });
     check(`20節 横むきの案内 ${width}×${height}: ${shows ? '全画面に出る' : '出ない'}`, r.on === shows && (!shows || r.full), r);
+    await p.close();
+  }
+  {
+    const p = await open('#demo=home-rich', { init: STUB_PLAY });
+    const turn = async (width, height) => {
+      await p.page.setViewportSize({ width, height });
+      await p.page.waitForTimeout(150);
+      return p.page.evaluate(() => ({ heard: window.heard, covered: window.ADV_APP.covered(), seen: document.querySelector('.adv-turn').checkVisibility() }));
+    };
+    await p.page.evaluate(() => { window.heard = []; window.ADV_APP.go('speed'); window.ADV_APP.onCover(on => { window.heard.push(on); }); });
+    const up = await turn(375, 812), side = await turn(812, 375), back = await turn(375, 812);
+    check('20節 onCover: 登録しただけ・たてのままでは呼ばない', same(up, { heard: [], covered: false, seen: false }), up);
+    check('20節 onCover: 案内が出ると true・covered も true', same(side, { heard: [true], covered: true, seen: true }), side);
+    check('20節 onCover: 消えると false', same(back, { heard: [true, false], covered: false, seen: false }), back);
+    for (const [w, h] of [[812, 480], [812, 481], [480, 480], [481, 480]]) { const r = await turn(w, h); check(`20節 covered は案内の見えかたと同じ ${w}×${h}`, r.covered === r.seen, r); }
+    await turn(375, 812);
+    await p.page.evaluate(() => { window.heard = []; window.ADV_APP.go('home'); });
+    check('20節 onCover: 画面が変わると外れる', same((await turn(812, 375)).heard, []));
+    check('20節 onCover: エラー0', p.log.errors.length === 0, p.log.errors);
     await p.close();
   }
   for (const scene of ['levelup', 'save-error']) {

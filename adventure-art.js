@@ -1,5 +1,5 @@
 // 冒険モードの絵。SVG の文字列を返すだけの純関数（画面に触らない・乱数は数から決める）。
-// creature({n, hints: false}) は、割れる数の手がかり（つの・しっぽ・星のもよう）だけを出さない。egg(ひび 0〜2) は案内のたまご。
+// creature({n, hints: false}) は、割れる数の手がかり（つの・しっぽ・星のもよう）と素数の印（後ろの光・丸い体・薄紫の色）を出さない。目は同じ。egg(ひび 0〜2) は案内のたまご。
 // 番号の約束: rival(1〜8)・companion(1〜6)・titleBadge(1〜11) は1始まり。
 // 素数スピードの中身と記録はライバルを0〜7で数えるので、画面は rival(i + 1) で呼ぶ（RIVALS[i] はそのまま使える）。
 // 同じ絵を何十個並べても衝突しないよう、id（グラデーション・切り抜き・フィルタ）は使わない。
@@ -276,8 +276,8 @@
     const count = Math.min(4, primes.length);
     const isPrime = primes.length === 1 && primes[0] === n;
     const seedCount = distinctPrimes(seed).length;
-    // 丸い体は、はじめから素数の生き物だけ。かげの時に使うと、形だけで素数だと分かってしまう
-    const round = isPrime && n === seed && !q.shadow;
+    // 丸い体は、はじめから素数の生き物だけ。かげ・手がかりなしの時に使うと、形だけで素数だと分かってしまう
+    const round = isPrime && n === seed && !q.shadow && q.hints;
     let shape;
     if (round) {
       shape = { t: 48, b: FLOOR, w: 68, m: 116, kt: 0.553, kb: 0.553 };
@@ -308,7 +308,7 @@
 
     let s = '';
     if (q.kira) s += kiraAura(CX, 112, 108);
-    if (isPrime && !q.shadow) {
+    if (isPrime && !q.shadow && q.hints) {
       s += group('adv-glow', halo(CX, 116, 72, 88));
     }
     s += ground(CX, 193, shape.w * 0.95);
