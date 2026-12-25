@@ -1,4 +1,5 @@
 // 冒険モードの絵。SVG の文字列を返すだけの純関数（画面に触らない・乱数は数から決める）。
+// creature({n, hints: false}) は、割れる数の手がかり（つの・しっぽ・星のもよう）だけを出さない。egg(ひび 0〜2) は案内のたまご。
 // 番号の約束: rival(1〜8)・companion(1〜6)・titleBadge(1〜11) は1始まり。
 // 素数スピードの中身と記録はライバルを0〜7で数えるので、画面は rival(i + 1) で呼ぶ（RIVALS[i] はそのまま使える）。
 // 同じ絵を何十個並べても衝突しないよう、id（グラデーション・切り抜き・フィルタ）は使わない。
@@ -312,8 +313,8 @@
     }
     s += ground(CX, 193, shape.w * 0.95);
     if (!q.shadow) {
-      if (n % 3 === 0) s += group('adv-tail', tail(tailKind, body, light, dark));
-      if (n % 2 === 0) s += group('adv-horn', horns(hornKind, body));
+      if (q.hints && n % 3 === 0) s += group('adv-tail', tail(tailKind, body, light, dark));
+      if (q.hints && n % 2 === 0) s += group('adv-horn', horns(hornKind, body));
     }
     let b = '';
     if (!q.shadow && !round) b += crest(crestKind, shape.t);
@@ -329,7 +330,7 @@
     const half = Math.max(36, digits.length * size * 0.31 + 9);
     if (!q.shadow) b += ellipse(CX, 150, Math.min(half, body.edgeX(150) - 5), 22, CREAM, { s: 0 });
     s += group('adv-body', b);
-    if (!q.shadow && n % 5 === 0) {
+    if (q.hints && !q.shadow && n % 5 === 0) {
       const sx = body.edgeX(122) - 12, top = shape.t + 13;
       s += group('adv-spot', star(CX, top, 8.5) + star(CX - 25, body.edgeTop(25) + 13, 6.5, null, 2) + star(CX + 25, body.edgeTop(25) + 13, 6.5, null, 2) +
         star(CX - sx, 124, 8, null, 2) + star(CX + sx, 124, 8, null, 2));
@@ -486,7 +487,7 @@
     const n = toInt(o.n);
     const seed = Number(o.seed) >= 1 ? toInt(o.seed) : n;
     const q = {
-      shadow: !!o.shadow, kira: !!o.kira, showNumber: !!o.showNumber,
+      shadow: !!o.shadow, kira: !!o.kira, showNumber: !!o.showNumber, hints: o.hints !== false,
       mood: ['idle', 'hit', 'happy', 'sad'].includes(o.mood) ? o.mood : 'idle'
     };
     return svg(C_BOX, land === 'pf' ? pfCreature(n, seed, q) : otherCreature(land, seed, q), o.label);
@@ -649,11 +650,11 @@
   /* ---------- 相棒 ---------- */
   const COMPANION_FORMS = [
     { form: 1, name: 'ほしの たまご', level: 1 },
-    { form: 2, name: 'ほしの ひな', level: 5 },
-    { form: 3, name: 'ほしの こ', level: 12 },
-    { form: 4, name: 'そらの こ', level: 25 },
-    { form: 5, name: 'そらの つばさ', level: 45 },
-    { form: 6, name: 'ほしぞらの ぬし', level: 70 }
+    { form: 2, name: 'ほしの ひな', level: 4 },
+    { form: 3, name: 'ほしの こ', level: 10 },
+    { form: 4, name: 'そらの こ', level: 18 },
+    { form: 5, name: 'そらの つばさ', level: 28 },
+    { form: 6, name: 'ほしぞらの ぬし', level: 40 }
   ];
   // どの姿にも、水色の体・ひたいの星・耳のひれ・星のついたしっぽ、を残して同じ子だと分かるようにする
   const PAL = { l: '#92dfe6', d: '#4fb0bf', belly: '#fff3cf', fin: '#ff9d7a', shell: '#fff6df', shellDot: '#ffc36b' };
@@ -672,10 +673,19 @@
   function eggSpots() {
     return circle(82, 128, 11, PAL.shellDot, { s: 0 }) + circle(156, 112, 9, PAL.shellDot, { s: 0 }) + circle(96, 172, 8, PAL.shellDot, { s: 0 }) + circle(152, 170, 12, PAL.shellDot, { s: 0 });
   }
-  function companionEgg(mood) {
+  function eggShell() {
     const s = { t: 46, b: 206, w: 63, m: 136, kt: 0.52, kb: 0.62 };
-    let x = group('adv-body', path(blob(PCX, s).d, '#ecd9ae', { s: 0 }) + path(blob(PCX - 4, { t: 50, b: 194, w: 55, m: 131, kt: 0.52, kb: 0.62 }).d, PAL.shell, { s: 0 }) +
+    return group('adv-body', path(blob(PCX, s).d, '#ecd9ae', { s: 0 }) + path(blob(PCX - 4, { t: 50, b: 194, w: 55, m: 131, kt: 0.52, kb: 0.62 }).d, PAL.shell, { s: 0 }) +
       eggSpots() + line(blob(PCX, s).d, INK, 3.5) + star(PCX, 82, 17) + ellipse(88, 88, 6, 13, WHITE, { s: 0, op: 0.9 }));
+  }
+  // はじめての案内のたまご。cracks は 0 ひびなし・1 左から半分・2 端から端まで（顔がのぞく所と同じ高さ）
+  function egg(cracks, label) {
+    const k = Math.max(0, Math.min(2, Math.floor(Number(cracks)) || 0));
+    const lines = ['', 'M62 140L76 128L86 143L100 126L112 140', 'M62 140L76 128L86 143L100 126L112 140L126 124L138 141L152 126L164 142L176 134M100 126L96 108L106 98M138 141L144 160L134 172'][k];
+    return svg([240, 226], ground(PCX, 214, 58) + eggShell() + (k ? group('adv-crack', line(lines, INK, 3.5)) : ''), label);
+  }
+  function companionEgg(mood) {
+    let x = eggShell();
     if (mood === 'idle') {
       x += line('M66 146l12 -9l10 11l13 -10', '#b99a5a', 3);
     } else {
@@ -823,7 +833,7 @@
   }
 
   const api = {
-    creature, boss, rival, companion, RIVALS, COMPANION_FORMS,
+    creature, boss, rival, companion, egg, RIVALS, COMPANION_FORMS,
     shard, star: starIcon, chest, lockIcon, ticket, medal, landEmblem, titleBadge
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

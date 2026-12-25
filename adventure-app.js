@@ -30,9 +30,23 @@
 //     play のパラメータ: {mode:'stage'|'trial'|'chest', land, stage} ／ {mode:'tower', floor} ／ {mode:'review'}
 //     再読み込みで戻った時は {...session の params, mode, resume:true}。続きは session.get() から読む
 // state() ／ summary()                         今の記録 ／ ADV_STATE.summary の値（どちらも書き換えない）
-// commit(ev) → rewards の配列                  保存へ渡す。eid を省くと殻が付ける（answer・runEnd など2度入っては困る物は自分で付ける）。
-//     書けない時の帯も殻が出す。ほかのまどで記録が入れ替わっていた時（conflict）は [] を返し、すぐ後にホームへ移る。
-//     settings の出来事なら、テーマ・動き・音へすぐ反映する
+// nextStop() → {kind, land, stage, floor, practice, reason, params, text}   次の行き先。ことわざのデータが無い時は、別の開いている国を選ぶ。
+//     params はそのまま play へ渡せる。text は「素因数の森 ステージ3」のような名前だけの文字
+// leave(name, params) → Promise<bool>          「ホームへ」「やめる」のボタン用。guardLeave に聞いてから go する（離れなかった時は false）
+// guardLeave(fn)                               今の画面が「離れてよいか」を答える口。fn() は true（離れる）・false（離れない）か、その Promise を返す。
+//     ブラウザの「戻る」と leave() の前に聞く。go() を直に呼んだ時と、殻が記録の都合でホームへ移す時は聞かない。画面が変わると外れる。
+//     play は、何も登録しなくても「ぼうけんを ここで やめる？」が入っている（やりかけがある間だけ聞き、「やめる」なら clear もする）。
+//     対戦を止めて見せるなら、fn の中で「とめる」の画面を出して false を返す
+// depart(fn, {from, land}) → Promise<bool>     押した所から円が広がり、おおい終わった所で fn() を呼んで、円を開く。from は押した要素か {x, y}
+//     （省くと、いまフォーカスのある所）、land は円の色（省くと 'dl'）。動きを控える時は円を出さない。円が出ている間の2度目は false
+// enterPlay(params, from) → Promise<bool>      円の切り替えで play へ。1日の上限なら円を出さずに「きょうは ここまで」を出す
+// showLimit()                                  「きょうは ここまで。また あした」の窓。「ずかんを 見る」なら図鑑へ移る
+// commit(ev) → rewards の配列 か null          保存へ渡す。eid を省くと殻が付ける（answer・runEnd など2度入っては困る物は自分で付ける）。
+//     null が返ったら、記録は当たっていない。その場で return して、session.set も次の画面も出さない（殻が知らせを出してホームへ移す）。
+//     null になるのは3つ: ほかのまどで記録が入れかわった（conflict）／ほかのまどが同じ eid を先に入れていた（同じやりかけを
+//     先に進めた。このまどが自分で2度送った時は、増えないだけで空の配列）／その2つの後、ホームへ移り終えるまで。書けない時（full）は null でなく、帯を出して配列を返す（遊び続けてよい）。
+//     settings の出来事なら、テーマ・動き・音へすぐ反映する。
+//     ADV_STORE の replace・restoreFrom で記録を入れかえた後は、go するだけでよい（画面を開くたびに殻が設定を当て直す）
 // session.get()・set(obj)・clear()             やりかけ。戦いは {runId, mode, params, run, seq}、素数スピードの対戦中は {mode:'speed', rival}。
 //     再読み込みで play へ戻すのは mode が stage・trial・tower・review・chest の時だけ。speed の時は speed の画面へ戻す
 //     （「ちゅうだん しました」を出して clear するのは speed の画面）
@@ -44,7 +58,17 @@
 // sfx(name, arg)                               音を1つ
 // say(文)                                      画面に出さずに読み上げだけ（正誤など）
 // toast(文)                                    下に数秒出る知らせ（読み上げもされる）
-// ask({title, body, ok, cancel}) → Promise<bool>   確かめの窓。画面が変わると false で終わる
+// ask({title, body, ok, cancel}) → Promise<bool>   確かめの窓。画面が変わると false で終わる。cancel:null なら ok だけの1ボタン。
+//     body は文字か、h() で作った要素（p の中に入る）
+// prompt({title, body, label, ok, cancel, check}) → Promise<文字|null>   入力欄つきの窓。前後の空白を取った文字を返す。やめた時は null。
+//     check(文字) が文を返すと、それを欄の下に出して閉じない（よい時は '' か null を返す）
+// rt(文) → 要素                                決まった語（素数・分配・峠 など）にふりがなを付けた span。設定 furigana が false なら付けない。
+//     国の名前・見出し・主なボタンに使う。読みは CSS が描くので、textContent と読み上げの名前は元の文のまま
+// lands.pf・mul・dl・kj → {name, about, place, color}   国の名前・ひとこと・景色の絵（art に渡す svg）・色（粒の colors 用）。
+//     画面の色は今までどおり data-land を付けて CSS の変数で
+// clock()                                      今の時刻（ms）。見本では決まった日時から進む。Date.now() の代わりに使う（経過の時間は performance.now()）
+// keyHints() → 真偽                            キーの割り当ての小さい印を出すか（マウスのある端末か、キーを1回押した後）。
+//     CSS では html[data-keys] が同じ意味。押した時に付くので、CSS で出し分けると描き直さなくてよい
 // after(ms, fn)・every(ms, fn) → 止める関数    今の画面に結び付き、離れると止まる。画面の中で setTimeout・setInterval を直接使わない
 // keys({Enter: fn, a: fn, '1': fn}) → 外す関数  英字は大小を区別しない・全角の英数字も受ける。押しっぱなし・入力欄の中・窓や
 //     ごほうびが出ている間は呼ばれない。ボタンにフォーカスがある時の Enter と空白は、そのボタンを押す方が優先
@@ -73,16 +97,12 @@
     settings: 'せってい', parent: 'おうちの方へ', onboard: 'はじめての案内'
   };
   const RUN_MODES = ['stage', 'trial', 'tower', 'review', 'chest'];
-  const LANDS = {
-    pf: { name: '素因数の森', about: '数の生き物を 素数で わろう' },
-    mul: { name: 'かけ算の峠', about: '2けたの かけ算を のぼろう' },
-    dl: { name: '分配の塔', about: 'まとめて かける わざを みがこう' },
-    kj: { name: 'ことわざの里', about: 'むかしからの ことばを あつめよう' }
-  };
-  const LAND_KEYS = Object.keys(LANDS);
-  const STAGES = [1, 2, 3, 4, 5, 6, 7, 8];
-  const BOSS = 8;
-  const NAME_MAX = 12;
+  // 決まりの数と名前の持ち主は core と state。部品が欠けた時も、起動の知らせを出す所までは進めるようにする
+  const RULES = (CORE && CORE.RULES) || {};
+  const LAND_KEYS = CORE ? CORE.LANDS : [];
+  const BOSS = RULES.BOSS_STAGE;
+  const STAGES = Array.from({ length: BOSS || 0 }, (_, i) => i + 1);
+  const NAME_MAX = STATE ? STATE.NAME_MAX : 0;
   const NO_NAME = 'ななしの たびびと';
   const VOLUME = { off: 0, low: 0.4, mid: 1 };
 
@@ -116,6 +136,24 @@
     const r = node.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, bottom: r.bottom, width: r.width };
   };
+
+  /* ---------- ふりがな ---------- */
+  const READINGS = {
+    素因数: 'そいんすう', 素数: 'そすう', 分配法則: 'ぶんぱいほうそく', 分配: 'ぶんぱい', 峠: 'とうげ', 塔: 'とう', 里: 'さと', 森: 'もり',
+    番人: 'ばんにん', 相棒: 'あいぼう', 称号: 'しょうごう', 控え: 'ひかえ'
+  };
+  const HARD_WORDS = new RegExp(Object.keys(READINGS).sort((a, b) => b.length - a.length).join('|'), 'g');   // 長い語から当てる
+  function rt(text) {
+    const box = h('span', { class: 'adv-rt' });
+    if (settings().furigana === false) { box.textContent = text; return box; }
+    let from = 0;
+    for (const m of text.matchAll(HARD_WORDS)) {
+      box.append(text.slice(from, m.index), h('ruby', {}, m[0], h('rt', { 'aria-hidden': 'true', 'data-yomi': READINGS[m[0]] })));
+      from = m.index + m[0].length;
+    }
+    box.append(text.slice(from));
+    return box;
+  }
 
   /* ---------- 演出と音の代わり ---------- */
   const nothing = () => {};
@@ -158,11 +196,11 @@
     }
     const rng = CORE.makeRng(20261225), ctx = { kotowaza: hasKotowaza() ? KOTOWAZA : [], recent: [] };
     const answer = (daysAgo, land, d, solvedBy, xp, combo) => {
-      const q = CORE.genQuestion(land, d, rng, ctx);
+      const q = CORE.genQuestion(land, d, rng, ctx), seen = land === 'pf' && !q.shadow;   // 印は、姿が見えている生き物だけ数える
       put(daysAgo, {
         type: 'answer', mode: 'stage', land, d, solvedBy, xp, combo, q: CORE.questionRef(q),
         primes: q.factors || [], kira: false, card: q.t,
-        marks: { horn: q.n % 2 === 0, tail: q.n % 3 === 0, spot: q.n % 5 === 0 }
+        marks: { horn: seen && q.n % 2 === 0, tail: seen && q.n % 3 === 0, spot: seen && q.n % 5 === 0 }
       });
     };
     const clear = (daysAgo, land, stage, stars) => put(daysAgo, {
@@ -173,11 +211,15 @@
       [13, 'pf', 1, 3], [12, 'pf', 2, 3], [11, 'mul', 1, 2], [10, 'pf', 3, 1], [9, 'mul', 2, 3], [7, 'dl', 1, 2], [6, 'pf', 4, 2],
       [5, 'mul', 3, 1], [4, 'dl', 2, 3], [3, 'pf', 5, 3], [2, 'mul', 4, 2], [1, 'pf', 6, 1]
     ];
+    const FIRSTS = { 3: 6, 2: 5, 1: 4 };   // ★の数になる、いっぱつの数（6問中）。最後の1問は解き方を見た（経験値なし）
     for (const [daysAgo, land, stage, stars] of trip) {
-      for (let i = 0; i < 6; i++) answer(daysAgo, land, stage, i < stars * 2 ? 'first' : i % 2 ? 'retry' : 'shown', 45, i);
+      for (let i = 0; i < 6; i++) {
+        const how = i < FIRSTS[stars] ? 'first' : i < 5 ? 'retry' : 'shown';
+        answer(daysAgo, land, stage, how, how === 'shown' ? 0 : 45, how === 'first' ? i + 1 : 0);
+      }
       clear(daysAgo, land, stage, stars);
     }
-    if (hasKotowaza()) for (let i = 0; i < 5; i++) answer(2, 'kj', 1, i ? 'first' : 'shown', 20, i);
+    if (hasKotowaza()) for (let i = 0; i < 5; i++) answer(2, 'kj', 1, i ? 'first' : 'shown', i ? 20 : 0, i);
     put(1, { type: 'runEnd', mode: 'trial', land: 'kj', stage: 3, cleared: true, stars: 0, bonusXp: 0, comboMax: 3, ms: 60000 });
     put(1, { type: 'speedEnd', mode: 'vs', rival: 0, shards: 10, won: true, stars: 2, ms: 52000 });
     for (let i = 0; i < 4; i++) answer(0, 'pf', 6, i ? 'first' : 'retry', 32, i);
@@ -195,7 +237,7 @@
   /* ---------- 設定をこの画面へ当てる ---------- */
   const state = () => STORE.get();
   const summary = () => STATE.summary(state(), clock());
-  const settings = () => (STORE && STORE.get() ? STORE.get().settings : { sound: 'mid', motion: 'full', sky: 'auto', breakMin: 0 });
+  const settings = () => (STORE && STORE.get() ? STORE.get().settings : { sound: 'mid', motion: 'full', sky: 'auto', breakMin: 0, furigana: true });
 
   function theme() {
     if (demoSpec && demoSpec.theme) return demoSpec.theme;
@@ -224,11 +266,12 @@
   }
 
   const bands = new Map();
-  // 上の帯。key が同じ物は1つだけ。actions は [{text, run}]
-  function band(key, text, actions) {
+  const ASK_GROWNUP = 'おうちの人に この画面を 見せてね';
+  // 上の帯。key が同じ物は1つだけ。actions は [{text, run}]、more は次にする事の1行
+  function band(key, text, actions, more) {
     if (bands.has(key)) return;
     const box = h('div', { class: 'adv-band', role: 'status' },
-      h('p', {}, text),
+      h('div', { class: 'adv-band-text' }, h('p', {}, text), more ? h('p', {}, more) : null),
       h('div', { class: 'adv-band-acts' },
         (actions || []).map(a => h('button', { class: 'adv-btn', onclick: a.run }, a.text)),
         h('button', { class: 'adv-btn', onclick: () => unband(key) }, 'とじる')));
@@ -280,19 +323,43 @@
       box.showModal();
     });
   }
+  const dialogActs = (cancel, ok, onCancel, onOk) => h('div', { class: 'adv-dialog-acts' },
+    cancel === null ? null : h('button', { class: 'adv-btn', onclick: onCancel }, cancel || 'やめる'),
+    h('button', { class: 'adv-btn adv-btn--main', onclick: onOk }, ok || 'はい'));
   function ask({ title, body, ok, cancel }) {
     return openDialog('adv-dialog--ask', close => [
       h('h2', { id: 'adv-dialog-title' }, title),
       body ? h('p', {}, body) : null,
-      h('div', { class: 'adv-dialog-acts' },
-        h('button', { class: 'adv-btn', onclick: () => close(false) }, cancel || 'やめる'),
-        h('button', { class: 'adv-btn adv-btn--main', onclick: () => close(true) }, ok || 'はい'))
+      dialogActs(cancel, ok, () => close(false), () => close(true))
     ].filter(Boolean)).then(Boolean);
+  }
+  function prompt({ title, body, label, ok, cancel, check }) {
+    return openDialog('adv-dialog--ask', close => {
+      const wrong = h('p', { class: 'adv-dialog-wrong', id: 'adv-dialog-wrong', 'data-land': 'mul', role: 'alert', hidden: true });
+      const field = h('input', {
+        id: 'adv-dialog-input', type: 'text', autocomplete: 'off', 'aria-describedby': 'adv-dialog-wrong',
+        onkeydown: e => { if (e.key === 'Enter' && !e.isComposing && !e.repeat) { e.preventDefault(); finish(); } }
+      });
+      function finish() {
+        const text = field.value.trim(), problem = check ? check(text) : '';
+        if (!problem) { close(text); return; }
+        wrong.textContent = problem;
+        wrong.hidden = false;
+        field.setAttribute('aria-invalid', 'true');
+        field.focus();
+      }
+      return [
+        h('h2', { id: 'adv-dialog-title' }, title),
+        body ? h('p', {}, body) : null,
+        h('div', { class: 'adv-field' }, h('label', { for: 'adv-dialog-input' }, label), field, wrong),
+        dialogActs(cancel, ok, () => close(null), finish)
+      ].filter(Boolean);
+    });
   }
 
   /* ---------- 画面に結び付くタイマーとキー ---------- */
-  let scope = null;   // {timers: 止める関数の集まり, keys: [Map…]}
-  const newScope = () => ({ timers: new Set(), keys: [] });
+  let scope = null;   // {timers: 止める関数の集まり, keys: [Map…], guard: 離れてよいかを答える関数}
+  const newScope = () => ({ timers: new Set(), keys: [], guard: null });
   function endScope() {
     if (scope) for (const stop of [...scope.timers]) stop();
     scope = newScope();
@@ -313,7 +380,13 @@
     mine.keys.push(table);
     return () => { mine.keys = mine.keys.filter(t => t !== table); };
   }
+  const mouseQuery = root.matchMedia('(hover: hover) and (pointer: fine)');
+  let keyUsed = false;
+  const keyHints = () => keyUsed || mouseQuery.matches;
+  const markKeys = () => doc.documentElement.toggleAttribute('data-keys', keyHints());
   function onKey(e) {
+    // 名前を打つ画面の中のキーボードは、キーで遊べる端末のしるしにならない
+    if (!keyUsed && !(e.target instanceof Element && e.target.closest('input, textarea'))) { keyUsed = true; markKeys(); }
     if (e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || closeDialog || celebration) return;
     const at = e.target instanceof Element ? e.target : null;
     if (at && at.closest('input, textarea, select')) return;
@@ -327,7 +400,7 @@
   /* ---------- 画面の切り替え ---------- */
   const views = new Map();
   let current = null;       // {name, params, root}
-  let leavingPlay = false;  // 「やめる」と答えた後の「戻る」は、もう確かめない
+  let passing = false;      // 「離れてよい」と答えた後の「戻る」は、もう聞かない
 
   function view(name, spec) {
     if (!VIEW_LABELS[name]) throw new Error(`知らない画面の名前です: ${name}`);
@@ -363,6 +436,8 @@
   // 名前の無い画面（きろくを読めない時など）も、これで出す
   function mount(name, params, draw, label) {
     leaveCurrent();
+    applySettings();   // 記録が入れかわった後も、今の記録の設定で開く
+    if (name === 'play') scope.guard = quitPlay;
     const box = h('section', { class: 'adv-view', 'data-view': name });
     doc.documentElement.dataset.view = name;
     current = { name, params, root: box };
@@ -375,6 +450,14 @@
     try {
       mount(name, params, views.get(name).enter, VIEW_LABELS[name]);
     } catch (e) {
+      if (name === 'play' && STORE.session.get()) {
+        // 続きの形が今の版と合わない。残しておくと同じ行き先が開かないままなので、消して新しく始める
+        STORE.session.clear();
+        toast('つづきから できなかったから、さいしょから はじめるね');
+        const { resume, ...fresh } = params;
+        show('play', fresh);
+        return;
+      }
       reportError(e);
       if (name !== 'home') { show('home', {}); return; }
     }
@@ -402,7 +485,6 @@
     keepScroll();
     root.history[replace ? 'replaceState' : 'pushState'](entry(to, p), '');
     show(to, p);
-    if (to === 'play') openIris();
     return true;
   }
   async function showLimit() {
@@ -412,22 +494,41 @@
     });
     if (see) go('zukan');
   }
+  // play の、はじめから入っている確かめ。やりかけが無ければ聞かない
+  function quitPlay() {
+    const run = STORE.session.get();
+    if (!run || !RUN_MODES.includes(run.mode)) return true;
+    return ask({ title: 'ぼうけんを ここで やめる？', body: 'ここまでの けいけんちは のこるよ。', ok: 'やめる', cancel: 'つづける' })
+      .then(yes => { if (yes) STORE.session.clear(); return yes; });
+  }
+  const guardLeave = fn => { scope.guard = fn; };
+  function askGuard() {
+    if (!scope.guard) return true;
+    try {
+      return scope.guard();
+    } catch (e) {
+      reportError(e);   // 答えられない画面に閉じこめない
+      return true;
+    }
+  }
+  async function leave(name, params) {
+    const here = current;
+    if (!await askGuard() || current !== here) return false;
+    return go(name, params);
+  }
   async function onBack(e) {
     const to = e.state;
     if (!to || !to.adv || !current) return;
-    const run = STORE.session.get();
-    if (current.name === 'play' && run && RUN_MODES.includes(run.mode) && !leavingPlay) {
-      root.history.pushState(entry('play', current.params), '');   // 答えが出るまで、戦いの画面にとどまる
-      const quit = await ask({
-        title: 'ぼうけんを ここで やめる？', body: 'ここまでの けいけんちは のこるよ。', ok: 'やめる', cancel: 'つづける'
-      });
-      if (!quit || !current || current.name !== 'play') return;
-      STORE.session.clear();
-      leavingPlay = true;
+    const answer = passing || askGuard();
+    if (answer !== true) {
+      const here = current;
+      root.history.pushState(entry(here.name, here.params), '');   // 答えが出るまで、今の画面にとどまる
+      if (!await answer || current !== here) return;
+      passing = true;
       root.history.back();
       return;
     }
-    leavingPlay = false;
+    passing = false;
     show(views.has(to.name) ? to.name : 'home', to.params || {});
     if (to.scroll) root.scrollTo(0, to.scroll);
   }
@@ -448,31 +549,55 @@
     box.style.setProperty('--adv-y', '42vh');
     box.animate([{ transform: 'scale(1)' }, { transform: 'scale(0)' }], { duration: 460, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'both' }).finished.then(() => box.remove());
   }
-  // 押した所から円が広がって、戦いへ入る
-  async function depart({ x, y }, params) {
-    if (iris) return;   // 二度押し
-    if (!views.has('play') || (params.mode !== 'chest' && summary().limitReached)) { go('play', params); return; }
-    const before = current;
+  function pointOf(from) {
+    if (from && Number.isFinite(from.x)) return from;
+    const node = from || doc.activeElement;
+    return node && node !== doc.body ? centerOf(node) : { x: innerWidth / 2, y: innerHeight / 2 };
+  }
+  async function depart(fn, options) {
+    if (iris) return false;   // 二度押し
+    const { from, land } = options || {}, { x, y } = pointOf(from), here = current;
     sfx('go');
-    await closeIris(x, y, params.land || 'dl');
-    if (current === before) go('play', params);
-    openIris();
+    await closeIris(x, y, land || 'dl');
+    const still = current === here;
+    try {
+      if (still) fn();
+    } finally {
+      openIris();
+    }
+    return still;
+  }
+  function enterPlay(params, from) {
+    const start = () => go('play', params);
+    if (!views.has('play') || (params.mode !== 'chest' && summary().limitReached)) return Promise.resolve(start());
+    return depart(start, { from, land: params.land });
   }
 
   /* ---------- 保存 ---------- */
   let eidNo = 0;
   const newEid = type => `${type}:${clock().toString(36)}:${Math.random().toString(36).slice(2, 8)}:${(eidNo += 1)}`;
-  function toHomeSoon() {
+  const sent = new Set();   // このまどが入れた eid。2度送っても、ほかのまどと取り違えない
+  let goingHome = false;   // 記録が食い違った後、ホームへ移り終えるまで。前の記録の答えを、新しい記録に入れない
+  function toHomeSoon(dropSession) {
+    if (goingHome) return;
+    goingHome = true;
     // 呼んだ画面の処理が終わってから移る（その画面のタイマーも、移る時にまとめて止まる）
-    root.setTimeout(() => { STORE.session.clear(); go('home'); }, 0);
+    root.setTimeout(() => {
+      try {
+        go('home');
+        if (dropSession) STORE.session.clear();   // 離れる時に画面が書いた分も消えるよう、移った後で
+      } finally {
+        goingHome = false;
+      }
+    }, 0);
   }
   const PROBLEMS = {
-    full: () => band('save', 'いま きろくを ほぞん できないみたい。このまま あそべるけれど、とじると きょうの分が 消えるかも'),
+    full: () => band('save', 'いま きろくを ほぞん できないみたい。このまま あそべるけれど、とじると きょうの分が 消えるかも', null, ASK_GROWNUP),
     newer: () => band('save', 'あたらしい 版の きろくが あるよ。このアプリを 新しく してください', [{ text: 'もういちど ひらく', run: reopen }]),
     gone: () => band('save', 'ほぞんしてあった きろくが 見つからないよ。いまの きろくを もういちど 書けるよ', [{ text: 'いまの きろくを 書く', run: writeAgain }]),
     conflict: () => {
       band('conflict', 'ほかの まどで きろくが 入れかわったから、読み直したよ');
-      toHomeSoon();
+      toHomeSoon(true);
     }
   };
   function writeAgain() {
@@ -481,11 +606,20 @@
     else PROBLEMS.full();
   }
   function commit(ev) {
+    if (goingHome) return null;
     const r = STORE.commit({ ...ev, eid: ev.eid || newEid(ev.type) }, clock());
     if (r.problem) PROBLEMS[r.problem]();
     else unband('save');
     if (ev.type === 'settings') applySettings();
-    return r.problem === 'conflict' ? [] : r.rewards;
+    if (r.problem === 'conflict') return null;
+    if (r.applied && ev.eid) sent.add(ev.eid);
+    if (!r.applied && ev.eid && !sent.has(ev.eid) && state() && state().applied.includes(ev.eid)) {
+      // やりかけは、先に進めたまどが使っているので消さない
+      toast('ほかの まどで すすんでいるよ');
+      toHomeSoon(false);
+      return null;
+    }
+    return r.rewards;
   }
   function onOtherTab(e) {
     if (demo || !current || !state()) return;
@@ -518,6 +652,18 @@
       '<path class="sc-flag sc-lit" d="M100 8L132 17L100 27Z" stroke="#1b2440" stroke-width="3"/>'),
     kj: scene(200, 170, house(48, 164, 0.95) + house(156, 164, 0.9) + house(102, 168, 1.35))
   };
+  const ABOUT = { pf: '数の生き物を 素数で わろう', mul: '2けたの かけ算を のぼろう', dl: 'まとめて かける わざを みがこう', kj: 'むかしからの ことばを あつめよう' };
+  const LANDS = Object.fromEntries(LAND_KEYS.map(land => [land, {
+    name: CORE.LAND_NAMES[land], about: ABOUT[land], place: PLACE[land],
+    // 色の持ち主は CSS。粒の色のように、値そのものが要る時だけ読む
+    get color() {
+      const probe = h('i', { 'data-land': land, hidden: true });
+      doc.body.append(probe);
+      const value = root.getComputedStyle(probe).getPropertyValue('--adv-land').trim();
+      probe.remove();
+      return value;
+    }
+  }]));
   const HILLS = '<svg viewBox="0 0 1200 220" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">' +
     '<path class="sc-hill3" d="M0 70Q160 20 330 62T660 50T960 66T1200 40V220H0Z"/><path class="sc-hill2" d="M0 112Q220 62 470 104T900 92T1200 108V220H0Z"/>' +
     '<path class="sc-hill1" d="M0 176Q300 104 600 112T1200 172V220H0Z"/>' +
@@ -575,14 +721,22 @@
   /* ---------- ホーム ---------- */
   let shownXp = null;   // 前にホームで見せた経験値。戻って来た時に、そこから帯を伸ばす
 
-  // ことわざのデータが読めない時は里を飛ばす。ほかの選び方は ADV_STATE の答えのまま
-  function nextStop(s, sum) {
-    if (sum.next.land !== 'kj' || hasKotowaza()) return sum.next;
-    const left = LAND_KEYS.filter(l => l !== 'kj' && s.lands[l].stages[s.lands[l].open].clears === 0).sort((a, b) => s.lands[a].open - s.lands[b].open);
-    return left.length ? { kind: 'stage', land: left[0], stage: s.lands[left[0]].open } : { kind: 'tower', floor: s.tower.floor };
-  }
   const stageName = stage => (stage === BOSS ? 'ボス' : `ステージ${stage}`);
-  const nextText = next => (next.kind === 'tower' ? `むげんの塔 ${next.floor}階へ` : `${LANDS[next.land].name} ${stageName(next.stage)}へ`);
+  // ことわざのデータが読めない時は里を飛ばす。ほかの選び方は ADV_STATE の答えのまま
+  function nextStop() {
+    const s = state();
+    let next = STATE.nextTarget(s);
+    if (next.land === 'kj' && !hasKotowaza()) {
+      const [other] = LAND_KEYS.filter(l => l !== 'kj' && s.lands[l].stages[s.lands[l].open].clears === 0).sort((a, b) => s.lands[a].open - s.lands[b].open);
+      next = other ? STATE.nextTarget({ ...s, last: { land: other } }) : { kind: 'tower', floor: s.tower.floor };
+    }
+    return next.kind === 'tower'
+      ? { ...next, params: { mode: 'tower', floor: next.floor }, text: `むげんの塔 ${next.floor}階` }
+      : { ...next, params: { mode: 'stage', land: next.land, stage: next.stage }, text: `${LANDS[next.land].name} ${stageName(next.stage)}` };
+  }
+  const nextText = next => (next.practice
+    ? [h('span', {}, `${stageName(state().lands[next.land].open)}に そなえて`), ' ', h('span', {}, rt(`${next.text}で れんしゅうしよう`))]
+    : [h('span', {}, rt(`${next.text}へ`))]);
 
   function xpBar(sum) {
     const last = shownXp && shownXp.level === sum.level ? shownXp.into / sum.need : 0;
@@ -597,15 +751,18 @@
     ];
   }
 
+  const scenery = phase => [
+    h('div', { class: 'adv-light', 'aria-hidden': 'true' }),
+    phase === 'yoru' ? h('div', { class: 'adv-stars', 'aria-hidden': 'true' }) : null,
+    [1, 2, 3].map(i => art(CLOUD, 'adv-cloud adv-cloud' + i)),
+    art(HILLS, 'adv-hills')
+  ];
   function world(sum) {
     const phase = skyPhase();
     const hour = new Date(clock()).getHours();
     const sleepy = phase === 'yoru' && (hour >= 21 || hour < 5);
     return h('div', { class: 'adv-world', 'data-sky': phase },
-      h('div', { class: 'adv-light', 'aria-hidden': 'true' }),
-      phase === 'yoru' ? h('div', { class: 'adv-stars', 'aria-hidden': 'true' }) : null,
-      [1, 2, 3].map(i => art(CLOUD, 'adv-cloud adv-cloud' + i)),
-      art(HILLS, 'adv-hills'),
+      scenery(phase),
       LAND_KEYS.map(l => art(PLACE[l], 'adv-place adv-place--' + l)),
       buddy(sum.form, sleepy ? 'sleepy' : 'idle'));
   }
@@ -623,19 +780,34 @@
       onclick: () => { sfx('tap'); if (closed) toast('ことわざの データが 読みこめなかったよ。ひらき直すと 入れるかも'); else go('map', { land }); }
     },
       art(ART.landEmblem(land), 'adv-land-mark'),
-      h('span', { class: 'adv-land-name' }, LANDS[land].name),
-      h('span', { class: 'adv-land-count' }, closed ? 'いまは おやすみ' : `${cleared}/8 クリア`),
-      h('span', { class: 'adv-land-road', 'aria-hidden': 'true' }, stages.map((x, i) => h('i', { 'data-on': x.clears > 0 ? '1' : null, 'data-boss': i === BOSS - 1 ? '1' : null }))),
-      h('span', { class: 'adv-land-stars' }, art(ART.star(stars > 0, 'ほし'), 'adv-inline'), `${stars}`)));
+      h('span', { class: 'adv-land-line' },
+        h('span', { class: 'adv-land-name' }, rt(LANDS[land].name)),
+        h('span', { class: 'adv-land-count' }, closed ? 'いまは おやすみ' : `${cleared}/${STAGES.length} クリア`)),
+      h('span', { class: 'adv-land-line' }, h('span', { class: 'adv-land-road', 'aria-hidden': 'true' }, stages.map((x, i) => h('i', { 'data-on': x.clears > 0 ? '1' : null, 'data-boss': i === BOSS - 1 ? '1' : null }))),
+      h('span', { class: 'adv-land-stars' }, art(ART.star(stars > 0, 'ほし'), 'adv-inline'), `${stars}`))));
   }
 
+  // クエストの中身ができる画面へ。どの遊びかは、ADV_STATE のクエストの表（cost）から読む
+  function openQuest(id, sum, from) {
+    const { cost } = STATE.QUESTS.find(q => q.id === id), next = nextStop();
+    if (cost.vs) { go('speed'); return; }
+    if (cost.tower) { go('tower'); return; }
+    if (cost.review) {
+      if (sum.reviewDue) enterPlay({ mode: 'review' }, from); else toast('いま できる リベンジは ないよ。まよった 問題は あしたから もどってくるよ');
+      return;
+    }
+    const today = (state().days[sum.day] || { lands: [] }).lands;
+    const fresh = LAND_KEYS.find(l => !today.includes(l) && (l !== 'kj' || hasKotowaza()));
+    go('map', { land: (id === 'lands2' && today.length ? fresh : null) || next.land || state().last.land });
+  }
   function questNote(sum) {
     return h('section', { class: 'adv-quests', 'aria-labelledby': 'adv-quests-title' },
       h('h2', { id: 'adv-quests-title' }, sum.questAll ? 'きょうの クエスト ぜんぶ できた！' : 'きょうの クエスト'),
       h('ul', {}, sum.quests.map(q => h('li', { 'data-done': q.done ? '1' : null },
-        h('span', { class: 'adv-quest-text' }, q.text),
-        h('span', { class: 'adv-quest-count' }, q.done ? 'できた！' : `${q.progress}/${q.goal}`),
-        h('span', { class: 'adv-quest-bar', 'aria-hidden': 'true' }, h('span', { vars: { '--adv-v': q.done ? 1 : q.progress / q.goal } }))))));
+        h('button', { class: 'adv-quest', onclick: e => { sfx('tap'); openQuest(q.id, sum, e.currentTarget); } },
+          h('span', { class: 'adv-quest-text' }, q.text),
+          h('span', { class: 'adv-quest-count' }, q.done ? 'できた！' : `${q.progress}/${q.goal}`),
+          h('span', { class: 'adv-quest-bar', 'aria-hidden': 'true' }, h('span', { vars: { '--adv-v': q.done ? 1 : q.progress / q.goal } })))))));
   }
   function streakLine(sum) {
     const { count, tickets, today, broken } = sum.streak;
@@ -651,20 +823,29 @@
   function placeRow({ name, sub, lock, badge, picture, run }) {
     return h('li', {}, h('button', {
       class: 'adv-row', 'aria-disabled': lock ? 'true' : null,
-      onclick: () => { sfx('tap'); if (lock) toast(`「${name}」は Lv${lock}で ひらくよ`); else run(); }
+      onclick: e => { sfx('tap'); if (lock) toast(`「${name}」は Lv${lock}で ひらくよ`); else run(e.currentTarget); }
     },
       art(lock ? ART.lockIcon() : picture, 'adv-row-mark'),
-      h('span', { class: 'adv-row-name' }, name),
-      h('span', { class: 'adv-row-sub' }, lock ? `Lv${lock}で ひらくよ` : sub),
-      badge ? h('span', { class: 'adv-row-badge' }, badge) : null));
+      h('span', { class: 'adv-row-body' },
+        h('span', { class: 'adv-row-words' }, h('span', { class: 'adv-row-name' }, rt(name)), h('span', { class: 'adv-row-sub' }, lock ? `Lv${lock}で ひらくよ` : sub)),
+        badge ? h('span', { class: 'adv-row-badge' }, badge) : null)));
+  }
+
+  // 主ボタンのすぐ下の副ボタン。相手は、いま挑める中でいちばん先のライバル
+  function speedButton(sum) {
+    const lock = sum.unlocks.speed ? 0 : CORE.UNLOCK_LEVEL.speed, rival = Math.max(0, sum.rivalsOpen.lastIndexOf(true));
+    return h('button', {
+      class: 'adv-btn adv-btn--speed', 'aria-disabled': lock ? 'true' : null,
+      onclick: () => { sfx('tap'); if (lock) toast(`素数スピードは レベル${lock}で ひらくよ`); else go('speed'); }
+    },
+      art(lock ? ART.lockIcon() : rivalArt(rival, 'happy'), 'adv-speed-face'),
+      h('span', { class: 'adv-speed-words' }, lock ? [h('span', {}, rt('素数スピード')), ' ', h('small', {}, `レベル${lock}で ひらくよ`)] : [h('span', {}, rt('素数スピードで')), ' ', h('span', {}, 'きょうそう')]));
   }
 
   view('home', {
     enter(box) {
-      const s = state(), sum = summary(), next = nextStop(s, sum);
+      const s = state(), sum = summary(), next = nextStop();
       const lockOf = what => (sum.unlocks[what] ? 0 : CORE.UNLOCK_LEVEL[what]);
-      const beaten = sum.rivalsOpen.lastIndexOf(true);
-      const start = next.kind === 'tower' ? { mode: 'tower', floor: next.floor } : { mode: 'stage', land: next.land, stage: next.stage };
       box.append(
         world(sum),
         h('div', { class: 'adv-page adv-home' },
@@ -672,12 +853,13 @@
             art(ART.titleBadge(sum.title.no), 'adv-status-badge'),
             h('div', { class: 'adv-status-who' },
               h('h1', {}, s.name || NO_NAME),
-              h('p', { class: 'adv-status-title' }, `${sum.title.name}・${sum.rank}`)),
+              h('p', { class: 'adv-status-title' }, h('span', {}, rt(`${sum.title.name}・`)), h('span', {}, sum.rank))),
             h('p', { class: 'adv-status-level' }, 'Lv', h('b', {}, String(sum.level))),
             h('div', { class: 'adv-status-xp' }, xpBar(sum))),
           h('div', { class: 'adv-start', 'data-land': next.land || 'dl' },
-            h('button', { class: 'adv-btn adv-btn--main adv-btn--start', 'aria-describedby': 'adv-next', onclick: e => depart(centerOf(e.currentTarget), start) }, 'ぼうけんに出る'),
-            h('p', { id: 'adv-next' }, nextText(next))),
+            h('button', { class: 'adv-btn adv-btn--main adv-btn--start', 'aria-describedby': 'adv-next', onclick: e => enterPlay(next.params, e.currentTarget) }, 'ぼうけんに出る'),
+            h('p', { id: 'adv-next' }, nextText(next)),
+            speedButton(sum)),
           h('div', { class: 'adv-home-cols' },
             h('div', { class: 'adv-home-main' },
               h('h2', { class: 'adv-h2' }, '4つの 国'),
@@ -685,13 +867,13 @@
             h('div', { class: 'adv-home-side' }, questNote(sum), streakLine(sum))),
           h('h2', { class: 'adv-h2' }, 'うでだめし'),
           h('ul', { class: 'adv-rows' },
-            sum.reviewDue ? placeRow({ name: 'リベンジ', sub: 'まえに まよった 問題に もういちど', badge: `${sum.reviewDue}問`, picture: ART.medal('gold'), run: () => go('play', { mode: 'review' }) }) : null,
-            placeRow({ name: '素数スピード', sub: `${ART.RIVALS[Math.max(0, beaten)].name}と きょうそう`, lock: lockOf('speed'), picture: rivalArt(Math.max(0, beaten)), run: () => go('speed') }),
+            sum.reviewDue ? placeRow({ name: 'リベンジ', sub: 'まえに まよった 問題に もういちど', badge: `${sum.reviewDue}問`, picture: ART.medal('gold'), run: from => enterPlay({ mode: 'review' }, from) }) : null,
             placeRow({ name: 'ちからだめし', sub: 'とじている マスへ とびこそう', lock: lockOf('trial'), picture: ART.star(true), run: () => go('map', { land: next.land || s.last.land, trial: true }) }),
             placeRow({ name: 'むげんの塔', sub: sum.unlocks.tower ? `いま ${s.tower.floor}階` : '', lock: lockOf('tower'), picture: PLACE.dl, run: () => go('tower') })),
           h('nav', { class: 'adv-shelf', 'aria-label': 'ずかんと せってい' },
             h('button', { class: 'adv-btn', onclick: () => { sfx('tap'); go('zukan'); } }, 'ずかん'),
-            h('button', { class: 'adv-btn', onclick: () => { sfx('tap'); go('settings'); } }, 'せってい'))));
+            h('button', { class: 'adv-btn', onclick: () => { sfx('tap'); go('settings'); } }, 'せってい')),
+          h('p', { class: 'adv-exit' }, h('a', { href: './index.html' }, '学習ツールの 入口へ'))));
       playHomeAir();
     }
   });
@@ -721,16 +903,16 @@
     const locked = stage > info.open, canTry = sum.unlocks.trial;
     return openDialog('adv-dialog--stage', close => {
       // 窓はいちばん前の層に出るので、先に閉じてから円を広げる
-      const begin = (e, params) => { const from = centerOf(e.currentTarget); close(null); depart(from, params); };
+      const begin = (e, params) => { const from = centerOf(e.currentTarget); close(null); enterPlay(params, from); };
       const title = boss ? `${LANDS[land].name}の ボス` : `ステージ${stage}`;
-      const parts = [h('h2', { id: 'adv-dialog-title' }, title)];
+      const parts = [h('h2', { id: 'adv-dialog-title' }, rt(title))];
       if (locked) {
         parts.push(h('p', {}, line), h('p', {}, canTry
-          ? 'ちからだめしは 3問。ぜんぶ いっぱつで とけたら、ここへ とびこせるよ。'
+          ? `ちからだめしは ${RULES.TRIAL_QUESTIONS}問。ぜんぶ いっぱつで とけたら、ここへ とびこせるよ。`
           : `まえの マスを クリアすると ひらくよ。Lv${CORE.UNLOCK_LEVEL.trial}に なると、ちからだめしで とびこせるように なるよ。`));
       } else {
         parts.push(starRow(mine.stars), h('p', { class: 'adv-sheet-line' }, line),
-          h('p', {}, `ぜんぶで ${stageTotal(land, stage)}問${boss ? '・まもり 3まい' : ''}`));
+          h('p', {}, `ぜんぶで ${stageTotal(land, stage)}問${boss ? `・まもり ${RULES.BOSS_SHIELDS}まい` : ''}`));
         if (mine.stars === 3) parts.push(h('p', { class: 'adv-note' }, '★3を 取った 後は、けいけんちは はんぶん'));
       }
       parts.push(h('div', { class: 'adv-dialog-acts' },
@@ -742,15 +924,17 @@
     });
   }
 
-  function mapSquare(land, stage, here, form) {
+  // 次に押すマス（next）は金色で大きく。相棒もそこに立つ
+  function mapSquare(land, stage, { here, next, practice, form }) {
     const info = state().lands[land], mine = info.stages[stage], locked = stage > info.open, boss = stage === BOSS;
-    const words = [here ? `いまここ ${boss ? 'ボス' : stage}` : '', boss ? 'ボス' : `ステージ${stage}`, locked ? 'まだ とじている' : mine.clears ? `クリア ほし${mine.stars}こ` : 'まだ クリアしていない',
+    const hereText = practice ? 'れんしゅう' : 'いまここ';
+    const words = [here ? `${hereText} ${boss ? 'ボス' : stage}` : '', boss ? 'ボス' : `ステージ${stage}`, locked ? 'まだ とじている' : mine.clears ? `クリア ほし${mine.stars}こ` : 'まだ クリアしていない',
       mine.chest === 'ready' ? 'たからばこ あり' : ''].filter(Boolean);
     return h('li', { class: 'adv-square', 'data-stage': stage }, h('button', {
-      class: 'adv-square-btn', 'aria-label': words.join('、'), 'data-state': locked ? 'locked' : mine.clears ? 'done' : 'open', 'data-boss': boss ? '1' : null,
+      class: 'adv-square-btn', 'aria-label': words.join('、'), 'data-state': locked ? 'locked' : mine.clears ? 'done' : 'open', 'data-boss': boss ? '1' : null, 'data-next': next ? '1' : null,
       onclick: () => { sfx('tap'); stageSheet(land, stage); }
     },
-      here ? h('span', { class: 'adv-here' }, h('span', { class: 'adv-here-text' }, 'いまここ'), h('span', { class: 'adv-here-buddy' }, art(ART.companion(form, 'happy')))) : null,
+      here ? h('span', { class: 'adv-here' }, h('span', { class: 'adv-here-text' }, hereText), h('span', { class: 'adv-here-buddy' }, art(ART.companion(form, 'happy')))) : null,
       boss ? art(ART.boss(land, mine.clears ? 'happy' : 'idle'), 'adv-square-boss') : null,
       h('span', { class: 'adv-disc' }, locked ? art(ART.lockIcon()) : boss ? 'ボス' : String(stage)),
       mine.chest === 'ready' ? art(ART.chest(false), 'adv-square-chest') : null,
@@ -763,12 +947,15 @@
       const wanted = LANDS[params.land] ? params.land : s.last.land;
       const land = wanted === 'kj' && !hasKotowaza() ? 'pf' : wanted;
       const stars = STAGES.reduce((n, i) => n + s.lands[land].stages[i].stars, 0);
+      // この国の中で次に押すマス。全部クリアした国では、いちばん先のマスに相棒が立つだけにする
+      const target = STATE.nextTarget({ ...s, last: { land } }), nextStage = target.land === land ? target.stage : 0;
+      const standing = nextStage || s.lands[land].open;
       box.dataset.land = land;
       box.append(
         h('header', { class: 'adv-head' },
           h('button', { class: 'adv-btn adv-btn--back', onclick: () => { sfx('tap'); go('home'); } }, 'ホーム'),
-          h('h1', {}, LANDS[land].name),
-          h('p', { class: 'adv-head-stars' }, art(ART.star(true, 'ほし'), 'adv-inline'), `${stars}/24`),
+          h('h1', {}, rt(LANDS[land].name)),
+          h('p', { class: 'adv-head-stars' }, art(ART.star(true, 'ほし'), 'adv-inline'), `${stars}/${STAGES.length * 3}`),
           h('p', { class: 'adv-map-about' }, params.trial ? 'とじている マスを おすと、ちからだめしが できるよ' : LANDS[land].about)),
         h('div', { class: 'adv-vista', 'data-sky': skyPhase(), 'aria-hidden': 'true' },
           art(CLOUD, 'adv-cloud adv-cloud1'), art(CLOUD, 'adv-cloud adv-cloud2'),
@@ -776,70 +963,129 @@
         h('div', { class: 'adv-ground' },
           h('div', { class: 'adv-board' },
             art('<svg viewBox="0 0 300 300" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="adv-road-edge" d="M50 250H250C292 250 292 150 250 150H50C8 150 8 50 50 50H200"/><path class="adv-road" d="M50 250H250C292 250 292 150 250 150H50C8 150 8 50 50 50H200"/><path class="adv-road-dash" d="M50 250H250C292 250 292 150 250 150H50C8 150 8 50 50 50H200"/></svg>', 'adv-board-road'),
-            h('ol', {}, STAGES.map(i => mapSquare(land, i, i === s.lands[land].open, sum.form)))),
+            h('ol', {}, STAGES.map(i => mapSquare(land, i, { here: i === standing, next: i === nextStage, practice: Boolean(target.practice), form: sum.form })))),
           h('nav', { class: 'adv-others', 'aria-label': 'ほかの 国' },
-            LAND_KEYS.filter(l => l !== land && (l !== 'kj' || hasKotowaza())).map(l => h('button', { class: 'adv-other', 'aria-label': `${LANDS[l].name}へ`, onclick: () => { sfx('tap'); go('map', { land: l }); } }, art(ART.landEmblem(l)), h('span', {}, LANDS[l].name.slice(-1)))))));
+            LAND_KEYS.filter(l => l !== land && (l !== 'kj' || hasKotowaza())).map(l => h('button', { class: 'adv-other', 'aria-label': `${LANDS[l].name}へ`, onclick: () => { sfx('tap'); go('map', { land: l }); } }, art(ART.landEmblem(l)), h('span', {}, rt(LANDS[l].name.slice(-1))))))));
       if (motion() === 'full') box.querySelectorAll('.adv-square').forEach((sq, i) =>
         sq.animate([{ transform: 'translateY(-26px) scale(.7)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, delay: 60 * i, easing: 'cubic-bezier(.2,1.5,.4,1)', fill: 'backwards' }));
     }
   });
 
   /* ---------- はじめての案内 ---------- */
+  // 1枚の絵は空の下（stage）、文は下の紙（words）に置く
+  const LEAP = [
+    { transform: 'translateY(8%) scale(.7,.5)' }, { transform: 'translateY(-62%) scale(.92,1.14) rotate(-14deg)', offset: 0.34 }, { transform: 'translateY(-70%) scale(1) rotate(200deg)', offset: 0.5 },
+    { transform: 'translateY(0) scale(1.24,.72) rotate(360deg)', offset: 0.74 }, { transform: 'translateY(-14%) scale(.95,1.06) rotate(360deg)', offset: 0.88 }, { transform: 'rotate(360deg)' }
+  ];
   function cardEgg() {
-    let taps = 0;
-    const egg = h('button', { class: 'adv-buddy adv-buddy--egg', 'aria-label': 'たまごを つつく', onclick: knock }, h('span', { class: 'adv-buddy-body' }, art(ART.companion(1, 'idle'))));
-    const words = h('p', { class: 'adv-card-hint', role: 'status' }, 'つついてみよう');
-    function knock() {
-      taps += 1;
-      sfx(taps < 3 ? 'hit' : 'levelup');
-      const body = egg.firstChild, c = centerOf(egg);
-      if (motion() === 'full') body.animate([{ transform: 'none' }, { transform: `rotate(${taps % 2 ? -14 : 14}deg)`, offset: 0.25 }, { transform: `rotate(${taps % 2 ? 10 : -10}deg)`, offset: 0.55 }, { transform: 'none' }], { duration: 480 });
-      if (taps < 3) { fx.burst('sparkle', c.x, c.y, { count: 8 }); words.textContent = taps === 1 ? 'あれ？ なにか いるみたい' : 'もう すこし！'; return; }
-      body.firstChild.replaceWith(art(ART.companion(1, taps % 2 ? 'trick' : 'happy')));
-      fx.burst(taps === 3 ? 'confetti' : 'star', c.x, c.top + 20);
-      words.textContent = 'こんにちは！ これから いっしょに そだつよ';
+    let step = 0;   // 0 まだ・1〜2 ひび・3 とび出した
+    const body = h('span', { class: 'adv-buddy-body' }, art(ART.egg(0)));
+    const egg = h('button', { class: 'adv-buddy adv-buddy--egg', 'aria-label': 'たまごを つつく', onclick: () => { if (step < 3) crack(); else trick(); } }, body);
+    const stage = h('div', { class: 'adv-onb-stage adv-onb-stage--egg' }, egg);
+    const hint = h('p', { class: 'adv-card-hint', role: 'status' }, 'つついてみよう');
+    const show = svg => body.firstChild.replaceWith(art(svg));
+    function crack() {
+      step += 1;
+      if (step === 3) { hatch(); return; }
+      const c = centerOf(egg), side = step % 2 ? 1 : -1;
+      show(ART.egg(step));
+      sfx('hit');
+      fx.burst('shards', c.x, c.y, { count: 8 * step, power: 0.7, colors: ['#fff6df', '#ecd9ae', '#ffc36b'] });
+      if (motion() === 'full') body.animate([0, -13, 11, -9, 6, 0].map(d => ({ transform: `rotate(${d * side * (0.7 + step * 0.3)}deg)` })), { duration: 560 });
+      hint.textContent = step === 1 ? 'あれ？ なにか いるみたい' : 'もう すこし！';
     }
-    return [h('div', { class: 'adv-card-stage' }, egg), words, h('h1', {}, 'ふしぎな たまごを 見つけた'), h('p', {}, 'きみの 相棒だよ。いっしょに 4つの国を ぼうけんしよう。')];
+    // 光がふくらみ、からのかけらが飛び、相棒が空へとび上がって一回転して下りる
+    function hatch() {
+      const c = centerOf(egg);
+      show(ART.companion(1, 'trick'));
+      egg.classList.remove('adv-buddy--egg');
+      egg.setAttribute('aria-label', '相棒を つつく');
+      hint.textContent = 'こんにちは！ これから いっしょに そだつよ';
+      sfx('chest');
+      fx.burst('shards', c.x, c.y, { count: 44, power: 1.7, colors: ['#fff6df', '#ecd9ae', '#ffc36b', '#ffffff'] });
+      fx.burst('star', c.x, c.y, { count: 26, power: 1.7 });
+      if (motion() === 'full') {
+        const glow = h('i', { class: 'adv-onb-glow' });
+        stage.prepend(glow);
+        glow.animate([{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(2.6)', opacity: 0 }], { duration: 900, easing: 'ease-out', fill: 'both' }).onfinish = () => glow.remove();
+        body.classList.add('adv-leap');
+        body.animate(LEAP, { duration: 1500, easing: 'cubic-bezier(.3,.6,.5,1)' }).onfinish = () => body.classList.remove('adv-leap');
+      }
+      after(motion() === 'full' ? 1120 : 0, () => {
+        const d = centerOf(egg);
+        sfx('levelup');
+        fx.burst('confetti', d.x, d.top + 40, { count: 80 });
+        fx.burst('firework', innerWidth * 0.2, innerHeight * 0.18);
+        fx.burst('firework', innerWidth * 0.8, innerHeight * 0.14);
+      });
+      after(2600, () => show(ART.companion(1, 'happy')));
+    }
+    function trick() {
+      const c = centerOf(egg);
+      show(ART.companion(1, 'trick'));
+      sfx('star');
+      fx.burst('star', c.x, c.top + 20);
+      if (motion() === 'full') body.animate(TRICKS[1].frames, { duration: TRICKS[1].ms, easing: 'ease-in-out' });
+      after(1200, () => show(ART.companion(1, 'happy')));
+    }
+    // さわらなくても、少しずつひびが入って生まれる。動きを控える時は、つついた時だけ
+    if (motion() === 'full') [1500, 2900, 4100].forEach((ms, i) => after(ms, () => { if (step === i && egg.isConnected) crack(); }));
+    return { stage, words: [h('h1', {}, 'ふしぎな たまごを 見つけた'), hint, h('p', {}, 'きみの ', rt('相棒'), 'だよ。', h('span', {}, 'いっしょに 4つの国を ぼうけんしよう。'))] };
   }
-  function cardSplit() {
+  function cardPrime() {
     const q = { n: 12, keys: [2, 3] };
     let st = CORE.pfStart(q);
-    const picture = h('div', { class: 'adv-card-stage' });
-    const words = h('p', { class: 'adv-card-hint', role: 'status' }, '12 を わってみよう');
-    const draw = mood => picture.replaceChildren(h('span', { class: 'adv-buddy-body adv-card-creature' }, art(ART.creature({ n: st.rem, seed: 12, land: 'pf', mood, showNumber: true, label: `${st.rem} の 生き物` }))));
+    const picture = h('div', { class: 'adv-buddy-body adv-card-creature' });
+    const first = () => ['素数の かけらで ', '12を わってみよう'];
+    const hint = h('p', { class: 'adv-card-hint', role: 'status' });
+    const tell = (...parts) => hint.replaceChildren(h('span', {}, parts.map(t => h('span', {}, rt(t)))));
+    const draw = mood => picture.replaceChildren(art(ART.creature({ n: st.rem, seed: 12, land: 'pf', mood, showNumber: true, label: `${st.rem} の 生き物` })));
     const keysRow = h('div', { class: 'adv-card-keys' }, q.keys.map(p => h('button', { class: 'adv-btn adv-key', 'aria-label': `${p}で わる`, onclick: () => hit(p) }, art(ART.shard(p)))));
     function hit(p) {
-      if (st.rem === 1) { st = CORE.pfStart(q); draw('idle'); words.textContent = '12 を わってみよう'; return; }
+      if (st.rem === 1) { st = CORE.pfStart(q); draw('idle'); tell(...first()); return; }
       const before = st.rem, r = CORE.pfAct(q, st, { type: 'tap', p });
       st = r.st;
-      if (r.result === 'miss') { sfx('miss'); words.textContent = `${before} は ${p}では ぴったり われないね。もう1つの かけらで どうかな`; return; }
-      draw(st.rem === 1 ? 'happy' : 'hit');
-      const c = centerOf(picture);
-      sfx(st.rem === 1 ? 'win' : 'shard');
-      fx.burst(st.rem === 1 ? 'firework' : 'shards', c.x, c.y);
-      if (motion() === 'full') picture.firstChild.animate([{ transform: 'scale(1.25,.7)' }, { transform: 'scale(.9,1.12)', offset: 0.5 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
-      words.textContent = st.rem === 1 ? 'やった！ 12＝2×2×3 だったんだ' : `${before}÷${p}＝${st.rem}。小さく なったよ`;
-      if (st.rem > 1) after(520, () => { if (st.rem > 1) draw('idle'); });
+      if (r.result === 'miss') { sfx('miss'); tell(`${before}は ${p}では われないね。`, 'もう1つの かけらで どうかな'); return; }
+      const done = st.rem === 1, c = centerOf(picture);
+      draw(done ? 'happy' : 'hit');
+      sfx(done ? 'win' : 'shard');
+      fx.burst(done ? 'firework' : 'shards', c.x, c.y);
+      if (done) fx.burst('confetti', c.x, c.y, { count: 60 });
+      if (motion() === 'full') picture.animate([{ transform: 'scale(1.25,.7)' }, { transform: 'scale(.9,1.12)', offset: 0.5 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
+      if (done) tell('やった！ 12＝2×2×3。', '素数だけに わけられたね'); else tell(`${before}÷${p}＝${st.rem}。`, '小さく なったよ');
+      if (!done) after(520, () => { if (st.rem > 1) draw('idle'); });
     }
     draw('idle');
-    return [picture, words, keysRow, h('h1', {}, '数の 生き物は わって たおす'), h('p', {}, 'つのの ある子は 2で、しっぽの ある子は 3で われるよ。')];
+    tell(...first());
+    return {
+      stage: h('div', { class: 'adv-onb-stage' }, picture),
+      words: [
+        h('h1', {}, rt('素数って どんな数？')),
+        h('p', { class: 'adv-prime-what' }, h('span', {}, '1と じぶんでしか'), ' ', h('span', {}, 'われない数。')),
+        h('p', { class: 'adv-prime-list' }, '2・3・5・7・11…'),
+        hint, keysRow
+      ]
+    };
   }
   function cardGrow(nameField) {
-    return [
-      h('div', { class: 'adv-card-stage adv-grow', role: 'img', 'aria-label': '相棒が たまごから 6つの すがたに そだつ' },
+    return {
+      stage: h('div', { class: 'adv-onb-stage adv-grow', role: 'img', 'aria-label': `相棒が たまごから ${ART.COMPANION_FORMS.length}つの すがたに そだつ` },
         ART.COMPANION_FORMS.slice(0, 5).map((f, i) => h('span', { vars: { '--adv-i': i } }, art(ART.companion(f.form, i === 4 ? 'happy' : 'idle'))))),
-      h('h1', {}, 'つづけると 相棒が そだつよ'),
-      h('p', {}, '1日 1つでも だいじょうぶ。お休みしても、お休み券が まもってくれるよ。'),
-      h('div', { class: 'adv-field' },
-        h('label', { for: 'adv-name' }, 'きみの 名前（書かなくても いいよ）'), nameField,
-        h('p', { class: 'adv-note' }, `${NAME_MAX}文字まで。この 端末の 中だけに のこるよ。`))
-    ];
+      words: [
+        h('h1', {}, 'つづけると ', rt('相棒が'), ' そだつよ'),
+        h('p', {}, '1日 1つでも だいじょうぶ。', h('span', {}, 'お休みしても、お休み券が まもってくれるよ。')),
+        h('div', { class: 'adv-field' },
+          h('label', { for: 'adv-name' }, h('span', {}, 'きみの 名前'), h('span', {}, '（書かなくても いいよ）')), nameField,
+          h('p', { class: 'adv-note' }, `${NAME_MAX}文字まで。この 端末の 中だけに のこるよ。`))
+      ]
+    };
   }
   view('onboard', {
     enter(box) {
       const nameField = h('input', { id: 'adv-name', type: 'text', maxlength: NAME_MAX, autocomplete: 'off', placeholder: 'れい  ハル', value: state().name });
-      const cards = [cardEgg, cardSplit, () => cardGrow(nameField)];
-      let at = 0;
+      const cards = [cardEgg, cardPrime, () => cardGrow(nameField)];
+      const phase = skyPhase(), sky = h('div', { class: 'adv-world adv-onb-sky', 'data-sky': phase }, scenery(phase));
+      let at = 0, picture = null;
       const body = h('div', { class: 'adv-card' });
       const dots = h('p', { class: 'adv-dots', role: 'img' });
       const next = h('button', { class: 'adv-btn adv-btn--main', onclick: () => { sfx('tap'); if (at < cards.length - 1) turn(at + 1); else finish(); } });
@@ -853,19 +1099,24 @@
       }
       function turn(to, first) {
         at = to;
-        body.replaceChildren(...cards[at]());
+        const card = cards[at]();
+        if (picture) picture.remove();
+        picture = card.stage;
+        sky.append(picture);
+        body.replaceChildren(...card.words);
         dots.setAttribute('aria-label', `${cards.length}まいの うち ${at + 1}まいめ`);
         dots.replaceChildren(...cards.map((_, i) => h('i', { 'data-on': i === at ? '1' : null })));
         next.textContent = at === cards.length - 1 ? 'ぼうけんを はじめる' : 'つぎへ';
         back.hidden = at === 0;
         skip.hidden = at === cards.length - 1;
         if (first) return;
-        if (motion() === 'full') body.animate([{ transform: 'translateX(48px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+        if (motion() === 'full') for (const node of [body, picture]) node.animate([{ transform: 'translateX(48px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
         focusView(box, VIEW_LABELS.onboard);
       }
       nameField.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && !e.repeat) finish(); });
-      box.append(h('div', { class: 'adv-onboard' }, body, dots, h('div', { class: 'adv-onboard-acts' }, back, skip, next)));
+      box.append(h('div', { class: 'adv-onboard' }, sky, h('div', { class: 'adv-onb-panel' }, h('div', { class: 'adv-onb-page' }, body, dots, h('div', { class: 'adv-onboard-acts' }, back, skip, next)))));
       turn(0, true);
+      playHomeAir();
     }
   });
 
@@ -875,13 +1126,24 @@
     toast({ none: 'つかえる 控えが 見つからなかったよ', newer: 'もっと 新しい 版の きろくだよ', full: 'ほぞんする 場所が いっぱいみたい' }[r.problem] || 'この きろくは つかえなかったよ');
     return false;
   }
+  function whenText(at) {
+    const d = new Date(at);
+    if (!at || Number.isNaN(d.getTime())) return 'いつの分か わからない きろく';
+    return `${d.getMonth() + 1}月${d.getDate()}日 ${d.getHours()}時${String(d.getMinutes()).padStart(2, '0')}分`;
+  }
   function drawCorrupt(box) {
-    const fromCopy = () => {
-      for (const source of ['bak', 'day', 'prev']) {
-        const r = STORE.restoreFrom(source, clock());
-        if (r.ok || r.problem !== 'none') return openRecord(r);
-      }
-      return openRecord({ ok: false, problem: 'none' });
+    // 残っている控えを新しい順に全部見せて、選んだ物へ戻す
+    const fromCopy = async () => {
+      const list = STORE.backups();
+      if (!list.length) { openRecord({ ok: false, problem: 'none' }); return; }
+      const source = await openDialog('adv-dialog--ask', close => [
+        h('h2', { id: 'adv-dialog-title' }, 'どの きろくに もどす？'),
+        h('p', {}, '上に ある物ほど 新しい きろくだよ。'),
+        h('div', { class: 'adv-copies' }, list.map(b => h('button', { class: 'adv-btn adv-copy', onclick: () => close(b.source) },
+          h('b', {}, whenText(b.at)), h('span', {}, `${b.name || NO_NAME}・レベル${b.level}・けいけんち ${b.xp}`)))),
+        h('div', { class: 'adv-dialog-acts' }, h('button', { class: 'adv-btn', onclick: () => close(null) }, 'やめる'))
+      ]);
+      if (source) openRecord(STORE.restoreFrom(source, clock()));
     };
     const picker = h('input', {
       id: 'adv-file', type: 'file', accept: '.json,application/json,text/plain', hidden: true,
@@ -912,7 +1174,7 @@
       h('h1', {}, 'きろくを読めませんでした'),
       h('p', {}, 'いまの きろくには まだ 何も 書いていないよ。おうちの人と いっしょに えらんでね。'),
       h('ul', {},
-        h('li', {}, h('button', { class: 'adv-btn adv-btn--main', onclick: fromCopy }, '控えから もどす'), h('p', {}, 'この端末に のこしてある、まえの きろくを さがすよ。')),
+        h('li', {}, h('button', { class: 'adv-btn adv-btn--main', 'aria-label': '控えから もどす', onclick: fromCopy }, rt('控えから もどす')), h('p', {}, 'この端末に のこしてある、まえの きろくを さがすよ。')),
         h('li', {}, h('button', { class: 'adv-btn', onclick: () => picker.click() }, '書き出した ファイルを 読む'), picker, h('p', {}, '「おうちの方へ」で 書き出した ファイルが ある時。')),
         h('li', {}, h('button', { class: 'adv-btn', onclick: fresh }, 'あたらしく はじめる'), h('p', {}, '2回 たしかめてから、さいしょから はじめるよ。')))));
   }
@@ -1005,8 +1267,7 @@
     speed: () => ({ name: '素数スピード', line: 'コンピュータと かけらを 取り合う きょうそうだよ', picture: rivalArt(0, 'happy') }),
     trial: () => ({ name: 'ちからだめし', line: 'とじている マスへ とびこせるように なったよ', picture: ART.star(true) }),
     tower: () => ({ name: 'むげんの塔', line: '4つの国の 問題が まざった、おわりの ない塔だよ', picture: ART.boss('dl', 'happy') }),
-    rival: r => ({ name: ART.RIVALS[r.rival].name, line: `${ART.RIVALS[r.rival].tagline}と きょうそう できるよ`, picture: rivalArt(r.rival, 'happy') }),
-    stage: r => ({ name: `${LANDS[r.land].name} ${stageName(r.stage)}`, line: 'つぎの マスが ひらいたよ', picture: ART.landEmblem(r.land) })
+    rival: r => ({ name: ART.RIVALS[r.rival].name, line: `${ART.RIVALS[r.rival].tagline}と きょうそう できるよ`, picture: rivalArt(r.rival, 'happy') })
   };
   const SECRETS = {
     horn: { n: 2, line: 'つのの ある 生き物は、2で われる' },
@@ -1285,17 +1546,20 @@
     kira: r => ({ picture: ART.creature({ n: r.p, land: 'pf', kira: true }), text: `キラの ${r.p}を 見つけた`, tone: 'kira' }),
     stars: r => ({ picture: ART.star(true), text: `${LANDS[r.land].name} ${stageName(r.stage)} ほし${r.stars}`, tone: 'star' }),
     chestReady: r => ({ picture: ART.chest(false), text: `${stageName(r.stage)}に たからばこ！`, tone: 'chest' }),
+    unlock: r => ({ picture: ART.landEmblem(r.land), text: `${LANDS[r.land].name} ${stageName(r.stage)}が ひらいたよ`, tone: 'chest' }),
     graduate: () => ({ picture: ART.medal('gold'), text: 'リベンジ そつぎょう！', tone: 'win' }),
     streak: r => ({ picture: ART.star(true), text: `${r.count}日 つづいているよ`, tone: 'star' })
   };
-  const isSmall = r => (r.type === 'streak' ? !(r.milestone || r.ticketUsed || r.ticketGained || r.restart) : Boolean(SMALL[r.type]));
+  const isSmall = r => (r.type === 'streak' ? !(r.milestone || r.ticketUsed || r.ticketGained || r.restart)
+    : r.type === 'unlock' ? r.what === 'stage'   // 次のマスが開いただけの時。塔・素数スピード・ライバルなどは大きい札
+      : Boolean(SMALL[r.type]));
 
   // 帯か札を1つ見せて、「つぎへ」か「とばす」まで待つ
   function present({ cls, label, build, more, auto }) {
     return new Promise(done => {
       const tl = timeline(), before = doc.activeElement;
       const nextButton = h('button', { class: 'adv-btn adv-btn--main', onclick: e => { e.stopPropagation(); mine.next(); } }, more ? 'つぎへ' : 'とじる');
-      const skipButton = more ? h('button', { class: 'adv-btn', onclick: e => { e.stopPropagation(); mine.skip(); } }, 'とばす') : null;
+      const skipButton = more ? h('button', { class: 'adv-btn adv-cel-skip', onclick: e => { e.stopPropagation(); mine.skip(); } }, 'とばす') : null;
       const content = build(tl);
       const box = h('div', { class: 'adv-cel ' + cls, role: 'dialog', 'aria-modal': 'true', 'aria-label': label, onclick: () => mine.next() },
         content.nodes, h('div', { class: 'adv-cel-acts' }, skipButton, nextButton));
@@ -1442,21 +1706,30 @@
     const { status, state: s } = STORE.open({ storage: demo ? STORE.memoryStorage() : localStore(), now: clock() });
     applySettings();
     if (demo) { startDemo(); return; }
-    if (status === 'corrupt') { mount('trouble', {}, drawCorrupt, 'きろくを読めませんでした'); return; }
     if (status === 'newer') { mount('trouble', {}, drawNewer, 'このアプリを新しくしてください'); return; }
-    if (!s) return;
+    // 'corrupt' と 'backup'（本体が無く、控えだけ残っている）。どちらも、選んでもらうまで何も書かない
+    if (!s) { mount('trouble', {}, drawCorrupt, 'きろくを読めませんでした'); return; }
     start();
     if (status === 'restored') toast('ひとつ前の きろくから もどしたよ');
-    if (status === 'unavailable') band('save', 'この端末では きろくを ほぞん できないみたい。このまま あそべるけれど、とじると 消えるよ');
+    if (status === 'unavailable') band('save', 'この端末では きろくを ほぞん できないみたい。このまま あそべるけれど、とじると 消えるよ', null, ASK_GROWNUP);
     if (root.navigator.storage && root.navigator.storage.persist) {
       // 断られても遊べる。消えにくくなるだけなので、画面には出さない
       root.navigator.storage.persist().then(nothing, nothing);
     }
   }
+  // スマホを横にした時の案内。出すかどうかは CSS が画面の向きと高さで決める
+  const turnPhone = () => h('div', { class: 'adv-turn' },
+    art(scene(150, 150, '<g class="adv-turn-phone"><rect x="44" y="16" width="62" height="118" rx="12" fill="#1b2440"/><rect x="50" y="28" width="50" height="90" rx="4" fill="#cdeeff"/>' +
+      '<path d="M50 92Q75 74 100 92V114Q100 118 96 118H54Q50 118 50 114Z" fill="#8fd07a"/><circle cx="86" cy="44" r="7" fill="#ffd95e"/><path d="M68 126h14" stroke="#fff6df" stroke-width="3"/></g>'), 'adv-turn-art'),
+    h('p', { role: 'status' }, 'たてに してね'));
   function boot() {
     root.addEventListener('hashchange', () => { if (demo || readDemo()) reopen(); });
-    if (!CORE || !STATE || !STORE || !ART) return;   // 初めの「読みこめませんでした」のままにする
+    if (!CORE || !STATE || !STORE || !ART) { root.ADV_BOOT.failed(); return; }
+    root.ADV_BOOT.started();
     root.history.scrollRestoration = 'manual';
+    doc.body.append(turnPhone());
+    markKeys();
+    if (mouseQuery.addEventListener) mouseQuery.addEventListener('change', markKeys);
     fx.init(el('adv-fx'));
     // 音は、押した時に起こさないと鳴らない端末がある
     for (const type of ['pointerdown', 'click', 'keydown']) doc.addEventListener(type, () => fx.unlockAudio(), true);
@@ -1493,8 +1766,8 @@
   });
 
   root.ADV_APP = {
-    view, go, state, summary, commit, session: STORE ? STORE.session : null, h, art, rivalArt, fx, sfx, say, toast, ask, after, every, keys,
-    demo, demoScene, demoState, motion, celebrate
+    view, go, state, summary, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, keyHints,
+    nextStop, guardLeave, leave, depart, enterPlay, showLimit, lands: LANDS, clock, demo, demoScene, demoState, motion, celebrate
   };
   // ほかの画面のファイルが全部読まれてから始める
   if (doc.readyState === 'complete') boot();

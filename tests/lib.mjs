@@ -24,7 +24,12 @@
 //   checkPage(p, name, opts)    上の4つをまとめて確かめる。opts.noTap で押す所の大きさを見ない
 //   shot(p, file)               絵を撮る（file は絶対パス）
 // ■ measure(page)      { over: 横にはみ出した px, wide: [はみ出した部品], small: [44px に足りない押す所], close: [隣と 8px 空いていない組] }
-// ■ SIZES              [375, 320, 1280]
+// ■ SIZES              幅だけの表 [375, 320, 1280]（高さは既定の 812）
+// ■ SHORT              背の低い画面の表 [{width: 375, height: 667}, {width: 320, height: 568}]。open にそのまま渡せる
+//       for (const size of SHORT) { const p = await open('#demo=home-rich&still=1', size); … }
+// ■ inView(page, 部品の配列)   スクロールしていない今の画面に、全部が丸ごと入っているか。入っていない物だけを文で返す（[] なら合格）
+//       部品は CSS の書き方。当たる物が無い・見えない時も「無い」として返す
+//       check('答える物が画面の中', (await inView(p.page, ['.adv-answer', '.adv-keys'])).length === 0)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,6 +41,7 @@ const PLAYWRIGHT_HOME = path.join(os.homedir(), 'Claude/Repos/care-tools/check/n
 const TEMP_PROFILE = path.join(os.homedir(), '.claude/scripts/lib/chrome-temp.mjs');
 
 export const SIZES = [375, 320, 1280];
+export const SHORT = [{ width: 375, height: 667 }, { width: 320, height: 568 }];
 
 export function borrowPlaywright() {
   return createRequire(path.join(PLAYWRIGHT_HOME, 'index.js'))('playwright');
@@ -61,6 +67,22 @@ export async function measure(page) {
     }));
     return { over, wide, small, close };
   });
+}
+
+export async function inView(page, selectors) {
+  return page.evaluate(list => {
+    const out = [];
+    if (scrollY > 0) out.push(`もう ${Math.round(scrollY)}px スクロールしている`);
+    for (const css of list) {
+      const found = [...document.querySelectorAll(css)].filter(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+      if (!found.length) out.push(`${css} が無い`);
+      for (const el of found) {
+        const r = el.getBoundingClientRect();
+        if (r.top < -1 || r.left < -1 || r.bottom > innerHeight + 1 || r.right > innerWidth + 1) out.push(`${css} 上${Math.round(r.top)} 下${Math.round(r.bottom)} 左${Math.round(r.left)} 右${Math.round(r.right)}（画面 ${innerWidth}×${innerHeight}）`);
+      }
+    }
+    return out;
+  }, selectors);
 }
 
 export async function shot(p, file) {
@@ -129,7 +151,7 @@ export async function runChecks(fn) {
       headless: true, channel: 'chrome', args: profile.args.filter(a => !a.startsWith('--user-data-dir')),
       hasTouch: true
     });
-    await fn({ url: server.url, open, check, checkPage, shot, measure });
+    await fn({ url: server.url, open, check, checkPage, shot, measure, inView });
   } catch (e) {
     check('最後まで動いた', false, e.stack || String(e));
   } finally {

@@ -2,7 +2,7 @@
 //   node tests/shell-check.mjs                 確かめだけ
 //   node tests/shell-check.mjs --shots <場所>   レベルアップと進化の途中の絵も撮る
 import path from 'node:path';
-import { runChecks, SIZES } from './lib.mjs';
+import { runChecks, SIZES, SHORT } from './lib.mjs';
 
 const SCENES = ['home-new', 'home-rich', 'map', 'onboard', 'levelup', 'evolve', 'save-error', 'corrupt'];
 const OTHER_APPS = { pf_history: '[1,2]', mul_best: '9', dl_x: '{"a":1}', kj_seen: 'はい' };
@@ -10,7 +10,8 @@ const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.ind
 
 const storageOf = p => p.page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
 const viewOf = p => p.page.evaluate(() => document.documentElement.dataset.view || '');
-const h1Of = p => p.page.locator('h1').first().textContent();
+const wordsOf = (p, css) => p.page.locator(css).first().textContent();
+const h1Of = p => wordsOf(p, 'h1');
 const waitView = (p, name) => p.page.waitForFunction(n => document.documentElement.dataset.view === n, name, { timeout: 5000 });
 const reload = async p => { await p.page.reload(); await p.page.waitForLoadState('load'); };
 // 空の記録から、案内を終えてホームまで
@@ -32,7 +33,7 @@ const STUB_PLAY = () => {
   }, { capture: true, once: true });
 };
 
-await runChecks(async ({ open, check, checkPage, shot }) => {
+await runChecks(async ({ open, check, checkPage, shot, inView }) => {
   /* 見本の8場面 × 幅 × ひる・よる */
   for (const scene of SCENES) for (const width of SIZES) for (const theme of ['day', 'night']) for (const still of [true, false]) {
     if (!still && width !== 375) continue;   // 動く方は iPhone の幅だけ
@@ -173,7 +174,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
         { type: 'quest', id: 'stage2', xp: 30 }, { type: 'questAll', xp: 50 }, { type: 'levelup', from: 9, to: 10 }, { type: 'title', no: 3 }, { type: 'evolve', from: 1, to: 2 },
         { type: 'unlock', what: 'speed' }, { type: 'unlock', what: 'trial' }, { type: 'unlock', what: 'tower' }, { type: 'unlock', what: 'rival', rival: 7 }, { type: 'unlock', what: 'stage', land: 'kj', stage: 8 }, { type: 'shiranai' }
       ]).then(() => { window.partyDone = true; });
-      return 15;
+      return 14;   // 20節（20-5）: ステージが開いただけの知らせは小さい帯へ移ったので、札は15→14
     });
     const first = () => p.page.evaluate(() => document.querySelector('.adv-cel').getAttribute('aria-label'));
     const opening = await first();
@@ -271,6 +272,417 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     await p.page.evaluate(() => Promise.reject(new Error('ためし')) && undefined);
     await p.page.waitForTimeout(100);
     check('思わぬエラーで帯が出る', await p.page.getByRole('button', { name: 'もういちど ひらく' }).count() === 1);
+    await p.close();
+  }
+
+  /* 20節: 記録が食い違った時の commit と、ホームへ移るまでの止め */
+  {
+    const p = await open('', { init: STUB_PLAY });
+    await throughOnboard(p, 'ハル');
+    await p.page.evaluate(() => {
+      window.wait = ms => new Promise(f => setTimeout(f, ms));
+      window.answer = eid => ({ type: 'answer', eid, mode: 'stage', land: 'pf', d: 1, solvedBy: 'first', xp: 12, combo: 1, primes: [2, 3] });
+      window.begin = () => { const A = window.ADV_APP; A.go('play', { mode: 'stage', land: 'pf', stage: 1 }); A.session.set({ runId: 'r1', mode: 'stage', params: { land: 'pf', stage: 1 }, run: {}, seq: 0 }); };
+      window.begin();
+    });
+    // もう1つのまどが、同じやりかけの1問めを先に答えた
+    const other = await p.page.context().newPage();
+    await other.goto(p.page.url());
+    await other.evaluate(() => window.ADV_APP.commit({ type: 'answer', eid: 'same:1', mode: 'stage', land: 'pf', d: 1, solvedBy: 'first', xp: 12, combo: 1, primes: [2, 3] }));
+    const r = await p.page.evaluate(async () => {
+      const A = window.ADV_APP, out = {};
+      out.other = A.commit(window.answer('same:1'));
+      out.whileLeaving = A.commit(window.answer('same:2'));
+      out.xp = A.state().xp;
+      out.toast = document.querySelector('.adv-toast').textContent;
+      await window.wait(50);
+      out.view = document.documentElement.dataset.view;
+      out.kept = Boolean(A.session.get());
+      window.begin();
+      out.mine = Array.isArray(A.commit(window.answer('same:3')));
+      out.twice = A.commit(window.answer('same:3'));
+      await window.wait(50);
+      out.stay = document.documentElement.dataset.view;
+      out.xpTwice = A.state().xp;
+      return out;
+    });
+    check('20節 ほかのまどが先に入れた答えは null・知らせ・ホームへ・やりかけは残す', r.other === null && r.toast === 'ほかの まどで すすんでいるよ' && r.view === 'home' && r.kept, r);
+    check('20節 ホームへ移り終えるまで次の commit を断り、移った後は受ける', r.whileLeaving === null && r.xp === 12 && r.mine === true, r);
+    check('20節 自分で2度送った時は、増えないだけで画面は変わらない', JSON.stringify(r.twice) === '[]' && r.stay === 'play' && r.xpTwice === 24, r);
+    await other.close();
+    const c = await p.page.evaluate(async () => {
+      const A = window.ADV_APP, out = {};
+      // 記録が入れかわり、知らせ（storage の出来事）がまだ届いていない時
+      localStorage.setItem('adv_state_v1', JSON.stringify(window.ADV_STATE.newState(Date.now(), 'x')));
+      out.conflict = A.commit(window.answer('same:4'));
+      out.next = A.commit(window.answer('same:5'));
+      await window.wait(50);
+      out.view = document.documentElement.dataset.view;
+      out.dropped = A.session.get() === null;
+      out.xp = A.state().xp;
+      return out;
+    });
+    check('20節 記録が入れかわったら null・やりかけも消す', c.conflict === null && c.next === null && c.view === 'home' && c.dropped && c.xp === 0, c);
+    check('20節 食い違い: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+
+  /* 20節: 窓・ふりがな・キーの印・離れる前の確かめ・円の切り替え */
+  {
+    const p = await open('', { init: STUB_PLAY });
+    await throughOnboard(p, 'ハル');
+    const dialog = p.page.locator('dialog');
+    await p.page.evaluate(() => { window.ADV_APP.ask({ title: 'おしらせ', ok: 'わかった', cancel: null }).then(v => { window.answer = v; }); });
+    check('20節 ask cancel:null は1ボタン', await dialog.locator('button').count() === 1);
+    await dialog.getByRole('button', { name: 'わかった' }).click();
+    check('20節 ask の1ボタンは true', await p.page.evaluate(() => window.answer) === true);
+
+    await p.page.evaluate(() => { window.answer = 'まだ'; window.ADV_APP.prompt({ title: '名前', label: 'あたらしい 名前', ok: 'きめる', cancel: 'やめる', check: t => (t ? '' : 'なにか 書いてね') }).then(v => { window.answer = v; }); });
+    await p.page.getByLabel('あたらしい 名前').fill('   ');
+    await dialog.getByRole('button', { name: 'きめる' }).click();
+    check('20節 prompt は、だめな時は文を出して閉じない', await dialog.count() === 1 && /なにか 書いてね/.test(await dialog.textContent()) && await p.page.evaluate(() => window.answer) === 'まだ');
+    await p.page.getByLabel('あたらしい 名前').fill(' アキ ');
+    await p.page.keyboard.press('Enter');
+    await p.page.waitForFunction(() => window.answer !== 'まだ', null, { timeout: 3000 });
+    check('20節 prompt は前後の空白を取った文字を返す', await p.page.evaluate(() => window.answer) === 'アキ');
+    await p.page.evaluate(() => { window.answer = 'まだ'; window.ADV_APP.prompt({ title: '名前', label: '名前', ok: 'きめる', cancel: 'やめる' }).then(v => { window.answer = v; }); });
+    await dialog.getByRole('button', { name: 'やめる' }).click();
+    check('20節 prompt をやめると null', await p.page.evaluate(() => window.answer) === null);
+
+    const api = await p.page.evaluate(async () => {
+      const A = window.ADV_APP, out = {};
+      const wait = ms => new Promise(f => setTimeout(f, ms));
+      out.rt = A.rt('素因数の森と 素数').innerHTML;
+      out.names = Object.values(A.lands).map(l => l.name).join() === Object.values(window.ADV_CORE.LAND_NAMES).join();
+      out.clock = Math.abs(A.clock() - Date.now()) < 1000;
+      A.commit({ type: 'settings', patch: { furigana: false } });
+      out.noRt = A.rt('素因数の森').innerHTML;
+      A.go('zukan');
+      let asked = 0, may = false;
+      A.guardLeave(() => { asked += 1; return may; });
+      out.stay = await A.leave('home');
+      out.stayView = document.documentElement.dataset.view;
+      history.back();
+      await wait(150);
+      out.backView = document.documentElement.dataset.view;
+      may = true;
+      out.left = await A.leave('home');
+      out.leftView = document.documentElement.dataset.view;
+      out.asked = asked;
+      A.go('zukan');
+      out.free = await A.leave('home');
+      out.askedAfter = asked;
+      let ran = 0;
+      const button = document.querySelector('.adv-btn--start');
+      const one = A.depart(() => { ran += 1; }, { from: button, land: 'mul' }), two = A.depart(() => { ran += 1; });
+      out.iris = document.querySelectorAll('.adv-iris').length;
+      out.depart = [await one, await two, ran];
+      await wait(600);
+      out.irisLeft = document.querySelectorAll('.adv-iris').length;
+      const cut = A.depart(() => { ran += 1; });
+      A.go('map', { land: 'dl' });
+      out.departCut = [await cut, ran];
+      return out;
+    });
+    check('20節 rt: 長い語から読みが付く', /<ruby>素因数<rt aria-hidden="true" data-yomi="そいんすう"><\/rt><\/ruby>の<ruby>森/.test(api.rt) && /<ruby>素数<rt aria-hidden="true" data-yomi="そすう"/.test(api.rt), api.rt);
+    check('20節 rt: ふりがなの設定が切なら付けない', api.noRt === '素因数の森', api.noRt);
+    check('20節 lands の名前は core と同じ・clock は今の時刻', api.names && api.clock, api);
+    check('20節 guardLeave: 離れないと答えたら、ボタンでも「戻る」でも残る', api.stay === false && api.stayView === 'zukan' && api.backView === 'zukan', api);
+    check('20節 guardLeave: 離れてよければ移り、次の画面には残らない', api.left === true && api.leftView === 'home' && api.free === true && api.askedAfter === api.asked, api);
+    check('20節 depart: 二度押しは1回だけ・円は片づく', api.iris === 1 && JSON.stringify(api.depart) === '[true,false,1]' && api.irisLeft === 0, api);
+    check('20節 depart: とちゅうで画面が変われば何もしない', JSON.stringify(api.departCut) === '[false,1]', api);
+    check('20節 殻の口: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  {
+    // マウスの無い端末の形。キーを押すまで、キーの印は出さない
+    const p = await open('#demo=home-rich', { init: () => {
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = q => (/hover/.test(q) ? { matches: false, addEventListener() {}, removeEventListener() {} } : real(q));
+    } });
+    const hints = () => p.page.evaluate(() => [window.ADV_APP.keyHints(), document.documentElement.hasAttribute('data-keys')].join());
+    check('20節 keyHints: マウスが無ければ出さない', await hints() === 'false,false', await hints());
+    await p.page.keyboard.press('a');
+    check('20節 keyHints: キーを1回押すと出す', await hints() === 'true,true', await hints());
+    await p.close();
+  }
+
+  /* 20節: 1日の上限の窓 */
+  {
+    const p = await open('', { init: STUB_PLAY });
+    await throughOnboard(p, 'ハル');
+    await p.page.evaluate(() => { window.ADV_APP.showLimit(); });
+    check('20節 showLimit の窓', await p.page.locator('dialog h2').textContent() === 'きょうは ここまで。また あした');
+    await p.page.locator('dialog').getByRole('button', { name: 'ずかんを 見る' }).click();
+    check('20節 showLimit から図鑑へ', await viewOf(p) === 'zukan');
+    await p.close();
+  }
+
+  /* 20節: ホームの押す所 */
+  {
+    const p = await open('#demo=home-new', { init: STUB_PLAY });
+    const speed = p.page.locator('.adv-btn--speed');
+    const box = await speed.boundingBox();
+    check('20節 素数スピードは「ぼうけんに出る」のすぐ下の全幅の副ボタン', box.height >= 56 && box.width >= 340 && await p.page.evaluate(() => document.querySelector('.adv-start').lastElementChild.matches('.adv-btn--speed')), box);
+    check('20節 開くまでは鍵と「レベル2で ひらくよ」', await speed.getAttribute('aria-disabled') === 'true' && /レベル2で ひらくよ/.test(await speed.textContent()), await speed.textContent());
+    await speed.click({ force: true });
+    check('20節 鍵の間は知らせるだけ', await viewOf(p) === 'home' && /レベル2で/.test(await p.page.locator('.adv-toast').textContent()));
+    check('20節 うでだめしに素数スピードの行は無い', !/素数/.test(await p.page.locator('.adv-rows').textContent()));
+    const exit = p.page.getByRole('link', { name: '学習ツールの 入口へ' });
+    check('20節 入口へのリンク', await exit.getAttribute('href') === './index.html' && (await exit.boundingBox()).height >= 44);
+    await p.close();
+  }
+  {
+    const p = await open('#demo=home-rich', { init: STUB_PLAY });
+    await p.page.locator('.adv-btn--speed').click();
+    check('20節 開いた後は素数スピードへ', await viewOf(p) === 'speed');
+    await p.page.evaluate(() => window.ADV_APP.go('home'));
+    await p.page.locator('.adv-row').filter({ hasText: 'リベンジ' }).click();
+    check('20節 リベンジも円の切り替え', await p.page.locator('.adv-iris').count() === 1);
+    await waitView(p, 'play');
+    check('20節 リベンジの行き先', await p.page.evaluate(() => window.played.at(-1).mode) === 'review');
+    // クエストは、出る中身が日で変わる。表の全部を1日分ずつ見せて、行き先が合う事を見る
+    const quests = await p.page.evaluate(async () => {
+      const A = window.ADV_APP, out = [];
+      A.view('tower', { enter(root) { root.append(A.h('h1', {}, '塔')); } });
+      for (const q of window.ADV_STATE.QUESTS) {
+        A.go('home');
+        const real = window.ADV_STATE.summary;
+        window.ADV_STATE.summary = (...a) => { const s = real(...a); return { ...s, quests: [{ id: q.id, text: q.text || q.id, goal: 1, progress: 0, done: false }] }; };
+        A.go('home');
+        document.querySelector('.adv-quest').click();
+        await new Promise(r => setTimeout(r, 900));
+        window.ADV_STATE.summary = real;
+        const want = q.cost.vs ? 'speed' : q.cost.tower ? 'tower' : q.cost.review ? 'play' : 'map';
+        out.push({ id: q.id, want, got: document.documentElement.dataset.view });
+      }
+      return out;
+    });
+    check('20節 クエストの行は、その遊びの画面へ', quests.length > 0 && quests.every(q => q.want === q.got), quests);
+    check('20節 ホーム: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+
+  /* 20節: 1字だけ次の行に落ちない（称号・国の名前・行き先・クエスト）。行ごとの字の数を実際の折り返しから数える */
+  for (const [scene, fontScale] of [['home-new', 1], ['home-rich', 1], ['home-new', 2], ['home-rich', 2]]) {
+    const p = await open(`#demo=${scene}&still=1`, { width: 320, fontScale });
+    const alone = await p.page.evaluate(() => {
+      const out = [];
+      for (const el of document.querySelectorAll('.adv-status h1, .adv-status-title, .adv-land-name, .adv-land-count, .adv-start p, .adv-quest-text, .adv-row-name, .adv-row-sub, .adv-speed-words')) {
+        const lines = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node; (node = walk.nextNode());) {
+          if (node.parentElement.closest('rt')) continue;
+          for (let i = 0; i < node.length; i++) {
+            if (!node.data[i].trim()) continue;
+            const range = document.createRange();
+            range.setStart(node, i); range.setEnd(node, i + 1);
+            const r = range.getBoundingClientRect(), mid = r.top + r.height / 2;
+            const line = lines.find(l => Math.abs(l.mid - mid) < r.height * 0.45);
+            if (line) line.text += node.data[i]; else lines.push({ mid, text: node.data[i] });
+          }
+        }
+        if (lines.length > 1 && lines.some(l => l.text.length === 1)) out.push(`${el.className || el.tagName}: ${lines.map(l => l.text).join(' / ')}`);
+      }
+      return out;
+    });
+    check(`20節 1字だけの行が無い: ${scene} 幅320 文字${fontScale * 100}%`, alone.length === 0, alone);
+    await p.close();
+  }
+
+  /* 20節: 練習の文と、地図の次に押すマス */
+  {
+    const p = await open('', { init: STUB_PLAY });
+    await throughOnboard(p, 'ハル');
+    await p.page.evaluate(() => {
+      const A = window.ADV_APP;
+      for (const [stage, cleared] of [[1, true], [2, true], [3, false], [3, false]]) A.commit({ type: 'runEnd', mode: 'stage', land: 'pf', stage, cleared, stars: cleared ? 1 : 0, bonusXp: 0, comboMax: 0, ms: 1000 });
+      A.go('home');
+    });
+    const next = await p.page.evaluate(() => window.ADV_APP.nextStop());
+    check('20節 2回続けてできなかった時は練習先', next.practice === true && next.land === 'pf' && next.stage < 3, next);
+    check('20節 練習の文', await wordsOf(p, '#adv-next') === `ステージ3に そなえて 素因数の森 ステージ${next.stage}で れんしゅうしよう`, await wordsOf(p, '#adv-next'));
+    await p.close();
+  }
+  for (const theme of ['day', 'night']) {
+    const p = await open(`#demo=map${theme === 'night' ? '&theme=night' : ''}`, { dark: theme === 'night' });
+    await p.page.waitForTimeout(900);
+    const m = await p.page.evaluate(() => {
+      const next = document.querySelectorAll('[data-next]'), disc = next[0].querySelector('.adv-disc'), css = getComputedStyle(disc);
+      const others = [...document.querySelectorAll('.adv-square-btn:not([data-next]):not([data-boss]) .adv-disc')].map(d => d.offsetWidth);
+      return { count: next.length, bg: css.backgroundColor, ring: css.boxShadow !== 'none', size: disc.offsetWidth, others: Math.max(...others), moves: disc.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length };
+    });
+    check(`20節 次のマスは1つだけ・金地・大きい・金の輪・脈打つ（${theme}）`, m.count === 1 && m.bg === 'rgb(255, 217, 94)' && m.ring && m.size > m.others && m.moves > 0, m);
+    await p.close();
+    const calm = await open('#demo=map', { reduced: true, dark: theme === 'night' });
+    check(`20節 動きを控える設定では脈打たない（${theme}）`, await calm.page.evaluate(() => document.querySelector('[data-next] .adv-disc').getAnimations({ subtree: true }).filter(a => a.playState === 'running').length) === 0);
+    await calm.close();
+  }
+
+  /* 20節: ごほうび */
+  {
+    const p = await open('#demo=home-rich');
+    await p.page.evaluate(() => { window.ADV_APP.celebrate([{ type: 'unlock', what: 'stage', land: 'mul', stage: 3 }]); });
+    await p.page.locator('.adv-cel').waitFor();
+    check('20節 ステージが開いただけなら下の帯の小さい知らせ', await p.page.locator('.adv-cel--small').count() === 1 && await p.page.locator('.adv-cel--big').count() === 0);
+    await p.close();
+  }
+  for (const size of [{ width: 375, height: 812 }, ...SHORT, { width: 1280, height: 800 }]) for (const scene of ['levelup', 'evolve']) {
+    const p = await open(`#demo=${scene}&still=1`, size);
+    const main = p.page.locator('.adv-cel--big .adv-btn--main'), b = await main.boundingBox();
+    const name = `20節 ${scene} ${size.width}×${size.height}`;
+    check(name + ': 主ボタンは全幅（420px まで）・高さ62px', Math.round(b.width) === Math.min(420, size.width - 40) && b.height >= 61.5, b);
+    const out = await inView(p.page, ['.adv-cel--big .adv-btn--main', scene === 'evolve' ? '.adv-evo' : '.adv-cel-buddy']);
+    check(name + ': 絵とボタンが画面の中', out.length === 0, out);
+    await p.close();
+  }
+
+  /* 20節: はじめての案内 */
+  for (const size of [{ width: 375, height: 812 }, ...SHORT]) {
+    const p = await open('', size), name = `20節 案内 ${size.width}×${size.height}`;
+    await waitView(p, 'onboard');
+    await p.page.waitForTimeout(400);
+    for (const page of [1, 2, 3]) {
+      const out = await inView(p.page, ['.adv-onb-stage', '.adv-card h1', '.adv-onboard-acts button:not([hidden])', ...(page === 2 ? ['.adv-key', '.adv-prime-list'] : page === 3 ? ['#adv-main input'] : [])]);
+      check(`${name} ${page}まいめ: スクロールなしで全部見える`, out.length === 0, out);
+      if (page < 3) { await p.page.getByRole('button', { name: 'つぎへ' }).click(); await p.page.waitForTimeout(500); }
+    }
+    await p.close();
+  }
+  {
+    const p = await open('');
+    await waitView(p, 'onboard');
+    const egg = await p.page.locator('.adv-onb-stage').evaluate(el => el.querySelector('svg').getBoundingClientRect().height);
+    check('20節 案内のたまごは大きい', egg >= 200, egg);
+    check('20節 案内はホームと同じ空と丘', await p.page.locator('.adv-onb-sky .adv-hills').count() === 1);
+    const faces = () => p.page.locator('.adv-onb-stage .adv-eye').count();
+    const before = await faces();
+    await p.page.waitForTimeout(5200);
+    check('20節 待つだけで相棒が顔を出す', before === 0 && await faces() > 0 && /こんにちは/.test(await p.page.locator('.adv-card-hint').textContent()), { before, after: await faces() });
+    await p.page.getByRole('button', { name: 'つぎへ' }).click();
+    const words = await wordsOf(p, '.adv-onb-page');
+    check('20節 素数の意味の1枚', /1と じぶんでしか われない数/.test(words) && /2・3・5・7・11/.test(words), words);
+    await p.page.locator('.adv-key').first().click();
+    check('20節 数の生き物を割れる', /12÷2＝6/.test(await wordsOf(p, '.adv-card-hint')), await wordsOf(p, '.adv-card-hint'));
+    check('20節 案内: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+    const calm = await open('', { reduced: true });
+    await waitView(calm, 'onboard');
+    await calm.page.locator('.adv-onb-stage button').click();
+    await calm.page.locator('.adv-onb-stage button').click();
+    await calm.page.locator('.adv-onb-stage button').click();
+    check('20節 動きを控える時も、つつけば出てくる', await calm.page.locator('.adv-onb-stage .adv-eye').count() > 0);
+    await calm.close();
+  }
+
+  /* 20節: 起動の文 */
+  {
+    const hold = () => { window.addEventListener('DOMContentLoaded', e => e.stopImmediatePropagation(), true); const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms === 10000 ? 700 : ms, ...a); };
+    const p = await open('', { init: hold });   // 部品は読めたのに始まらない形。10秒の時計だけ短くする
+    check('20節 はじめは よみこみ中', await h1Of(p) === 'よみこみ中…' && await p.page.getByRole('link', { name: 'もう一度ひらく' }).count() === 0, await h1Of(p));
+    await p.page.waitForTimeout(900);
+    check('20節 10秒たっても始まらない時だけ、読めない文とひらき直すボタン', await h1Of(p) === '読みこめませんでした。もう一度ひらいてください' && await p.page.getByRole('link', { name: 'もう一度ひらく' }).count() === 1);
+    await p.close();
+  }
+
+  /* 20節: 本体が無く控えだけがある時・入れかえの後の設定 */
+  {
+    const m = await open('');
+    await throughOnboard(m, 'アキ');
+    await m.page.evaluate(() => window.ADV_APP.commit({ type: 'settings', patch: { sky: 'night', furigana: false } }));
+    const good = await m.page.evaluate(() => localStorage.getItem('adv_state_v1'));
+    const day = await m.page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => /_day/.test(k))));
+    await m.close();
+    const copies = Object.fromEntries(Object.keys(day).map(k => [k, day[k]]));
+    const p = await open('', { storage: copies });
+    check('20節 控えだけの時: 選ぶ画面が出て何も書かない', Object.keys(day).length > 0 && await h1Of(p) === 'きろくを読めませんでした' && await p.page.evaluate(() => localStorage.getItem('adv_state_v1')) === null, { keys: Object.keys(day), h1: await h1Of(p) });
+    await p.page.getByRole('button', { name: '控えから もどす' }).click();
+    const list = await p.page.locator('.adv-copy').count(), want = await p.page.evaluate(() => window.ADV_STORE.backups().length);
+    check('20節 控えの全部が並ぶ', list > 0 && list === want, { list, want });
+    await checkPage(p, '20節 控えの一覧');
+    await p.page.locator('.adv-copy').first().click();
+    await p.page.waitForFunction(() => document.documentElement.dataset.view !== 'trouble', null, { timeout: 3000 });
+    check('20節 選んだ控えへ戻る', await p.page.evaluate(() => Boolean(localStorage.getItem('adv_state_v1'))) && p.log.errors.length === 0, p.log.errors);
+    // 記録の入れかえは、ほかの画面が STORE へ直に頼む。go だけで設定が当たる
+    const look = await p.page.evaluate(text => {
+      const check = window.ADV_STORE.importCheck(text);
+      window.ADV_STORE.replace(check.state, Date.now(), 'import');
+      window.ADV_APP.go('home');
+      return [document.documentElement.dataset.theme, document.querySelectorAll('#adv-main rt').length].join();
+    }, good);
+    check('20節 入れかえの後、go だけで設定（よる・ふりがな切）が当たる', look === 'night,0', look);
+    await p.close();
+  }
+
+  /* 20節: 形の合わないやりかけ */
+  {
+    const p = await open('', { init: () => {
+      document.addEventListener('DOMContentLoaded', () => {
+        const A = window.ADV_APP;
+        window.played = [];
+        A.view('play', { enter(root, params) { window.played.push(params); if (params.resume) throw new Error('形が合わない'); root.append(A.h('h1', {}, 'たたかい')); } });
+      }, { capture: true, once: true });
+    } });
+    await throughOnboard(p, 'ハル');
+    await p.page.evaluate(() => { window.ADV_APP.go('play', { mode: 'stage', land: 'pf', stage: 1 }); window.ADV_APP.session.set({ runId: 'r', mode: 'stage', params: { land: 'pf', stage: 1 }, run: { furui: 1 }, seq: 0 }); });
+    await reload(p);
+    const r = await p.page.evaluate(() => ({ played: window.played, left: window.ADV_APP.session.get(), toast: document.querySelector('.adv-toast')?.textContent }));
+    check('20節 開けないやりかけは消して、さいしょから始める', await viewOf(p) === 'play' && r.played.length === 2 && !r.played[1].resume && r.played[1].stage === 1 && r.left === null && /さいしょから/.test(r.toast), r);
+    await p.close();
+  }
+
+  /* 20節: ことわざのデータが無い時の次の行き先 */
+  {
+    const p = await open('');
+    await throughOnboard(p, 'ハル');
+    const put = clears => p.page.evaluate(all => {
+      const s = JSON.parse(localStorage.getItem('adv_state_v1'));
+      s.last.land = 'kj';
+      if (all) for (const l of ['pf', 'mul', 'dl']) { s.lands[l].open = 8; for (const i of Object.keys(s.lands[l].stages)) Object.assign(s.lands[l].stages[i], { clears: 1, stars: 1 }); }
+      return JSON.stringify(s);
+    }, clears);
+    const some = await put(false), all = await put(true);
+    await p.close();
+    for (const [name, text, want] of [['ほかの国が残っている', some, 'stage'], ['ほかの国は全部クリア', all, 'tower']]) {
+      const c = await open('', { storage: { adv_state_v1: text }, init: STUB_PLAY });
+      check(`20節 里の続きは、データがあれば里（${name}）`, await c.page.evaluate(() => window.ADV_APP.nextStop().land) === 'kj');
+      await c.close();
+      const n = await open('', { storage: { adv_state_v1: text }, block: ['kotowaza-data.js'], init: STUB_PLAY });
+      const next = await n.page.evaluate(() => window.ADV_APP.nextStop());
+      await n.page.getByRole('button', { name: 'ぼうけんに出る' }).click();
+      await waitView(n, 'play');
+      const sent = await n.page.evaluate(() => window.played.at(-1));
+      check(`20節 里が閉じた時は別の行き先（${name}）`, next.kind === want && next.land !== 'kj' && sent.mode === want && sent.land !== 'kj' && n.log.errors.length === 0, { next, sent, errors: n.log.errors });
+      await n.close();
+    }
+  }
+
+  /* 20節: 帯の文・横にしたスマホ・背の低い画面 */
+  {
+    const p = await open('#demo=save-error&still=1');
+    check('20節 保存できない帯に、おうちの人への一言', /おうちの人に この画面を 見せてね/.test(await p.page.locator('.adv-band').textContent()));
+    await p.close();
+  }
+  for (const [width, height, shows] of [[667, 375, true], [932, 430, true], [375, 667, false], [1024, 768, false], [1280, 800, false]]) {
+    const p = await open('#demo=home-rich', { width, height });
+    const r = await p.page.evaluate(() => { const t = document.querySelector('.adv-turn'), b = t.getBoundingClientRect(); return { on: t.checkVisibility(), full: b.width === innerWidth && b.height === innerHeight && t.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2)) }; });
+    check(`20節 横むきの案内 ${width}×${height}: ${shows ? '全画面に出る' : '出ない'}`, r.on === shows && (!shows || r.full), r);
+    await p.close();
+  }
+  for (const scene of ['levelup', 'save-error']) {
+    const p = await open(`#demo=${scene}`, { width: 667, height: 375, reduced: true });
+    await p.page.waitForTimeout(300);
+    const r = await p.page.evaluate(() => {
+      const t = document.querySelector('.adv-turn'), hit = [[10, 10], [innerWidth / 2, innerHeight / 2], [innerWidth / 2, innerHeight - 30]].every(([x, y]) => t.contains(document.elementFromPoint(x, y)));
+      return { hit, moves: t.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length };
+    });
+    check(`20節 横むきの案内は ${scene} の上にも出て、動きを控える時は止まる`, r.hit && r.moves === 0, r);
+    await p.close();
+  }
+  for (const size of SHORT) for (const scene of ['home-new', 'home-rich', 'map']) {
+    const p = await open(`#demo=${scene}&still=1`, size);
+    await checkPage(p, `20節 ${scene} ${size.width}×${size.height}`);
+    const out = await inView(p.page, scene === 'map' ? ['[data-next]'] : ['.adv-btn--start', '#adv-next']);
+    check(`20節 ${scene} ${size.width}×${size.height}: 次に押す所がスクロールなしで見える`, out.length === 0, out);
     await p.close();
   }
 

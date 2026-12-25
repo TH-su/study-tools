@@ -7,28 +7,55 @@
 <meta name="description" content="数の生き物を割って、相棒をそだてながら、算数とことわざを旅する学習ゲーム">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="adventure.css?v=2026-12-25">
-<link rel="stylesheet" href="adventure-play.css?v=2026-12-25">
-<link rel="stylesheet" href="adventure-speed.css?v=2026-12-25">
-<link rel="stylesheet" href="adventure-extra.css?v=2026-12-25">
-<script defer src="kotowaza-data.js?v=2026-12-25"></script>
-<script defer src="adventure-core.js?v=2026-12-25"></script>
-<script defer src="adventure-state.js?v=2026-12-25"></script>
-<script defer src="adventure-speed.js?v=2026-12-25"></script>
-<script defer src="adventure-art.js?v=2026-12-25"></script>
-<script defer src="adventure-fx.js?v=2026-12-25"></script>
-<script defer src="adventure-store.js?v=2026-12-25"></script>
-<script defer src="adventure-app.js?v=2026-12-25"></script>
-<script defer src="adventure-play.js?v=2026-12-25"></script>
-<script defer src="adventure-speed-ui.js?v=2026-12-25"></script>
-<script defer src="adventure-extra.js?v=2026-12-25"></script>
+<script>
+// 起動の見張り。部品より先に読む。殻（adventure-app.js）が started() を呼ぶまでは「よみこみ中…」のままで、
+// 無いと始められない部品を読めなかった時と、10秒たっても始まらない時だけ「読みこめませんでした」にする。
+(function () {
+  'use strict';
+  var needed = /\/adventure-(core|state|store|art|app)\.js/, over = false, broken = false;
+  function draw() {
+    var title = document.getElementById('adv-boot-title');
+    if (!broken || !title) return;
+    title.textContent = '読みこめませんでした。もう一度ひらいてください';
+    document.querySelector('.adv-boot').setAttribute('data-failed', '');
+  }
+  function failed() {
+    if (over) return;
+    broken = true;
+    draw();
+  }
+  // 読めなかった部品は e.target に、書き方が読めない古い端末では e.filename に名前が入る
+  window.addEventListener('error', function (e) {
+    if (needed.test((e.target && e.target.src) || e.filename || '')) failed();
+  }, true);
+  document.addEventListener('DOMContentLoaded', draw);
+  var timer = setTimeout(failed, 10000);
+  window.ADV_BOOT = { failed: failed, started: function () { over = true; clearTimeout(timer); } };
+})();
+</script>
+<link rel="stylesheet" href="adventure.css?v=2026-12-26">
+<link rel="stylesheet" href="adventure-play.css?v=2026-12-26">
+<link rel="stylesheet" href="adventure-speed.css?v=2026-12-26">
+<link rel="stylesheet" href="adventure-extra.css?v=2026-12-26">
+<script defer src="kotowaza-data.js?v=2026-12-26"></script>
+<script defer src="adventure-core.js?v=2026-12-26"></script>
+<script defer src="adventure-state.js?v=2026-12-26"></script>
+<script defer src="adventure-speed.js?v=2026-12-26"></script>
+<script defer src="adventure-art.js?v=2026-12-26"></script>
+<script defer src="adventure-fx.js?v=2026-12-26"></script>
+<script defer src="adventure-store.js?v=2026-12-26"></script>
+<script defer src="adventure-app.js?v=2026-12-26"></script>
+<script defer src="adventure-play.js?v=2026-12-26"></script>
+<script defer src="adventure-speed-ui.js?v=2026-12-26"></script>
+<script defer src="adventure-extra.js?v=2026-12-26"></script>
 </head>
 <body>
 <div id="adv-bands" class="adv-bands"></div>
 <main id="adv-main" class="adv-main">
   <div class="adv-boot">
-    <h1>読みこめませんでした。もう一度ひらいてください</h1>
-    <p><a class="adv-btn" href="adventure.html">もう一度ひらく</a></p>
+    <h1 id="adv-boot-title">よみこみ中…</h1>
+    <p class="adv-boot-dots" aria-hidden="true"><i></i><i></i><i></i></p>
+    <p class="adv-boot-again"><a class="adv-btn" href="adventure.html">もう一度ひらく</a></p>
   </div>
 </main>
 <canvas id="adv-fx" class="adv-fx" aria-hidden="true"></canvas>

@@ -124,8 +124,31 @@ test('ライバル8人・相棒6つの姿', () => {
   assert.equal(new Set(ART.RIVALS.map(r => r.name)).size, 8);
   for (const r of ART.RIVALS) { assert.match(r.name, /^[ぁ-んァ-ヶー]{2,6}$/); assert.ok(r.tagline.length > 0); }
   assert.deepEqual(ART.COMPANION_FORMS.map(c => c.form), [1, 2, 3, 4, 5, 6]);
-  assert.deepEqual(ART.COMPANION_FORMS.map(c => c.level), [1, 5, 12, 25, 45, 70]);
+  assert.deepEqual(ART.COMPANION_FORMS.map(c => c.level), [1, 4, 10, 18, 28, 40]);   // 20節（20-3）で変わった境目
   assert.equal(new Set(Array.from({ length: 6 }, (_, i) => ART.companion(i + 1))).size, 6);
+});
+
+test('hints:false では、割れる数の手がかり（つの・しっぽ・星のもよう）を出さない。体の色と形・目・素数の光は同じ', () => {
+  for (const n of [2, 3, 5, 6, 30, 60, 77, 210]) for (const land of LANDS) {
+    const plain = ART.creature({ n, land }), bare = ART.creature({ n, land, hints: false });
+    for (const cls of ['adv-horn', 'adv-tail', 'adv-spot']) assert.equal(count(bare, cls), 0, `${land} ${n} の ${cls}`);
+    for (const cls of ['adv-eye', 'adv-glow']) assert.equal(count(bare, cls), count(plain, cls), `${n} の ${cls}`);
+    // 手がかりの付く数の生き物（pf）は体を、付かない国の生き物は絵の全部を比べる
+    if (land === 'pf') assert.equal(bodyOf(bare), bodyOf(plain), `${n} の体`); else assert.equal(bare, plain, `${land} ${n}`);
+    assert.equal(ART.creature({ n, land, hints: true }), plain, '書かない時は今までどおり');
+    checkSvg(bare, `${n} 手がかりなし`);
+  }
+});
+
+test('たまご: ひびは3段で、おかしな数でも絵になる', () => {
+  const steps = [0, 1, 2].map(k => ART.egg(k));
+  assert.equal(new Set(steps).size, 3);
+  steps.forEach((s, i) => checkSvg(s, `ひび${i}`));
+  assert.equal(ART.egg(), steps[0]);
+  assert.equal(ART.egg('x'), steps[0]);
+  assert.equal(ART.egg(-1), steps[0]);
+  assert.equal(ART.egg(9), steps[2]);
+  assert.match(ART.egg(0, 'たまご'), /role="img" aria-label="たまご"/);
 });
 
 test('季節の粒: 月ごとの種類', () => {
