@@ -2,6 +2,9 @@
    スマホは「上に絵・下に手の届くキー」、広い画面は「左に絵・右にキー」。 */
 
 .adv-view[data-view="play"] { display: flex; flex-direction: column; }
+/* 番人の色（塔の石と盾の紫）。4つの国の色は adventure.css が持つ */
+[data-land="guard"] { --adv-land: #5b4f8c; --adv-land-ink: #5b4f8c; --adv-ground: #e5e0f4; }
+html[data-theme="night"] [data-land="guard"] { --adv-land-ink: #cabff5; --adv-ground: #2d2750; }
 .adv-play-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: min(100% - 24px, 1160px); margin-inline: auto; padding-block: 10px; }
 .adv-play-head h1 { flex: 1 1 5.2em; min-width: min-content; font-size: var(--adv-fs-l); }
 .adv-play-head h1 > span { display: inline-block; white-space: nowrap; }
@@ -10,13 +13,14 @@
 @media (max-width: 700px) { .adv-play-help { padding-inline: 6px; border-radius: 50%; } .adv-play-help span { display: none; } }
 .adv-play-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: var(--adv-fs-s); white-space: nowrap; }
 .adv-play-steps b { font-size: var(--adv-fs-xl); line-height: 1.2; }
+.adv-play-assist { padding: 0 8px; border: 2px solid var(--adv-land-ink); border-radius: 99px; font-size: .8125rem; font-weight: 700; line-height: 1.4; }
 .adv-play-dots { display: flex; gap: 4px; }
 .adv-play-dots i { width: 10px; height: 10px; border: 2px solid var(--adv-sub); border-radius: 50%; }
 .adv-play-dots i[data-is="now"] { border-color: var(--adv-land-ink); transform: scale(1.35); }
 .adv-play-dots i[data-is="first"] { border-color: var(--adv-land-ink); background: var(--adv-land-ink); }
 .adv-play-dots i[data-is="retry"] { border-color: var(--adv-land-ink); background: linear-gradient(0deg, var(--adv-land-ink) 50%, transparent 50%); }
 .adv-play-dots i[data-is="shown"] { border-style: dotted; }
-@media (max-width: 700px) { .adv-play-dots { display: none; } }
+@media (max-width: 700px) { .adv-play-dots { display: none; } .adv-play-steps { flex-direction: column; gap: 0; } .adv-play-steps b { line-height: 1.1; } }
 
 .adv-play-body { flex: 1; display: flex; flex-direction: column; }
 .adv-play-scene { position: relative; z-index: 0; flex: 1 0 auto; min-height: clamp(190px, 30vh, 260px); overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 10px; background: linear-gradient(var(--sky-a), var(--sky-b) 60%, var(--sky-c)); }
@@ -35,8 +39,8 @@
 [data-land="pf"] .adv-play-back i:nth-child(2) { background: radial-gradient(circle at 50% 46px, var(--adv-land) 0 42px, transparent 43px) 30px 0 / 74px 90px repeat-x, linear-gradient(var(--adv-land), var(--adv-land)) 0 52px / 100% 100% no-repeat; }
 [data-land="mul"] .adv-play-back i:nth-child(1) { height: 66%; clip-path: polygon(0 60%, 14% 22%, 27% 58%, 44% 0, 62% 56%, 78% 14%, 100% 66%, 100% 100%, 0 100%); }
 [data-land="mul"] .adv-play-back i:nth-child(2) { height: 44%; clip-path: polygon(0 26%, 20% 74%, 34% 40%, 52% 82%, 74% 30%, 88% 62%, 100% 10%, 100% 100%, 0 100%); }
-[data-land="dl"] .adv-play-back i:nth-child(1) { height: 62%; clip-path: polygon(0 60%, 10% 60%, 10% 22%, 14% 22%, 14% 32%, 18% 32%, 18% 22%, 22% 22%, 22% 60%, 40% 60%, 40% 46%, 58% 46%, 58% 60%, 74% 60%, 74% 14%, 80% 0, 86% 14%, 86% 60%, 100% 60%, 100% 100%, 0 100%); }
-[data-land="dl"] .adv-play-back i:nth-child(2) { clip-path: polygon(0 40%, 6% 40%, 6% 28%, 14% 28%, 14% 40%, 22% 40%, 22% 28%, 30% 28%, 30% 40%, 38% 40%, 38% 28%, 46% 28%, 46% 40%, 54% 40%, 54% 28%, 62% 28%, 62% 40%, 70% 40%, 70% 28%, 78% 28%, 78% 40%, 86% 40%, 86% 28%, 94% 28%, 94% 40%, 100% 40%, 100% 100%, 0 100%); }
+[data-land="dl"] .adv-play-back i:nth-child(1), [data-land="guard"] .adv-play-back i:nth-child(1) { height: 62%; clip-path: polygon(0 60%, 10% 60%, 10% 22%, 14% 22%, 14% 32%, 18% 32%, 18% 22%, 22% 22%, 22% 60%, 40% 60%, 40% 46%, 58% 46%, 58% 60%, 74% 60%, 74% 14%, 80% 0, 86% 14%, 86% 60%, 100% 60%, 100% 100%, 0 100%); }
+[data-land="dl"] .adv-play-back i:nth-child(2), [data-land="guard"] .adv-play-back i:nth-child(2) { clip-path: polygon(0 40%, 6% 40%, 6% 28%, 14% 28%, 14% 40%, 22% 40%, 22% 28%, 30% 28%, 30% 40%, 38% 40%, 38% 28%, 46% 28%, 46% 40%, 54% 40%, 54% 28%, 62% 28%, 62% 40%, 70% 40%, 70% 28%, 78% 28%, 78% 40%, 86% 40%, 86% 28%, 94% 28%, 94% 40%, 100% 40%, 100% 100%, 0 100%); }
 [data-land="kj"] .adv-play-back i:nth-child(1) { height: 60%; clip-path: polygon(0 70%, 11% 70%, 11% 42%, 5% 42%, 11% 16%, 27% 16%, 33% 42%, 27% 42%, 27% 70%, 64% 70%, 64% 34%, 57% 34%, 64% 4%, 84% 4%, 91% 34%, 84% 34%, 84% 70%, 100% 70%, 100% 100%, 0 100%); }
 [data-land="kj"] .adv-play-back i:nth-child(2) { clip-path: polygon(0 34%, 6% 34%, 12% 58%, 7% 58%, 7% 80%, 38% 80%, 38% 50%, 32% 50%, 38% 20%, 54% 20%, 60% 50%, 54% 50%, 54% 80%, 90% 80%, 90% 56%, 85% 56%, 91% 30%, 100% 30%, 100% 100%, 0 100%); }
 
@@ -51,10 +55,10 @@
 .adv-play-part { position: absolute; inset: 0; }
 .adv-play-part svg { display: block; width: 100%; height: auto; overflow: visible; }
 .adv-play-fly { position: fixed; z-index: 45; left: calc(var(--adv-x) - 22px); top: calc(var(--adv-y) - 22px); width: 44px; pointer-events: none; }
-.adv-play-behind { position: absolute; left: 50%; bottom: 11%; width: min(62vw, 32vh, 460px); margin-left: calc(min(62vw, 32vh, 460px) / -2); }
+.adv-play-behind { position: absolute; left: 50%; bottom: 11%; --adv-wide: min(62vw, 32vh, 460px, var(--adv-room, 460px)); width: var(--adv-wide); margin-left: calc(var(--adv-wide) / -2); }
 .adv-play-foe[data-size="small"] { width: min(44vw, 21vh, 230px); }
 .adv-play-behind--chest { width: 34%; max-width: 170px; margin: 0; left: 6%; bottom: 8%; }
-/* 取れた物の札。上から 式・けいけんち。後ろにボスが立つ時は、JS が札の高さを測って（--adv-foot）ボスを上へよける */
+/* 取れた物の札（式・メダル）。後ろにボスが立つ時は、JS が札の高さを測って（--adv-foot）ボスを上へよける */
 .adv-play-foot { position: absolute; z-index: 1; inset: auto 12px 6%; display: grid; justify-items: center; gap: 8px; }
 .adv-play-foot[data-wait] { visibility: hidden; }
 .adv-play-scene[data-foot] .adv-play-foot { bottom: 8px; }
@@ -70,7 +74,6 @@
 .adv-play-trophy[data-size="long"] { font-size: var(--adv-fs-l); }
 .adv-play-trophy[data-size="long"] .adv-play-shard { width: clamp(28px, 8.4vw, 40px); }
 .adv-play-medal { width: min(30vw, 15vh, 150px); }
-.adv-play-gain { width: max-content; padding: 2px 16px; border-radius: 99px; background: var(--adv-gold); color: var(--adv-gold-ink); font-weight: 700; }
 .adv-play-times { position: absolute; z-index: 5; inset: 0; margin: auto; width: max-content; height: max-content; font-size: 6rem; line-height: 1; color: var(--adv-gold); -webkit-text-stroke: 10px var(--adv-edge); paint-order: stroke fill; }
 
 /* ---------- 絵の中の札 ---------- */
@@ -81,6 +84,9 @@
 .adv-play-combo b { font-size: var(--adv-fs-l); line-height: 1; }
 .adv-play-flame { display: none; width: 16px; height: 20px; border-radius: 60% 0 60% 60%; background: radial-gradient(circle at 40% 66%, var(--adv-gold) 0 32%, var(--adv-flame) 36%); transform: rotate(-45deg) scale(.95); animation: adv-flame .7s ease-in-out infinite; }
 .adv-play-combo[data-hot="1"] .adv-play-flame { display: block; }
+/* 相棒のちから「ほのおの コンボ」 */
+.adv-play-combo[data-strong="1"][data-hot="1"] { border: 2px solid var(--adv-flame); }
+.adv-play-combo[data-strong="1"] .adv-play-flame { width: 21px; height: 26px; margin-block: -3px; }
 @keyframes adv-flame { 50% { transform: rotate(-39deg) scale(1.12); } }
 .adv-play-pips { display: inline-flex; gap: 4px; }
 .adv-play-pips i { width: 13px; height: 13px; border: 2px solid var(--adv-land-ink); border-radius: 50%; }
@@ -89,6 +95,8 @@
 .adv-play-boss-name { flex: none; font-weight: 700; white-space: nowrap; }
 /* 帯と盾は離さない。名前と並ばない時（文字200%）は、そろって次の段へ下りる */
 .adv-play-boss-line { flex: 1 1 9.5rem; display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; font-size: var(--adv-fs-s); font-weight: 700; line-height: 1.4; }
+/* ボスは、要る いっぱつの数を次の段に */
+.adv-play-boss-goal { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; font-size: var(--adv-fs-s); font-weight: 700; line-height: 1.4; white-space: nowrap; }
 .adv-play-need { display: inline-flex; flex: none; gap: 5px; }
 .adv-play-need i { width: 20px; height: 20px; border: 3px solid var(--adv-land-ink); border-radius: 50%; background: var(--adv-face); }
 .adv-play-need i[data-is="on"] { background: var(--adv-gold); }
@@ -97,6 +105,9 @@
 .adv-play-shields { display: inline-flex; flex: none; gap: 5px; }
 .adv-play-shields i { position: relative; width: 24px; height: 28px; background: var(--adv-land-ink); clip-path: polygon(50% 0, 100% 16%, 96% 62%, 50% 100%, 4% 62%, 0 16%); }
 .adv-play-shields i::after { content: ""; position: absolute; inset: 4px; background: var(--adv-gold); clip-path: inherit; }
+/* 相棒のちからで増えた1まい */
+.adv-play-shields i[data-more] { background: #1f5f8c; }
+.adv-play-shields i[data-more]::after { background: #7fd0f0; }
 /* われた まもりは、中がぬけて ひびが入る */
 .adv-play-shields i[data-broken] { background: var(--adv-sub); }
 .adv-play-shields i[data-broken]::after { background: linear-gradient(115deg, var(--adv-face) 44%, var(--adv-sub) 45% 58%, var(--adv-face) 59%); }
@@ -173,6 +184,9 @@ html[data-keys] .adv-play-key::after { display: block; }
 /* ---------- 結果 ---------- */
 .adv-play-finish { flex: 1; display: flex; flex-direction: column; }
 .adv-play-finish .adv-play-scene { flex: none; min-height: clamp(220px, 34vh, 320px); }
+/* 上に出る ごほうびの帯（殻の .adv-cel--band）が、★と階だんに重ならない分をあける。帯の字は細い画面で3段になる */
+.adv-play-finish .adv-play-scene[data-ribbon] { padding-top: 104px; }
+@media (min-width: 560px) { .adv-play-finish .adv-play-scene[data-ribbon] { padding-top: 76px; } }
 .adv-play-hero { flex: none; width: min(46vw, 20vh, 260px); margin: auto 0 5px; transform-origin: 50% 94%; }
 .adv-play-hero--chest { width: min(56vw, 25vh, 300px); }
 .adv-play-stars { display: flex; justify-content: center; gap: 6px; }
@@ -189,6 +203,18 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-play-xp .adv-play-lv b { margin-left: 3px; font-size: var(--adv-fs-xxl); }
 .adv-play-xp p > * { white-space: nowrap; }
 .adv-play-xp .adv-xp { flex: 1 0 100%; }
+.adv-play-sum { flex: 1 0 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px; }
+.adv-play-sum li { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 5px; max-width: 100%; padding: 1px 12px; border-radius: 99px; background: var(--adv-soft); font-size: var(--adv-fs-s); line-height: 1.6; }
+.adv-play-sum span:not([class]) { word-break: keep-all; }
+.adv-play-sum b { font-size: var(--adv-fs); font-variant-numeric: tabular-nums; }
+.adv-play-perk { display: inline-block; width: 24px; vertical-align: -5px; }
+.adv-play-sum .adv-play-perk { width: 20px; }
+.adv-play-xp > p > .adv-play-perk { margin-left: 6px; }
+.adv-play-quests { margin-top: 18px; }
+.adv-play-quests h2 { font-size: var(--adv-fs); }
+.adv-play-quests li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-block: 5px; border-top: 2px solid var(--adv-line); }
+.adv-play-quests li:first-child { border-top: 0; }
+.adv-play-quests b { flex: none; }
 .adv-play-xp .adv-xp-text { flex: 1 0 100%; font-weight: 400; text-align: right; }
 .adv-play-chest { display: grid; grid-template-columns: 52px auto; gap: 12px; width: 100%; margin-top: 16px; }
 .adv-play-chest .adv-art { animation: adv-hop 1.8s ease-in-out infinite; }
@@ -209,11 +235,12 @@ html[data-keys] .adv-play-key::after { display: block; }
 /* もうすこし: 要る数の丸。つぎの1つが さそう */
 .adv-play-finish .adv-play-scene[data-cheer] { flex-direction: row; align-items: flex-end; justify-content: center; gap: 0 14px; padding-inline: 14px; }
 .adv-play-scene[data-cheer] .adv-play-hero { width: min(40vw, 20vh, 220px); }
+@media (max-width: 899px) { .adv-play-finish .adv-play-scene[data-cheer] { padding-top: 64px; } }   /* 一言も、上の帯にかくれない（届かない時の帯は2段まで） */
 .adv-play-cheer { position: relative; align-self: center; flex: 0 1 15em; padding: 12px 16px; border: 3px solid var(--adv-edge); border-radius: 20px; background: var(--adv-face); font-size: min(1rem, 6vw); font-weight: 700; line-height: 1.5; word-break: keep-all; transform-origin: 0 80%; }
 .adv-play-cheer::before { content: ""; position: absolute; left: -12px; bottom: 22px; border: 9px solid transparent; border-left: 0; border-right: 12px solid var(--adv-edge); }
-.adv-play-report .adv-play-need { display: flex; justify-content: center; gap: 14px; margin-top: 12px; }
-.adv-play-report .adv-play-need i { display: grid; place-items: center; width: 46px; height: 46px; border-width: 4px; }
-.adv-play-report .adv-play-need i[data-is="on"]::after { content: ""; width: 20px; height: 11px; margin-top: -6px; border: solid var(--adv-gold-ink); border-width: 0 0 5px 5px; transform: rotate(-45deg); }
+.adv-play-report .adv-play-need { display: flex; justify-content: center; gap: clamp(7px, 2.4vw, 14px); margin-top: 12px; }
+.adv-play-report .adv-play-need i { display: grid; place-items: center; width: clamp(30px, 10vw, 46px); height: clamp(30px, 10vw, 46px); border-width: 4px; }
+.adv-play-report .adv-play-need i[data-is="on"]::after { content: ""; width: 44%; height: 24%; margin-top: -12%; border: solid var(--adv-gold-ink); border-width: 0 0 5px 5px; transform: rotate(-45deg); }
 .adv-play-report .adv-play-need i:not([data-is="on"]) { border-style: dashed; }
 .adv-play-report .adv-play-need i[data-is="next"] { animation: adv-beat 1.3s ease-in-out infinite; }
 .adv-play-look { margin-top: 18px; }
@@ -226,11 +253,11 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-play-look details > ol { margin-bottom: 12px; }
 
 /* 塔の階だん */
-.adv-play-stairs { --adv-step: min(34px, 5vh); position: relative; display: flex; align-items: flex-end; width: min(86%, 420px); margin-top: auto; }
+.adv-play-stairs { --adv-step: min(34px, 5vh); --adv-tall: 19vh; position: relative; display: flex; align-items: flex-end; min-height: calc(44px + var(--adv-n) * var(--adv-step) + var(--adv-tall));   /* 相棒の頭まで */ width: min(86%, 420px); margin-top: auto; }
 .adv-play-stair { flex: 1 1 0; display: grid; justify-items: center; align-content: start; height: calc(44px + var(--adv-i) * var(--adv-step)); padding-top: 4px; border: 3px solid var(--adv-edge); border-bottom: 0; border-radius: 10px 10px 0 0; background: var(--adv-face); font-size: min(1rem, 22px); font-weight: 700; transform-origin: 50% 100%; white-space: nowrap; }
 .adv-play-stair + .adv-play-stair { margin-left: -3px; }
 .adv-play-stair[data-is="goal"] { background: var(--adv-gold); color: var(--adv-gold-ink); }
-.adv-play-stairs .adv-play-hero { position: absolute; right: 0; bottom: calc(40px + var(--adv-n) * var(--adv-step)); width: min(calc(100% / (var(--adv-n) + 1)), 19vh); margin: 0; }
+.adv-play-stairs .adv-play-hero { position: absolute; right: 0; bottom: calc(40px + var(--adv-n) * var(--adv-step)); width: min(calc(100% / (var(--adv-n) + 1)), var(--adv-tall)); margin: 0; }
 
 /* ---------- あそびかたの窓 ---------- */
 .adv-dialog:has(.adv-play-how) h2 { font-size: min(var(--adv-fs-xl), 9vw); word-break: keep-all; }
@@ -276,10 +303,17 @@ html[data-keys] .adv-play-key::after { display: block; }
   .adv-play-boss-line { gap: 8px; }
   .adv-play-boss .adv-play-need { gap: 4px; }
   .adv-play-boss .adv-play-need i { width: 17px; height: 17px; }
+  .adv-play-head h1[data-long] { font-size: .875rem; }
+  .adv-play-assist { padding-inline: 3px; border-width: 1px; font-size: .75rem; }
+  [data-assist] .adv-play-head { column-gap: 3px; }
+  [data-assist] .adv-play-head h1 { flex-basis: 5em; }
+  .adv-play-scene[data-bar="guard"] .adv-play-boss-line { font-size: .8125rem; }
 }
 
 /* 長い意味が4つ並んでも、ふつうの高さのスマホに入る大きさ */
 @media (max-width: 480px) {
+  .adv-play-boss .adv-play-need[class] { gap: 4px; }
+  .adv-play-scene[data-bar="guard"] .adv-play-need[class] i { width: 15px; height: 15px; }
   .adv-play-choices { gap: 8px; }
   .adv-play-choice { min-height: 50px; padding-block: 4px; line-height: 1.4; }
   [data-kind="kj"] .adv-play-foe[data-size="big"] { width: min(44vw, 21vh); }
@@ -288,6 +322,7 @@ html[data-keys] .adv-play-key::after { display: block; }
 /* ---------- 背の低いスマホ（iPhone SE など）: 答える物を先に置き、絵は残りの高さに合わせて大きさを変える ---------- */
 @media (max-height: 44rem) and (max-width: 899px) {
   .adv-play-scene { --adv-bar: calc(7.6rem - 37px); }   /* 上の札の高さ。ふつうは84px、文字200%では2段になって205px */
+  .adv-play-scene[data-bar="boss"] { --adv-bar: calc(9rem - 34px); }   /* ボスは、要る いっぱつの丸の段が増える */
   .adv-play-head { gap: 2px 8px; padding-block: 4px; }
   .adv-play-head h1 { font-size: min(1.0625rem, 5vw); line-height: 1.3; }
   .adv-play-head rt, .adv-play-boss rt { display: none; }
@@ -299,7 +334,7 @@ html[data-keys] .adv-play-key::after { display: block; }
   .adv-play-scene[data-bar] .adv-play-foe[data-size="big"] { top: var(--adv-bar); }
   .adv-play-scene[data-behind="boss"] .adv-play-foe[data-size="small"] { top: calc(var(--adv-bar) + (100% - var(--adv-bar)) * .3); }
   .adv-play-size, .adv-play-size .adv-art, .adv-play-size svg, .adv-play-part svg { height: 100%; }
-  .adv-play-scene[data-behind="boss"] .adv-play-behind { inset: var(--adv-bar) 0 7%; width: auto; margin: 0; }
+  .adv-play-scene[data-behind="boss"] .adv-play-behind { inset: var(--adv-over, var(--adv-bar)) 0 7%; width: auto; margin: 0; }
   .adv-play-scene[data-behind="boss"] .adv-play-behind svg { height: 100%; }
   .adv-play-panel { gap: 6px; padding-top: 6px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
   .adv-play-talk { grid-template-columns: 44px minmax(0, 1fr); gap: 10px; min-height: 44px; }
@@ -320,16 +355,18 @@ html[data-keys] .adv-play-key::after { display: block; }
   .adv-play-choice-no { min-height: 26px; }
   [data-phase="after"] .adv-play-body .adv-play-scene[data-behind="boss"][class] { min-height: calc(var(--adv-bar) + 200px); }   /* 式の札の上に、ボスが見えるだけ残す */
   .adv-play-finish .adv-play-scene { min-height: 190px; }
+  .adv-play-finish .adv-play-scene[data-ribbon] .adv-play-stars + .adv-play-hero { width: min(34vw, 15vh, 110px); }
   .adv-play-report { padding-top: 8px; }
-  .adv-dialog:has(.adv-play-how) { padding: 12px 16px 10px; }
-  .adv-dialog:has(.adv-play-how) h2 { font-size: min(var(--adv-fs-l), 9vw); }
-  .adv-dialog:has(.adv-play-how) .adv-dialog-acts { margin-top: 10px; }
-  .adv-play-how ul { gap: 2px; margin-top: 8px; }
-  .adv-play-how li { line-height: 1.4; }
+  .adv-dialog:has(.adv-play-how) { padding: 8px 16px; }
+  .adv-dialog:has(.adv-play-how) h2 { font-size: min(var(--adv-fs-l), 9vw);; margin-bottom: 4px; }
+  .adv-dialog:has(.adv-play-how) .adv-dialog-acts { margin-top: 6px; }
+  .adv-play-how ul { gap: 1px; margin-top: 6px; }
+  .adv-play-how li { line-height: 1.35; }
   .adv-play-how-what, .adv-play-how-box, .adv-play-how-pair { padding-block: 6px; }
   .adv-play-how-primes { margin-top: 2px; }
-  .adv-play-how-primes .adv-art { width: 28px; }
-  .adv-play-how-row { margin-top: 6px; }
+  .adv-play-how-primes .adv-art { width: 24px; }
+  .adv-play-how-row { margin-top: 4px; }
+  .adv-play-how-foe { max-width: 50px; }
 }
 /* いちばん小さいスマホの ことわざ。長い意味が4つ並んでも入るよう、問いかけの顔を外し、ボスの札とチャンスを1段にする */
 @media (max-height: 44rem) and (max-width: 359px) {
@@ -341,6 +378,14 @@ html[data-keys] .adv-play-key::after { display: block; }
   [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-combo, [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-chip > span:not(.adv-play-pips),
   [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-boss-name, [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-need + span { display: none; }
   [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-boss { margin-right: 76px; }
+  [data-kind="kj"] .adv-play-scene .adv-play-boss-line { flex: none; }
+  [data-kind="kj"] .adv-play-scene :is(.adv-play-hp, .adv-play-boss-goal > span:last-child) { display: none; }
+  [data-kind="kj"] .adv-play-scene .adv-play-boss-goal { flex: 1 1 auto; justify-content: flex-start; }
+  [data-kind="kj"] .adv-play-scene[data-bar="boss"] .adv-play-boss { flex-wrap: nowrap; flex-direction: row-reverse; gap: 8px; min-height: 32px; padding-block: 4px; }
+  [data-kind="kj"] .adv-play-scene[data-bar="boss"] .adv-play-need { gap: 3px; }
+  [data-kind="kj"] .adv-play-scene[data-bar="boss"] .adv-play-need i { width: 13px; height: 13px; border-width: 2px; }
+  [data-kind="kj"] .adv-play-scene .adv-play-shields { gap: 3px; }
+  [data-kind="kj"] .adv-play-scene .adv-play-shields i { width: 17px; height: 21px; }
   [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-foe[data-size="big"] { top: 3.25rem; }
 }
 /* 答える物が画面の下へ出る時だけ（JS が data-tight を付ける）。
@@ -349,14 +394,16 @@ html[data-keys] .adv-play-key::after { display: block; }
    それでも出る時（320×454 の長いことわざ・キー15個）の fold-none は、絵の枠ごと外し、チャンスの丸を上の見出しの所へ移す */
 @media (min-height: 44.01rem) and (max-width: 899px) {
   [data-tight] .adv-play-scene { --adv-bar: calc(7.6rem - 37px); }
+  [data-tight] .adv-play-scene[data-bar="boss"] { --adv-bar: calc(9rem - 34px); }
   [data-tight] .adv-play-body .adv-play-scene { flex: 1 1 0; min-height: 108px; padding-top: 6px; }
   [data-tight][data-kind="kj"] .adv-play-body .adv-play-scene { min-height: 88px; }
   [data-tight] .adv-play-body .adv-play-scene[data-bar] { min-height: calc(var(--adv-bar) + 104px); }
   [data-tight] .adv-play-body .adv-play-foe[class] { position: absolute; inset: 30px 12px 4px; width: auto; min-width: 0; margin: 0; }
   [data-tight] .adv-play-scene[data-bar] .adv-play-foe[data-size="big"][class] { top: var(--adv-bar); }
   [data-tight] .adv-play-scene[data-behind="boss"] .adv-play-foe[data-size="small"][class] { top: calc(var(--adv-bar) + (100% - var(--adv-bar)) * .3); }
+  [data-tight="small"] .adv-play-scene[data-behind="boss"] .adv-play-foe[data-size="small"][class] { top: calc(var(--adv-bar) + (100% - var(--adv-bar)) * .46); }   /* 後ろの相手の顔を見せる */
   [data-tight] :is(.adv-play-size, .adv-play-size .adv-art, .adv-play-size svg, .adv-play-part svg) { height: 100%; }
-  [data-tight] .adv-play-scene[data-behind="boss"] .adv-play-behind { inset: var(--adv-bar) 0 7%; width: auto; margin: 0; }
+  [data-tight] .adv-play-scene[data-behind="boss"] .adv-play-behind { inset: var(--adv-over, var(--adv-bar)) 0 7%; width: auto; margin: 0; }
   [data-tight] .adv-play-scene[data-behind="boss"] .adv-play-behind svg { height: 100%; }
 }
 @media (max-width: 899px) {
@@ -365,6 +412,15 @@ html[data-keys] .adv-play-key::after { display: block; }
   [data-tight^="fold"] .adv-play-scene[data-bar] .adv-play-chips { position: absolute; top: 9px; right: 12px; margin: 0; }
   [data-tight^="fold"] .adv-play-scene[data-bar] :is(.adv-play-combo, .adv-play-chip > span:not(.adv-play-pips), .adv-play-boss-name, .adv-play-need + span) { display: none; }
   [data-tight^="fold"] .adv-play-scene[data-bar] .adv-play-boss { margin-right: 94px; }
+  /* ボスの札は1段に: 要る いっぱつの丸と、まもり。残りの問題の数は見出しにある */
+  [data-tight^="fold"] .adv-play-scene .adv-play-boss-line { flex: none; }
+  [data-tight^="fold"] .adv-play-scene :is(.adv-play-hp, .adv-play-boss-goal > span:last-child) { display: none; }
+  [data-tight^="fold"] .adv-play-scene .adv-play-boss-goal { flex: 1 1 auto; justify-content: flex-start; }
+  [data-tight^="fold"] .adv-play-scene[data-bar="boss"] .adv-play-boss { flex-wrap: nowrap; flex-direction: row-reverse; gap: 8px; min-height: 32px; padding-block: 4px; }
+  [data-tight^="fold"] .adv-play-scene[data-bar="boss"] .adv-play-need { gap: 3px; }
+  [data-tight^="fold"] .adv-play-scene[data-bar="boss"] .adv-play-need i { width: 13px; height: 13px; border-width: 2px; }
+  [data-tight^="fold"] .adv-play-scene .adv-play-shields { gap: 3px; }
+  [data-tight^="fold"] .adv-play-scene .adv-play-shields i { width: 17px; height: 21px; }
   [data-tight^="fold-"] :is(.adv-play-foe, .adv-play-behind) { visibility: hidden; }
   [data-tight^="fold-"] .adv-play-talk { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   [data-tight^="fold-"] .adv-play-buddy, [data-tight^="fold-"] .adv-play-words::before { display: none; }
@@ -438,12 +494,11 @@ html[data-keys] .adv-play-key::after { display: block; }
   .adv-play-report { align-self: center; width: calc(100% - 56px); margin-left: 16px; }
   .adv-play-foe, [data-kind="kj"] .adv-play-foe { width: min(30vw, 46vh, 360px); }
   .adv-play-foe[data-size="big"], .adv-play-hero { width: min(38vw, 50vh, 440px); }
-  .adv-play-behind { width: min(44vw, 58vh, 520px); margin-left: calc(min(44vw, 58vh, 520px) / -2); }
+  .adv-play-behind { --adv-wide: min(44vw, 58vh, 520px, var(--adv-room, 520px)); }
   .adv-play-foe[data-size="small"] { width: min(22vw, 30vh, 260px); }
   .adv-play-behind--chest { width: 30%; max-width: 220px; margin: 0; }
   .adv-play-finish .adv-play-stars { margin-top: 12vh; }
   .adv-play-scene[data-cheer] .adv-play-hero { width: min(24vw, 40vh, 340px); }
   .adv-play-cheer { align-self: flex-end; margin-bottom: 9vh; }
-  .adv-play-stairs { --adv-step: 70px; }
-  .adv-play-stairs .adv-play-hero { width: min(calc(100% / (var(--adv-n) + 1)), 30vh); }
+  .adv-play-stairs { --adv-step: 70px; --adv-tall: 30vh; }
 }

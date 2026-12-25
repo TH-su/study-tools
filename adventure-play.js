@@ -2,7 +2,9 @@
 // 出題・判定・★・経験値は ADV_CORE、記録は ADV_APP.commit に任せ、ここは見せ方と入力だけを受け持つ。
 //
 // やりかけ（ADV_APP.session）は {runId, mode, params, run, seq, tally}。
-//   tally  結果の画面までためる物 {held: 大きいごほうび, xp: 増えた経験値の合計, ms: 遊んだ時間, ended: 終わりの記録が済んだか}
+//   tally  結果の画面までためる物 {held: 大きいごほうび, xp: 増えた経験値の合計, gain: そのうち この回の分, quest: そのうち 課題の分,
+//          quests: この回で進んだ課題の id, ms: 遊んだ時間, ended: 終わりの記録が済んだか}
+//   params.assist は「やさしい回」（全部の問題でヒントが先に出る）。経験値は、クリアした回の終わりに1度だけ入る
 // 流れ: enter → battle（ask 問題を出す → settle 答えが決まる → next）→ showResult。
 //   最後の答えが決まった時に終わりの記録まで済ませるので、結果を見る前に閉じてもクリアは消えない。
 //   A.commit が null を返したら、そこで終える（やりかけも書かない。殻がホームへ移す）。
@@ -26,8 +28,8 @@
     sim: 'これと にた いみの ことばは どれ？', opp: 'これと はんたいの いみの ことばは どれ？'
   };
   const MODES = ['stage', 'trial', 'tower', 'review', 'chest'];
-  const { BOSS_STAGE, BOSS_SHIELDS } = C.RULES, { stageName } = A;
-  const REVIEW_MAX = 10, DIGITS_MAX = 7;
+  const { BOSS_STAGE, REVIEW_QUESTIONS } = C.RULES, { stageName } = A;
+  const DIGITS_MAX = 7;
   const PF_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'q', 'w', 'e', 'r', 't'];
   const MARKS = Object.fromEntries(A.secrets.filter(s => s.p).map(s => [s.mark, s.p]));   // つの・しっぽ・星のもようが表す素数
   const STEP_MS_MAX = 2 * 60000;                 // 1手の間がこれより長い時は、席を外していたとみなす
@@ -72,7 +74,7 @@
   /* ---------- 始められるか・新しい挑戦 ---------- */
   const closed = (title, body) => ({ closed: { title, body } });
   function dueRefs() {
-    return S.reviewDue(A.state(), A.clock()).map(r => r.q).filter(q => q.land !== 'kj' || hasKotowaza()).slice(0, REVIEW_MAX);
+    return S.reviewDue(A.state(), A.clock()).map(r => r.q).filter(q => q.land !== 'kj' || hasKotowaza()).slice(0, REVIEW_QUESTIONS);
   }
   function whyClosed({ mode, land, stage }) {
     if (!MODES.includes(mode)) return closed('この ぼうけんは 見つからなかったよ', 'ホームから えらびなおしてね。');
@@ -85,14 +87,15 @@
     if (mode === 'chest' && A.state().lands[land].stages[stage].chest !== 'ready') return closed('この たからばこは もう あけたよ', 'ほかの ステージで ★3を とると、また 出てくるよ。');
     return null;
   }
-  function newBox({ mode, land, stage, floor }) {
+  function newBox({ mode, land, stage, floor, assist }) {
     const s = A.state(), onMap = !['tower', 'review'].includes(mode);
-    const params = onMap ? { mode, land, stage } : mode === 'tower' ? { mode, floor: Math.min(floor || s.tower.floor, s.tower.floor) } : { mode };
+    const params = onMap ? { mode, land, stage, ...(assist ? { assist: true } : {}) } : mode === 'tower' ? { mode, floor: Math.min(floor || s.tower.floor, s.tower.floor) } : { mode };
     const run = C.startRun({
-      ...params, replayHalf: onMap && s.lands[land].stages[stage].stars === 3, questions: mode === 'review' ? dueRefs() : null
+      ...params, level: A.summary().level, replayHalf: onMap && s.lands[land].stages[stage].stars === 3, questions: mode === 'review' ? dueRefs() : null
     });
-    return { runId: `${A.clock().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, mode, params, run, tally: { held: [], xp: 0, ms: 0, ended: false } };
+    return { runId: `${A.clock().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, mode, params, run, tally: newTally() };
   }
+  const newTally = () => ({ held: [], xp: 0, gain: 0, quest: 0, quests: [], ms: 0, ended: false });
   // 再読み込みで戻った時は params がやりかけの物そのもの。ちがう場所を選んで来た時は、新しく始める
   function resumable(params) {
     const box = A.session.get();
@@ -100,7 +103,7 @@
     // 次の答えか終わりがもう記録に入っている時は、ほかのまどが先に進めた残り。続けても同じ所で止まるので使わない
     const { applied } = A.state();
     if (Array.isArray(box.run.results) && !box.tally.ended && [box.run.results.length + 1, 'end'].some(x => applied.includes(`${box.runId}:${x}`))) return null;
-    const same = ['land', 'stage', 'floor'].every(k => box.params[k] === params[k]);
+    const same = ['land', 'stage', 'floor'].every(k => box.params[k] === params[k]) && Boolean(box.params.assist) === Boolean(params.assist);
     return params.resume || same ? box : null;
   }
   // 続きに ことわざのデータが要るか（もう全部答えた物は、結果を見せるだけなので要らない）
@@ -111,8 +114,26 @@
   /* ---------- 共通の絵 ---------- */
   const sky = () => (document.documentElement.dataset.theme === 'night' ? 'yoru' : 'hiru');
   const backdrop = () => h('div', { class: 'adv-play-back', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
-  const shieldRow = left => h('span', { class: 'adv-play-shields', role: 'img', 'aria-label': `まもり のこり ${left}まい` },
-    Array.from({ length: BOSS_SHIELDS }, (_, i) => h('i', { 'data-broken': i >= left ? '1' : null })));
+  // 相棒のちからで増えた まもりは、色を変える
+  const shieldRow = ({ shields, shieldsLeft: left }) => {
+    const plain = C.perks(1).bossShields, more = shields - plain;
+    return h('span', { class: 'adv-play-shields', role: 'img', 'aria-label': `まもり のこり ${left}まい${more > 0 && left > plain ? `。${left - plain}まいは ${perkName('shield')}` : ''}` },
+      Array.from({ length: shields }, (_, i) => h('i', { 'data-broken': i >= left ? '1' : null, 'data-more': i >= plain ? '1' : null })));
+  };
+  // 相棒のちからの名前。id は core の PERKS の物
+  const perkName = id => `相棒の ちから「${C.PERKS.find(p => p.id === id).name}」`;
+  // ちからの小さい印。花は「たからの はな」、つながった輪は「でんせつの きずな」
+  const PERK_MARK = {
+    flower: '<svg viewBox="0 0 24 24"><g fill="#f28bb0" stroke="#1b2440" stroke-width="1.6"><circle cx="12" cy="6.4" r="4"/><circle cx="17.4" cy="10.3" r="4"/><circle cx="15.3" cy="16.6" r="4"/><circle cx="8.7" cy="16.6" r="4"/><circle cx="6.6" cy="10.3" r="4"/></g><circle cx="12" cy="12" r="3.4" fill="#ffd95e" stroke="#1b2440" stroke-width="1.6"/></svg>',
+    bond: '<svg viewBox="0 0 24 24" fill="none"><g stroke="#1b2440" stroke-width="6"><circle cx="8.6" cy="12" r="4.8"/><circle cx="15.4" cy="12" r="4.8"/></g><circle cx="8.6" cy="12" r="4.8" stroke="#ffb13d" stroke-width="3"/><circle cx="15.4" cy="12" r="4.8" stroke="#7fd0f0" stroke-width="3"/></svg>'
+  };
+  const perkMark = id => h('span', { class: 'adv-play-perk', role: 'img', 'aria-label': perkName(id) }, art(PERK_MARK[id]));
+
+  /* ---------- 塔 ---------- */
+  // 番人の絵の大きさ。塔の入口（adventure-extra.js）と同じ決め方
+  const guardSize = floor => (C.towerPass(floor) === C.RULES.TOWER_QUESTIONS ? 3 : C.towerD(floor) > C.RULES.TOWER_D_MAX / 2 ? 2 : 1);
+  // 番人でない階でも全問いっぱつが要る高さは「さいごの うでだめし」
+  const isLastTower = floor => C.towerPass(C.isGuardFloor(floor) ? floor + 1 : floor) === C.RULES.TOWER_QUESTIONS;
   const formula = q => `${q.n}＝${q.factors.join('×')}`;
   const answerLine = q => (q.land === 'pf' ? (q.isPrimeCreature ? `${q.n} は 素数` : formula(q)) : q.land === 'kj' ? q.explain.t : filled(q, q.answer));
   // 式は ＝・＋・− の前でだけ折り返す（かっこの中では折らない）。素数がたくさん並ぶ時だけ × の前でも折る
@@ -265,25 +286,26 @@
 
   /* ---------- 戦い ---------- */
   function battle(root, box, fresh) {
-    const { runId, mode, params, tally } = box;
+    const { runId, mode, params } = box, tally = box.tally = { ...newTally(), ...box.tally };   // 前の版のやりかけには、足した項目が無い
     let { run } = box;
     let phase = 'ask';           // 'intro' ボスの登場中 ／ 'ask' 考え中 ／ 'after' 答えが決まった後
     let tick = performance.now(), readyAt = 0, offKeys = () => {};
     let ui = {};                 // 今の問題の部品
     const buddyForm = A.summary().form;
-    const guard = mode === 'tower' && C.isGuardFloor(params.floor);
-    // 道をふさぐ相手（ボス・塔の番人）。番人は、その階の最初の問題の国から来る
+    const guard = mode === 'tower' && C.isGuardFloor(params.floor), power = run.perks || C.perks(1), drill = isDrill(run, tally);
+    // 道をふさぐ相手（ボス・塔の番人）。番人は、どの国の物でもない専用の絵と色
     const stands = () => isBoss(run) || guard;
-    const chiefLand = () => (guard ? (run.results[0] || run).q.land : run.land);
     const chiefName = () => (guard ? '番人' : LANDS[run.land].boss);
+    const chiefArt = (mood, label) => art(guard ? ART.guard({ size: guardSize(params.floor), mood, label }) : ART.boss(run.land, mood, label));
     // 今の問題が同じ段のまま続いている時だけ動く。早く「つぎへ」を押しても、前の問題の札が次の問題に出ない
     function later(ms, fn) {
       const mine = ui, was = phase;
       A.after(ms, () => { if (ui === mine && phase === was) fn(); });
     }
 
-    const title = { stage: () => [landName(params.land), stageName(params.stage)], trial: () => ['ちからだめし', stageName(params.stage)], tower: () => ['むげんの塔', `${params.floor}階`], review: () => ['リベンジ'], chest: () => ['たからばこ'] }[mode]();
-    const h1 = h('h1', {}, title.flatMap((t, i) => [i ? ' ' : null, h('span', {}, rt(t))]));
+    const lastTower = mode === 'tower' && isLastTower(params.floor);
+    const title = { stage: () => [landName(params.land), stageName(params.stage)], trial: () => ['ちからだめし', stageName(params.stage)], tower: () => [...(lastTower ? ['さいごの', 'うでだめし'] : ['むげんの塔']), `${params.floor}階`], review: () => ['リベンジ', ...(drill ? ['れんしゅう'] : [])], chest: () => ['たからばこ'] }[mode]();
+    const h1 = h('h1', { 'data-long': lastTower }, title.flatMap((t, i) => [i ? ' ' : null, h('span', {}, rt(t))]));
     const steps = h('p', { class: 'adv-play-steps' });
     const scene = h('div', { class: 'adv-play-scene', 'data-sky': sky() });
     const panel = h('div', { class: 'adv-play-panel' });
@@ -291,6 +313,7 @@
       h('header', { class: 'adv-play-head' }, h('button', { class: 'adv-btn adv-btn--back', onclick: quit }, 'やめる'), h1,
         h('button', { class: 'adv-btn adv-play-help', 'aria-label': 'あそびかた', onclick: () => { A.sfx('tap'); howTo(); } }, h('b', {}, '？'), h('span', {}, 'あそびかた')), steps),
       h('div', { class: 'adv-play-body' }, scene, panel));
+    root.toggleAttribute('data-assist', Boolean(run.assist));
     A.keys({ Escape: quit });
 
     /* ---- やりかけ ---- */
@@ -306,7 +329,12 @@
       if (kept && kept.runId === runId && kept.seq > run.results.length) return;   // ほかのまどが先へ進めた物を、前の番号へもどさない
       A.session.set({ runId, mode, params, run, seq: run.results.length, tally });
     }
-    // やりかけの間は、殻が「ここで やめる？」を聞いてから移る
+    // 「やめる」とブラウザの戻るの前に聞く。やりかけが無ければ（結果の画面・ほかのまどが終わらせた後）聞かない
+    A.guardLeave(() => {
+      if (!A.session.get()) return true;
+      return A.ask({ title: 'ぼうけんを ここで やめる？', body: 'この回の けいけんちは 入らないよ。見つけた 物は ずかんに のこるよ。', ok: 'やめる', cancel: 'つづける' })
+        .then(yes => { if (yes) A.session.clear(); return yes; });
+    });
     function quit() {
       if (tally.ended) { finishUp(); return; }
       if (params.land) A.leave('map', { land: params.land }); else A.leave('home');
@@ -319,9 +347,10 @@
 
     /* ---- あそびかた ---- */
     const goal = () => {
-      const { total, needFirst } = C.runSummary(run);
-      if (isBoss(run)) return `まもり ${BOSS_SHIELDS}まいが なくなる前に、${total}問 ときぬこう`;
-      if (needFirst === null) return '';
+      const { total, needFirst, shields } = C.runSummary(run);
+      if (isBoss(run)) return `まもり ${shields}まいを のこして、${total}問中 ${needFirst}問 いっぱつで かてる`;
+      if (mode === 'chest' || drill) return '';
+      if (mode === 'review') return `${total}問とも いっぱつで リベンジ せいこう`;
       return mode === 'trial' ? `${total}問とも いっぱつで ごうかく` : `${total}問中 ${needFirst}問 いっぱつで ${mode === 'tower' ? 'とおれる' : 'クリア'}`;
     };
     const howTo = () => A.ask({ title: rt(`${landName(ui.q.land)}の あそびかた`), body: howBody(ui.q.land, goal()), ok: 'わかった', cancel: null });
@@ -336,7 +365,8 @@
     function drawSteps() {
       const { total, answered } = C.runSummary(run), now = Math.min(answered + (run.q ? 1 : 0), total);
       steps.replaceChildren(h('span', {}, h('b', {}, String(now)), `/${total}問`),
-        h('span', { class: 'adv-play-dots', 'aria-hidden': 'true' }, Array.from({ length: total }, (_, i) => h('i', { 'data-is': run.results[i] ? run.results[i].solvedBy : i === answered && run.q ? 'now' : null }))));
+        h('span', { class: 'adv-play-dots', 'aria-hidden': 'true' }, Array.from({ length: total }, (_, i) => h('i', { 'data-is': run.results[i] ? run.results[i].solvedBy : i === answered && run.q ? 'now' : null }))),
+        ...(run.assist ? [h('span', { class: 'adv-play-assist' }, 'ヒントつき')] : []));
     }
     function drawPips() {
       if (!run.q) { ui.pips.replaceChildren(); return; }
@@ -348,13 +378,15 @@
       ui.combo.hidden = combo < 2;
       if (combo < 2) return;
       ui.combo.dataset.hot = combo >= 3 ? '1' : '0';
-      ui.combo.replaceChildren(h('i', { class: 'adv-play-flame', 'aria-hidden': 'true' }), h('b', {}, String(combo)), 'コンボ');
+      const strong = power.comboMul > 1;   // 相棒のちから「ほのおの コンボ」
+      ui.combo.dataset.strong = strong ? '1' : '0';
+      ui.combo.replaceChildren(h('i', { class: 'adv-play-flame', ...(strong && combo >= 3 ? { role: 'img', 'aria-label': perkName('combo') } : { 'aria-hidden': 'true' }) }), h('b', {}, String(combo)), 'コンボ');
       if (!born) return;
       move(ui.combo, POP);
       if (combo >= 3) later(0, () => {   // 絵の枠の下の両わきから上がる
         clipScene();
         const r = scene.getBoundingClientRect();
-        for (const x of [0.16, 0.84]) A.fx.burst('flame', r.left + r.width * x, r.bottom - 14, { count: 8 + combo, power: 1.3 });
+        for (const x of [0.16, 0.84]) A.fx.burst('flame', r.left + r.width * x, r.bottom - 14, { count: (8 + combo) * (strong ? 2 : 1), power: strong ? 2 : 1.3 });
       });
       if (combo % 5 !== 0) return;
       const pop = h('b', { class: 'adv-play-times', 'aria-hidden': 'true' }, `×${combo}`);
@@ -366,16 +398,19 @@
     }
     function drawBossBar(hurt) {
       const sum = C.runSummary(run), left = sum.total - sum.answered, { shieldsLeft } = sum;
+      const popPip = () => { if (hurt === 'first' && sum.firstCount <= sum.needFirst) move(ui.boss.querySelectorAll('.adv-play-need i')[sum.firstCount - 1], POP, { duration: 520 }); };
       const name = h('span', { class: 'adv-play-boss-name' }, rt(chiefName()));
       if (guard) {
         ui.boss.replaceChildren(name, h('span', { class: 'adv-play-boss-line' }, needPips(sum), h('span', {}, 'いっぱつで とおれる')));
-        if (hurt === 'first' && sum.firstCount <= sum.needFirst) move(ui.boss.querySelectorAll('.adv-play-need i')[sum.firstCount - 1], POP, { duration: 520 });
+        popPip();
         return;
       }
       const fill = h('span', { vars: { '--adv-v': left / sum.total } });
       ui.boss.replaceChildren(name, h('span', { class: 'adv-play-boss-line' },
         h('span', { class: 'adv-play-hp', role: 'img', 'aria-label': `ボスの たいりょく のこり ${left}` }, fill),
-        shieldRow(shieldsLeft)));
+        shieldRow(sum)),
+      h('span', { class: 'adv-play-boss-goal' }, needPips(sum), h('span', {}, 'いっぱつで かてる')));
+      popPip();
       if (hurt) move(fill, [{ transform: `scaleX(${(left + 1) / sum.total})` }, { transform: `scaleX(${left / sum.total})` }], { duration: 700, delay: 200 });
       if (hurt === 'shown') move(ui.boss.querySelectorAll('.adv-play-shields i')[shieldsLeft], [{ transform: 'scale(1.7) rotate(-14deg)' }, { transform: 'scale(1.2) rotate(12deg)', offset: 0.4 }, { transform: 'none' }], { duration: 700 });
     }
@@ -384,7 +419,7 @@
     const bossIsFoe = q => stands() && q.land !== 'pf';
     const seedOf = q => run.results.length + Array.from(C.questionKey(q)).reduce((n, c) => (n * 31 + c.codePointAt(0)) % 99991, 7);
     function foeArt(q, play, mood) {
-      if (bossIsFoe(q)) return art(ART.boss(chiefLand(), mood, chiefName()));
+      if (bossIsFoe(q)) return chiefArt(mood, chiefName());
       if (q.land !== 'pf') return art(ART.creature({ land: q.land, n: 1, seed: ui.seed, mood, label: `${landName(q.land)}の 生き物` }));
       return art(ART.creature({ n: play.rem, seed: q.n, land: 'pf', shadow: q.shadow, kira: run.kira, showNumber: true, mood, label: `${play.rem} の 生き物` }));
     }
@@ -434,19 +469,21 @@
       run = C.runNextQuestion(run, Math.random, questionCtx());
       const q = run.q;
       phase = 'ask';
-      root.dataset.land = q.land;
+      root.dataset.land = guard ? 'guard' : q.land;
       root.dataset.kind = q.land;
       root.dataset.phase = 'ask';
       ui = { q, play: run.play, seed: seedOf(q), foe: h('div', { class: 'adv-play-foe' }, h('span', { class: 'adv-play-size' })), combo: h('p', { class: 'adv-play-chip adv-play-combo' }), pips: h('p', { class: 'adv-play-chip' }), boss: h('div', { class: 'adv-play-boss' }), talk: h('div', { class: 'adv-play-talk' }) };
       ui.foe.firstChild.append(foeArt(q, run.play, 'idle'));
       ui.foe.style.setProperty('--adv-size', bodySize(q, run.play.rem));
-      const behind = stands() && !bossIsFoe(q) ? art(ART.boss(chiefLand(), 'idle'), 'adv-play-behind') : mode === 'chest' ? art(ART.chest(false), 'adv-play-behind adv-play-behind--chest') : null;
+      const behind = stands() && !bossIsFoe(q) ? chiefArt('idle') : mode === 'chest' ? art(ART.chest(false), 'adv-play-behind adv-play-behind--chest') : null;
+      if (behind && stands()) behind.classList.add('adv-play-behind');
       scene.replaceChildren(...[backdrop(), behind,
-        h('div', { class: 'adv-play-chips' }, ui.combo, run.kira ? h('p', { class: 'adv-play-chip' }, 'キラの 生き物！') : null, run.eased ? h('p', { class: 'adv-play-chip' }, 'ヒントつき') : null, ui.pips),
+        h('div', { class: 'adv-play-chips' }, ui.combo, run.kira ? h('p', { class: 'adv-play-chip' }, 'キラの 生き物！') : null, run.eased && !run.assist ? h('p', { class: 'adv-play-chip' }, 'ヒントつき') : null, ui.pips),
         stands() ? ui.boss : null, ui.foe].filter(Boolean));
       delete scene.dataset.foot;
       scene.dataset.behind = !behind ? '' : stands() ? 'boss' : 'chest';
-      scene.toggleAttribute('data-bar', stands());
+      barSize.disconnect();
+      if (stands()) { scene.dataset.bar = guard ? 'guard' : 'boss'; barSize.observe(ui.boss); }
       if (bossIsFoe(q)) ui.foe.dataset.size = 'big'; else if (behind) ui.foe.dataset.size = 'small';
       drawSteps();
       drawPips();
@@ -472,6 +509,17 @@
     // それでも入らない時（文字200%など）は、どのみち流して読むので元のまま
     function foldScene(fresh) {
       if (phase === 'after') return;
+      foldTo(fresh);
+      fitBehind();
+    }
+    function fitBehind() {
+      // 後ろに立つ相手は、上の札の下に頭まで入る大きさにする（絵の縦と横は 262:300・足もとは枠の下から11%）
+      if (scene.dataset.behind !== 'boss' || !ui.boss.offsetHeight) return;
+      const over = ui.boss.offsetTop + ui.boss.offsetHeight + 1;
+      scene.style.setProperty('--adv-over', `${over}px`);
+      scene.style.setProperty('--adv-room', `${Math.round((scene.clientHeight * 0.89 - over) * 300 / 262)}px`);
+    }
+    function foldTo(fresh) {
       const big = parseFloat(getComputedStyle(document.documentElement).fontSize) >= BIG_TEXT;
       root.toggleAttribute('data-big', big);
       const pad = panel.querySelector(PAD_END[run.q.land]), foe = () => ui.foe.clientHeight * (run.q.land === 'pf' ? bodySize(run.q, run.play.rem) : 1);
@@ -493,12 +541,13 @@
       clipScene();
       burstAt(node, kind, options);
     }
+    const barSize = new ResizeObserver(fitBehind);   // 開いた後で文字の大きさを変えても、札の下に合わせ直す
     // 画面の高さは、Safari の帯が出たり消えたりするだけでも変わる
     function watch() {
       const onSize = () => { if (phase === 'done') return; foldScene(true); layFoot(); if (phase !== 'intro') clipScene(); }, onScroll = () => { if (phase === 'ask' || phase === 'after') clipScene(); };
       window.addEventListener('resize', onSize);
       window.addEventListener('scroll', onScroll, { passive: true });
-      unwatch = () => { window.removeEventListener('resize', onSize); window.removeEventListener('scroll', onScroll); clipSparks(null); unwatch = () => {}; };
+      unwatch = () => { window.removeEventListener('resize', onSize); window.removeEventListener('scroll', onScroll); barSize.disconnect(); clipSparks(null); unwatch = () => {}; };
     }
     // 押していたボタンが消えた時だけ、新しい中身の頭へ移す（h1 にいる時は動かさない）
     function keepFocus(head) {
@@ -632,7 +681,7 @@
       const { q } = r;
       const visible = q.land === 'pf' && !q.shadow;   // かげの生き物は印が見えないので、「ひみつ」に気づく数には入れない
       return {
-        type: 'answer', eid: `${runId}:${run.results.length}`, mode, land: q.land, d: r.d, solvedBy: r.solvedBy, xp: r.xp, combo: r.combo,
+        type: 'answer', eid: `${runId}:${run.results.length}`, mode, land: q.land, d: r.d, solvedBy: r.solvedBy,
         q: mode === 'review' ? run.questions[run.results.length - 1] : C.questionRef(q),
         primes: q.factors || [], kira: r.kira, card: q.land === 'kj' ? q.t : null,
         marks: Object.fromEntries(Object.entries(MARKS).map(([k, p]) => [k, visible && q.n % p === 0]))
@@ -641,23 +690,27 @@
     // その場で見せる物を返し、大きい物は結果までためる
     function take(rewards) {
       for (const r of rewards) {
-        tally.xp += r.type === 'xp' ? r.n : r.type === 'quest' || r.type === 'questAll' ? r.xp : 0;
+        const n = r.type === 'xp' ? r.n : r.type === 'quest' || r.type === 'questAll' ? r.xp : 0;
+        tally.xp += n;
+        if (r.type === 'xp') tally.gain += n; else tally.quest += n;
         if (!LIGHT.includes(r.type) && !ON_RESULT.includes(r.type)) tally.held.push(r);
       }
-      return rewards.filter(r => LIGHT.includes(r.type));
+      return rewards.filter(r => r.type !== 'xp' && LIGHT.includes(r.type));
     }
     // 終わりの記録。入らなかった時（ほかのまどで記録が変わった）は false
     function endRun() {
       const sum = C.runSummary(run), eid = `${runId}:end`;
       countTime();
+      const before = A.summary().quests;
       const rewards = A.commit(mode === 'chest'
-        ? { type: 'chest', eid, land: params.land, stage: params.stage, solved: sum.cleared }
+        ? { type: 'chest', eid, land: params.land, stage: params.stage, solved: sum.cleared, xp: sum.xp }
         : {
             type: 'runEnd', eid, mode, land: params.land, stage: params.stage, floor: params.floor, cleared: sum.cleared, stars: sum.stars, climb: sum.climb,
-            firstCount: sum.firstCount, total: sum.total, comboMax: sum.comboMax, bonusXp: sum.bonusXp, ms: tally.ms
+            xp: sum.xp, firstCount: sum.firstCount, comboMax: sum.comboMax, ms: tally.ms
           });
       if (!rewards) return false;
       take(rewards);
+      tally.quests = A.summary().quests.filter(q => before.some(b => b.id === q.id && b.progress < q.progress)).map(q => q.id);
       tally.ended = true;
       return true;
     }
@@ -686,36 +739,36 @@
       drawAfter(q, solvedBy, light);
       if (solved) {
         if (combo > 1) A.sfx('combo', combo); else A.sfx('correct');
-        defeat(q, light);
+        defeat(q);
       } else {
         setMood('idle');
       }
     }
     // つぶれてから、はじける。ボスだけは最後の1問まで残る
-    function defeat(q, light) {
+    function defeat(q) {
       const sum = C.runSummary(run), gone = !bossIsFoe(q) || (guard ? sum.cleared : sum.done), { foe } = ui;
       if (q.land !== 'pf') setMood('hit');
-      const xp = light.filter(r => r.type === 'xp').reduce((n, r) => n + r.n, 0);
       if (q.land !== 'pf') { move(foe, SQUASH, { duration: 460 }); burstIn(foe, 'star', { count: 14 }); }
       const trophy = !gone ? null : h('p', { class: 'adv-play-trophy', 'data-size': formulaSize(answerLine(q)) }, q.land === 'kj' ? art(ART.medal(S.cardRank(A.state().cards[q.t]) || 1), 'adv-play-medal')
         : h('b', {}, q.land === 'pf' && !q.isPrimeCreature ? [h('span', {}, `${q.n}＝`), q.factors.map((p, i) => h('span', {}, i ? '×' : null, art(ART.shard(p), 'adv-play-shard')))] : formulaParts(answerLine(q))));
-      const float = xp ? h('p', { class: 'adv-play-gain' }, `けいけんち ＋${xp}`) : null;
-      ui.foot = h('div', { class: 'adv-play-foot', 'data-wait': true }, trophy, float);   // 場所だけ先にとり、はじけた時に見せる
-      scene.append(ui.foot);
-      layFoot(true);
+      if (trophy) {
+        ui.foot = h('div', { class: 'adv-play-foot', 'data-wait': true }, trophy);   // 場所だけ先にとり、はじけた時に見せる
+        scene.append(ui.foot);
+        layFoot(true);
+      }
       later(calm() ? 0 : 380, () => {
         burstIn(foe, 'shards', { count: 34, power: 1.5 });
         burstIn(foe, gone && stands() && sum.done ? 'firework' : 'confetti', { count: 40 });
         if (gone) foe.hidden = true; else setMood('idle');
+        if (!trophy) return;
         ui.foot.removeAttribute('data-wait');
-        if (trophy) move(trophy, POP, { duration: 460 });
-        if (float) move(float, [{ transform: 'translateY(56px) scale(.6)', opacity: 0 }, { transform: 'translateY(0) scale(1.12)', opacity: 1, offset: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 620 });
+        move(trophy, POP, { duration: 460 });
       });
     }
     // 式の札が出る時、後ろに立つボスは 札の上へ よける（札が2段でも、ボスの絵に重ならない）
     function layFoot(hop) {
       const boss = scene.querySelector('.adv-play-behind');
-      if (scene.dataset.behind !== 'boss' || !ui.foot || !ui.foot.querySelector('.adv-play-trophy')) return;
+      if (scene.dataset.behind !== 'boss' || !ui.foot) return;
       const r = scene.getBoundingClientRect(), was = boss.getBoundingClientRect();
       const top = ui.boss.getBoundingClientRect().bottom - r.top + 4, bottom = r.bottom - ui.foot.getBoundingClientRect().top + 4;
       scene.style.setProperty('--adv-top', `${top}px`);
@@ -737,7 +790,7 @@
       };
       const explain = h('button', { class: 'adv-btn', onclick: () => { A.sfx('tap'); openSolution(); keepFocus(steps2); } }, 'かいせつ');
       const nextButton = h('button', { class: 'adv-btn adv-btn--main', onclick: next }, done ? 'けっかを 見る' : 'つぎへ');
-      const lights = light.filter(r => r.type !== 'xp').map(r => lightReward(r, q));
+      const lights = light.map(r => lightReward(r, q));
       const line = h('p', { class: 'adv-play-answer', 'data-size': formulaSize(answerLine(q)) }, q.land === 'kj' ? answerLine(q) : formulaParts(answerLine(q)));
       panel.replaceChildren(...[ui.talk,
         q.land === 'kj' ? kotowazaCard(q.explain) : shown ? line : null,
@@ -764,15 +817,16 @@
 
     /* ---- ボスと番人の登場 ---- */
     function entrance() {
-      const land = chiefLand(), { total, needFirst } = C.runSummary(run);
-      const kicker = guard ? `むげんの塔 ${params.floor}階` : `${landName(land)}の ボス`, name = guard ? '塔の 番人' : chiefName();
-      const line = guard ? `${total}問中 ${needFirst}問 いっぱつで とおれる` : `まもりは ${BOSS_SHIELDS}まい。${total}問 ときぬこう！`;
+      const land = guard ? 'guard' : run.land, { total, needFirst, shields } = C.runSummary(run);
+      const kicker = guard ? `むげんの塔 ${params.floor}階` : `${landName(run.land)}の ボス`, name = guard ? '塔の 番人' : chiefName();
+      const line = guard ? `${total}問中 ${needFirst}問 いっぱつで とおれる` : `まもりは ${shields}まい。${total}問中 ${needFirst}問 いっぱつで かてる`;
       A.say(`${kicker}、${name}が あらわれた！ ${line}`);
       if (calm()) { teachOnce(); return; }
       phase = 'intro';
       clipSparks(null);
       const band = h('div', { class: 'adv-play-intro-band' }, h('span', {}, rt(kicker)), h('b', {}, rt(name)));
-      const beast = art(ART.boss(land, 'idle'), 'adv-play-intro-boss'), rule = h('p', {}, line);
+      const beast = chiefArt('idle'), rule = h('p', {}, line);
+      beast.classList.add('adv-play-intro-boss');
       const box2 = h('div', { class: 'adv-play-intro', 'data-land': land, onclick: () => finish() }, beast, band, rule);
       let over = false;
       const finish = () => {
@@ -816,36 +870,48 @@
   const stay = e => e.preventDefault();
 
   /* ---------- 結果 ---------- */
-  function headline(mode, params, sum) {
+  // リベンジで経験値の入らない回（3問に足りない・きょうの分を もらい終えた）は「れんしゅう」。終わった後は、入ったかどうかで決まる
+  function isDrill(run, tally) {
+    if (run.mode !== 'review') return false;
+    if (run.questions.length < REVIEW_QUESTIONS) return true;
+    return tally.ended && C.runSummary(run).cleared ? !tally.gain : A.summary().reviewXpLeft === 0;
+  }
+  function headline(mode, params, sum, drill) {
     const lack = sum.needFirst - sum.firstCount;
     const name = params.stage ? stageName(params.stage) : '';
     const words = {
-      stage: () => (sum.escaped ? ['ボスは にげていった', 'もう一度 ちょうせんしよう。ここまでの けいけんちは のこっているよ。']
+      stage: () => (sum.escaped ? ['ボスは にげていった', 'とき方は 見たね。もう一度 ちょうせんしよう']
         : !sum.cleared ? ['もうすこし！', lack > 0 ? `いっぱつ あと ${lack}問で クリア` : `とき方を 見る 問題が あと ${sum.shownCount - sum.maxShown}問 へると クリア`]
-        : [params.stage === BOSS_STAGE ? `${LANDS[params.land].boss}に かった！` : `${name} クリア！`, sum.stars === 3 ? 'ぜんぶ いっぱつ！ かんぺきだね' : 'さいごまで ときぬいたね']),
+        : [params.stage === BOSS_STAGE ? `${LANDS[params.land].boss}に かった！` : `${name} クリア！`,
+          params.assist ? 'ヒントつきで クリア！ つぎは ヒントなしで ★を ふやそう' : sum.stars === 3 ? 'ぜんぶ いっぱつ！ かんぺきだね' : 'さいごまで ときぬいたね']),
       trial: () => (sum.cleared ? ['ちからだめし ごうかく！', `${name}へ とびこせるように なったよ`] : ['もうすこしで とびこせるよ', `${sum.total}問とも いっぱつで とけると、${name}が ひらくよ`]),
-      tower: () => (sum.climb > 1 ? [`${sum.climb}かい とびこえた！`, `ぜんぶ いっぱつ！ いっきに ${params.floor + sum.climb}階へ`]
+      tower: () => (sum.climb > 1 ? [`${sum.climb}かい とびこえた！`, sum.climb > C.perks(1).towerSkip ? `相棒の 大ジャンプ！ いっきに ${params.floor + sum.climb}階へ` : `ぜんぶ いっぱつ！ いっきに ${params.floor + sum.climb}階へ`]
         : sum.cleared ? [C.isGuardFloor(params.floor) ? '番人に かった！' : `${params.floor}階 クリア！`, 'つぎの 階へ のぼれるよ']
         : ['この階に もういちど のぼろう', `いっぱつ あと ${lack}問で、つぎの 階へ 行けるよ`]),
-      review: () => ['リベンジ おわり！', sum.answered > sum.shownCount ? `まよった 問題を ${sum.answered - sum.shownCount}問、自分の 力で といたね` : 'とき方を もういちど 見たね。つぎは きっと できるよ'],
-      chest: () => (sum.cleared ? ['たからばこが ひらいた！', 'むずかしい 問題を よく といたね'] : ['むずかしい 問題に ちょうせんしたね', 'おまけは もらえなかったけれど、とき方が 1つ わかったよ'])
+      review: () => [drill ? 'れんしゅう おわり！' : sum.cleared ? 'リベンジ せいこう！' : 'リベンジ おわり！',
+        sum.cleared ? `${sum.total === 1 ? 'まよった 問題を' : `${sum.total}問とも`} いっぱつで といたね` : sum.answered > sum.shownCount ? `まよった 問題を ${sum.answered - sum.shownCount}問、自分の 力で といたね` : 'とき方を もういちど 見たね。つぎは きっと できるよ'],
+      chest: () => (sum.cleared ? ['たからばこが ひらいた！', 'むずかしい 問題を よく といたね'] : ['むずかしい 問題に ちょうせんしたね', 'とき方が 1つ わかったよ'])
     };
     return words[mode]();
   }
   // 行き先。先頭が主ボタン
   function exits(mode, params, sum) {
-    const next = A.nextStop(), again = { text: 'もういちど', params }, map = { text: 'ちずへ', view: 'map', land: params.land }, home = { text: 'ホームへ', view: 'home' };
-    const retry = { text: 'もういちど ちょうせん', params };
-    const onward = { text: 'つぎへ', sub: `つぎは ${next.text}${next.practice ? 'で れんしゅう' : ''}`, params: next.params };
+    const next = A.nextStop(), plain = { ...params, assist: false };   // 「もういちど」は、ヒントなしで
+    const again = { text: 'もういちど', params: plain }, map = { text: 'ちずへ', view: 'map', land: params.land }, home = { text: 'ホームへ', view: 'home' };
+    const retry = { text: 'もういちど ちょうせん', params: plain }, to = { ...next.params, assist: next.assist };
+    const onward = { text: 'つぎへ', sub: `つぎは ${next.text}${next.assist ? ' ヒントつき' : ''}${next.practice ? 'で れんしゅう' : ''}`, params: to };
+    // 続けて届かなかった時の助け。ちがうマスを遊びなおしていた時は、そのマスの「もういちど」のまま
+    const help = next.land !== params.land ? null
+      : next.practice ? { text: `${stageName(next.stage)}で れんしゅう`, sub: next.assist ? 'ヒントつきで いってみよう' : 'ボスに そなえよう', params: to }
+      : next.assist && next.stage === params.stage ? { text: 'ヒントつきで ちょうせん', sub: 'さいしょから ヒントが 出るよ', params: to } : null;
     const { floor } = A.state().tower;
-    const list = {
-      stage: () => (sum.cleared ? [onward, again, map] : [sum.escaped ? retry : again, map]),
+    return {
+      stage: () => (sum.cleared ? [onward, again, map] : [...(help ? [help] : []), sum.escaped ? retry : again, map]),
       trial: () => (sum.cleared ? [onward, map] : [retry, map]),
       tower: () => (sum.cleared ? [{ text: 'つぎの かいへ', params: { mode: 'tower', floor } }, home] : [retry, home]),
       review: () => [onward, home],
       chest: () => [onward, map]
     }[mode]();
-    return list;
   }
   // 1回の挑戦で何度も上がったレベルと進化は、1つの演出にまとめる
   function tidy(held) {
@@ -857,47 +923,75 @@
     return out;
   }
 
-  // はじめは遊ぶ前のレベルを見せ、帯が伸びて、いっぱいになった所でレベルが上がる
-  function xpBlock(gained) {
+  // 「いっぱつ n問 ＋a／2回目 n問 ＋b／クリアの おまけ ＋c」を1つずつ数え上げて合計にし、その後で帯が伸びる。
+  // はじめは遊ぶ前のレベルを見せ、いっぱいになった所でレベルが上がる
+  function xpBlock(tally, sum, run) {
+    const gained = tally.xp, power = run.perks || C.perks(1);
     const now = C.levelFromXp(A.state().xp), before = C.levelFromXp(A.state().xp - gained);
-    const rate = v => (v.need ? v.into / v.need : 1);
+    const rate = v => (v.need ? v.into / v.need : 1), count = by => run.results.filter(r => r.held && r.solvedBy === by).length;
+    const rows = [
+      ...(tally.gain > 0 ? [[`いっぱつ ${count('first')}問`, sum.xp.first], [`2回目 ${count('retry')}問`, sum.xp.retry], ['クリアの おまけ', sum.xp.bonus, power.clearMul > 1 ? 'flower' : null]] : []),
+      ['クエスト', tally.quest]
+    ].filter(([, n]) => n > 0).map(([text, n, mark]) => {
+      const number = h('b', {}, `＋${n}`);
+      return { n, number, node: h('li', {}, mark ? perkMark(mark) : null, h('span', {}, text), number) };
+    });
     const number = h('b', {}, `＋${gained}`), level = h('b', {}), rest = h('p', { class: 'adv-xp-text' }), fill = h('span', { class: 'adv-xp-fill', vars: { '--adv-v': rate(now) } });
     const show = v => {
       level.textContent = String(v.level);
       rest.textContent = v.need ? `次の レベルまで あと ${v.need - v.into}` : 'さいこう レベル！';
     };
     show(calm() ? now : before);
+    const TICK = 45, TICKS = 10, ROW = 560, MS = 1000, FULL = 0.55;
     return {
       node: h('div', { class: 'adv-play-xp' },
-        h('p', {}, h('span', {}, 'けいけんち'), ' ', number), h('p', { class: 'adv-play-lv' }, 'Lv', level),
+        h('ul', { class: 'adv-play-sum' }, rows.map(r => r.node)),
+        h('p', {}, h('span', {}, 'けいけんち'), ' ', number, power.xpMul > 1 && tally.gain > 0 ? perkMark('bond') : null), h('p', { class: 'adv-play-lv' }, 'Lv', level),
         h('span', { class: 'adv-xp', 'aria-hidden': 'true' }, fill), rest),
+      // 帯が伸び終わるまでの時間を返す
       start(delay) {
-        if (calm()) return;
-        const up = now.level > before.level, MS = 1000, FULL = 0.55;
-        move(fill, up ? [{ transform: `scaleX(${rate(before)})` }, { transform: 'scaleX(1)', offset: FULL }, { transform: 'scaleX(0)', offset: FULL + 0.01 }, { transform: `scaleX(${rate(now)})` }]
-          : [{ transform: `scaleX(${rate(before)})` }, { transform: `scaleX(${rate(now)})` }], { duration: MS, delay });
+        if (calm()) return 0;
+        const up = now.level > before.level, bar = delay + rows.length * ROW;
         number.textContent = '＋0';
-        A.after(delay + (up ? MS * FULL : MS), () => {
+        let sumSoFar = 0;
+        rows.forEach((row, i) => {
+          const from = sumSoFar;
+          sumSoFar += row.n;
+          row.number.textContent = '＋0';
+          move(row.node, RISE, { delay: delay + i * ROW, duration: 300 });
+          A.after(delay + i * ROW, () => {
+            let at = 0;
+            const stop = A.every(TICK, () => {
+              at += 1;
+              const n = Math.round(row.n * at / TICKS);
+              row.number.textContent = `＋${n}`;
+              number.textContent = `＋${from + n}`;
+              if (at % 3 === 0) A.sfx('tap');
+              if (at < TICKS) return;
+              stop();
+              move(number, [{ transform: 'scale(1.35)' }, { transform: 'none' }], { duration: 260 });
+            });
+          });
+        });
+        move(fill, up ? [{ transform: `scaleX(${rate(before)})` }, { transform: 'scaleX(1)', offset: FULL }, { transform: 'scaleX(0)', offset: FULL + 0.01 }, { transform: `scaleX(${rate(now)})` }]
+          : [{ transform: `scaleX(${rate(before)})` }, { transform: `scaleX(${rate(now)})` }], { duration: MS, delay: bar });
+        A.after(bar + (up ? MS * FULL : MS), () => {
           show(now);
           if (!up) return;
           move(level, [{ transform: 'translateY(40%) scale(.4)' }, { transform: 'translateY(-14%) scale(1.7)', offset: 0.5 }, { transform: 'none' }], { duration: 520 });
           burstAt(level, 'star', { count: 18 });
           A.sfx('star');
         });
-        A.after(delay, () => {
-          const TICKS = 20;
-          let at = 0;
-          const stop = A.every(45, () => {
-            at += 1;
-            number.textContent = `＋${Math.round(gained * at / TICKS)}`;
-            if (at % 4 === 0) A.sfx('tap');
-            if (at < TICKS) return;
-            stop();
-            move(number, [{ transform: 'scale(1.5)' }, { transform: 'none' }], { duration: 300 });
-          });
-        });
+        return rows.length * ROW + MS + 350;
       }
     };
+  }
+  // この回で進んだ課題。できた物の知らせ（帯）は殻が出す
+  function questList(ids) {
+    const list = A.summary().quests.filter(q => ids.includes(q.id));
+    if (!list.length) return null;
+    return h('section', { class: 'adv-play-quests' }, h('h2', {}, 'すすんだ クエスト'), h('ul', {}, list.map(q => h('li', { 'data-done': q.done ? '1' : null },
+      h('span', {}, rt(q.text)), h('b', {}, q.done ? 'できた！' : `${q.progress}/${q.goal}`)))));
   }
   function itemList(run, items) {
     const primes = Object.entries(items.primes).map(([p, n]) => h('li', {}, art(ART.shard(Number(p), `素数 ${p}`)), h('span', {}, `×${n}`)));
@@ -941,10 +1035,10 @@
   }
 
   function showResult(root, box, run) {
-    const { mode, params, tally } = box, sum = C.runSummary(run);
+    const { mode, params, tally } = box, sum = C.runSummary(run), drill = isDrill(run, tally);
     A.session.clear();
-    const [title, text] = headline(mode, params, sum), bright = sum.cleared || mode === 'review';
-    const land = params.land || 'dl';
+    const [title, text] = headline(mode, params, sum, drill), bright = sum.cleared || mode === 'review';
+    const land = params.land || (mode === 'tower' && C.isGuardFloor(params.floor) ? 'guard' : 'dl');
     root.dataset.land = land;
     root.dataset.phase = 'result';
     const h1 = h('h1', { tabindex: -1 }, rt(title));
@@ -953,13 +1047,13 @@
     // 進化はごほうびの演出で見せるので、それまでは遊ぶ前の姿で立つ
     const oldForm = C.companionFormFor(C.levelFromXp(A.state().xp - tally.xp).level), form = A.summary().form;
     const stairs = sum.climb ? towerStairs(params.floor, sum.climb, oldForm) : null;
-    const almost = !sum.cleared && sum.needFirst !== null;   // もうすこしの時は、相棒がはげまして、あと何問かを丸で見せる
+    const almost = !sum.cleared && !['review', 'chest'].includes(mode);   // もうすこしの時は、あと何問かを丸で見せて、相棒がはげます（ボスに逃げられた時は、ボスの絵のまま）
     const mood = almost ? 'trick' : 'happy';
     const hero = stairs ? stairs.hero : mode === 'chest' ? art(ART.chest(false), 'adv-play-hero adv-play-hero--chest')
       : sum.escaped ? art(ART.boss(land, 'happy'), 'adv-play-hero') : art(ART.companion(oldForm, mood), 'adv-play-hero');
-    const cheer = almost ? h('p', { class: 'adv-play-cheer' }, sum.shownCount ? 'とき方は もう 見たね。つぎは きっと できるよ！' : 'よく 考えたね。もういちど いってみよう！') : null;
+    const cheer = almost && !sum.escaped ? h('p', { class: 'adv-play-cheer' }, sum.shownCount ? 'とき方は もう 見たね。つぎは きっと できるよ！' : 'よく 考えたね。もういちど いってみよう！') : null;
     const meter = almost ? needPips(sum) : null;
-    const xp = tally.xp > 0 ? xpBlock(tally.xp) : null;
+    const xp = tally.xp > 0 ? xpBlock(tally, sum, run) : null;
     const chestReady = mode === 'stage' && A.state().lands[land].stages[params.stage].chest === 'ready';
 
     let party = null;   // 大きいごほうび。先にボタンを押されても、見せてから移る
@@ -979,7 +1073,7 @@
 
     root.replaceChildren(
       h('div', { class: 'adv-play-finish' },
-        h('div', { class: 'adv-play-scene', 'data-sky': sky(), 'data-cheer': almost }, backdrop(), stars, stairs ? stairs.node : hero, cheer),
+        h('div', { class: 'adv-play-scene', 'data-sky': sky(), 'data-cheer': Boolean(cheer), 'data-ribbon': Boolean(stars || stairs) }, backdrop(), stars, stairs ? stairs.node : hero, cheer),
         h('div', { class: 'adv-play-report' },
           h1, h('p', { class: 'adv-play-lead' }, rt(text)), meter,
           meter ? null : h('p', { class: 'adv-play-first' }, 'いっぱつ ', h('b', {}, String(sum.firstCount)), `/${sum.total}問`, sum.comboMax >= 3 ? h('span', {}, `さいこう ${sum.comboMax}コンボ`) : null),
@@ -987,6 +1081,8 @@
           chestButton,
           sum.cleared || mode === 'review' ? null : lookBack(run),
           itemList(run, sum.items),
+          questList(tally.quests || []),
+          drill ? h('p', { class: 'adv-note' }, run.questions.length < REVIEW_QUESTIONS ? `${REVIEW_QUESTIONS}問 そろった リベンジを ぜんぶ いっぱつで とくと、けいけんちが もらえるよ。` : 'きょうの リベンジの けいけんちは、もう ぜんぶ もらったよ。') : null,
           missed && mode !== 'review' ? h('p', { class: 'adv-note' }, `まよった ${missed}問は、あした リベンジ できるよ。`) : null,
           h('div', { class: 'adv-play-go' }, list[0].sub ? h('p', { class: 'adv-play-next' }, rt(list[0].sub)) : null, buttons[0]),
           buttons.length > 1 ? h('div', { class: 'adv-play-exits' }, buttons.slice(1)) : null)));
@@ -1004,8 +1100,8 @@
     if (stairs) end = stairs.leap(500) + 200;
     if (almost) {
       // はげましの ふきだし → できた分の丸が1つずつ入る → つぎの1つが さそう（CSS の動き）
-      move(cheer, [{ transform: 'scale(.2) rotate(-12deg)', opacity: 0 }, { transform: 'scale(1.1) rotate(3deg)', opacity: 1, offset: 0.65 }, { transform: 'none' }], { duration: 480, delay: 420 });
-      move(hero, [{ transform: 'none' }, { transform: 'scale(1.12,.84)', offset: 0.2 }, { transform: 'translateY(-26%) scale(.94,1.08)', offset: 0.5 }, { transform: 'scale(1.1,.88)', offset: 0.8 }, { transform: 'none' }], { duration: 620, delay: 900, fill: 'none' });
+      if (cheer) move(cheer, [{ transform: 'scale(.2) rotate(-12deg)', opacity: 0 }, { transform: 'scale(1.1) rotate(3deg)', opacity: 1, offset: 0.65 }, { transform: 'none' }], { duration: 480, delay: 420 });
+      if (cheer) move(hero, [{ transform: 'none' }, { transform: 'scale(1.12,.84)', offset: 0.2 }, { transform: 'translateY(-26%) scale(.94,1.08)', offset: 0.5 }, { transform: 'scale(1.1,.88)', offset: 0.8 }, { transform: 'none' }], { duration: 620, delay: 900, fill: 'none' });
       for (const [i, pip] of [...meter.querySelectorAll('[data-is="on"]')].entries()) {
         move(pip, POP, { duration: 420, delay: end + i * 260 });
         at(end + i * 260 + 200, () => { A.sfx('star'); burstAt(pip, 'star', { count: 10 }); });
@@ -1034,8 +1130,7 @@
     } else if (sum.cleared && !stairs) {
       at(end + 80, () => burstAt(hero, 'confetti', { count: sum.stars === 3 ? 110 : 60 }));
     }
-    if (xp) xp.start(end);
-    at(end + (xp ? 1350 : 0), celebrate);
+    at(end + (xp ? xp.start(end) : 0), celebrate);
   }
 
   /* ---------- 始められない時 ---------- */
@@ -1063,9 +1158,9 @@
 
   /* ---------- 見本の場面 ---------- */
   // 本物と同じ「やりかけから続ける」道で出す。answers は、もう終わった問題の結果
-  function demoPlay({ mode, land, stage, answers, ref, play, kira, tally }) {
+  function demoPlay({ mode, land, stage, answers, ref, play, kira, ended }) {
     const rng = C.makeRng(20261225), ctx = questionCtx(), params = { mode, land, stage };
-    let run = C.startRun(params);
+    let run = C.startRun({ ...params, level: A.summary().level });
     for (const solvedBy of answers) run = C.runAnswer(C.runNextQuestion(run, rng, ctx), { solvedBy });
     if (ref) {
       const q = C.questionFromRef(ref, rng, ctx);
@@ -1073,7 +1168,8 @@
     } else {
       run = C.runNextQuestion(run, rng, ctx);
     }
-    A.session.set({ runId: 'mihon', mode, params, run, seq: run.results.length, tally: { held: [], xp: 0, ms: 0, ended: false, ...tally } });
+    const gain = C.runSummary(run).xp.total;
+    A.session.set({ runId: 'mihon', mode, params, run, seq: run.results.length, tally: { ...newTally(), ...(ended ? { xp: gain, gain, ended } : {}) } });
     A.go('play', { ...params, resume: true });
   }
   const F = 'first';
@@ -1088,7 +1184,7 @@
   });
   A.demoScene('result', use => {
     use({ ...A.state(), xp: C.totalForLevel(21) - 9 });
-    demoPlay({ mode: 'stage', land: 'pf', stage: 6, answers: Array(6).fill(F), tally: { xp: 268, ended: true } });
+    demoPlay({ mode: 'stage', land: 'pf', stage: 6, answers: Array(C.RULES.STAGE_QUESTIONS.pf).fill(F), ended: true });
   });
-  A.demoScene('chest', () => demoPlay({ mode: 'chest', land: 'pf', stage: 1, answers: [F], tally: { xp: 72, ended: true } }));
+  A.demoScene('chest', () => demoPlay({ mode: 'chest', land: 'pf', stage: 1, answers: [F], ended: true }));
 })();
