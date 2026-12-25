@@ -517,6 +517,8 @@ body { font-family: 'Hiragino Kaku Gothic ProN','Hiragino Sans','Yu Gothic UI','
 }
 .mode-tab:hover  { background:rgba(255,255,255,.08); color:#fff; }
 .mode-tab.active { color:#fff; background:rgba(255,255,255,.14); border-bottom-color:#fff; }
+a.mode-tab { text-decoration:none; text-align:center; display:flex; align-items:center; justify-content:center; }
+@media print { a.mode-tab { display:none; } }
 @media(max-width:380px){ .mode-tab{ font-size:.8rem; padding:10px 4px; } }
 
 /* モード別の表示切替（data-mode は body に付与） */
@@ -704,6 +706,7 @@ body[data-mode="pf"]  .mul-only { display:none !important; }
 <div class="mode-tabs">
   <button class="mode-tab active" data-mode="pf"  onclick="switchMode('pf')">🔢 素因数分解</button>
   <button class="mode-tab"        data-mode="mul" onclick="switchMode('mul')">✖️ 二桁の掛け算</button>
+  <a class="mode-tab" href="./adventure.html">🗺️ 冒険モード</a>
 </div>
 
 <!-- Stats: 本日 / 全期間 -->

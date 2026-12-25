@@ -15,6 +15,32 @@ node --test tests/*.test.js
 
 ほかの `*.test.js` は、名前と同じ部品（`adventure-<名前>.js`）の試験。
 
+## 画面の確かめ
+
+本物の Chrome で画面を開き、押して、測る。リポジトリの一番上のフォルダで回す。
+
+```
+node tests/e2e.mjs
+```
+
+一部だけ回す時は `node tests/e2e.mjs play entry` のように名前を並べるか、`node tests/entry-check.mjs` のようにファイルを直に回す。
+
+| ファイル | 見る物・役目 |
+|---|---|
+| `e2e.mjs` | 下の5つの `*-check.mjs` を順に回し、合否をまとめて出す |
+| `shell-check.mjs` | 殻（ホーム・地図・はじめての案内・ごほうび・記録を読めない時） |
+| `play-check.mjs` | 戦いの画面（4つの国・ボス・解説・結果・たからばこ・ちからだめし・塔・リベンジ） |
+| `speed-check.mjs` | 素数スピード（相手えらび・対戦・結果・ひとり） |
+| `extra-check.mjs` | 図鑑・むげんの塔の入口・せってい・おうちの方へ |
+| `entry-check.mjs` | 今あるアプリ（`index.html`・`prime-factorization.html`・`distributive-law.html`）から冒険モードへ入るリンクと、今までの動きが変わっていない事 |
+| `lib.mjs` | 共通の道具（Chrome の始めと片づけ・横のはみ出しと押す所の大きさの測り・合否の数え）。使い方はファイルの頭 |
+| `serve.mjs` | 試験用の配信。127.0.0.1 の空いている番号で配る。`node tests/serve.mjs` で URL を1行出し、Ctrl-C で止まる |
+
+- 要る物: Google Chrome、`~/Claude/Repos/care-tools/check` に入っている playwright（借りるだけ。ここには入れない）、`~/.claude/scripts/lib/chrome-temp.mjs`。
+- 使う記録は、使い捨ての Chrome に入れる架空の物だけ。本物の記録は読まない・書かない。
+- 終了コード: 全部合格で 0、1つでも落ちたら 1。`e2e.mjs` に知らない名前を渡した時は 2。落ちた物は `✖` の行に出る。
+- `entry-check.mjs` は直す前の版を git の HEAD から取って比べる。リンクを足した変更をコミットした後は、差分の行の数の確かめは行わない（比べる差分が無くなるため）。
+
 ## ことわざのデータを直した時
 
 正本は `kotowaza-jiten.html` の中。直したら写しを作り直す（忘れると `kotowaza.test.js` が落ちる）。
