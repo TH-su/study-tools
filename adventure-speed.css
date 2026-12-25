@@ -12,7 +12,24 @@
 .adv-sp-stars .adv-art { width: 26px; }
 
 /* ---------- 相手えらび ---------- */
-.adv-sp-about { flex: 1 0 100%; word-break: keep-all; line-height: 1.5; font-size: var(--adv-fs-s); color: var(--adv-sub); }
+.adv-sp-about { flex: 1 0 100%; display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; gap: 12px; word-break: keep-all; line-height: 1.5; font-size: var(--adv-fs-s); color: var(--adv-sub); }
+/* あそびかた。ボタンの形は、戦いの画面の「あそびかた」と同じ */
+.adv-sp-help { flex: none; gap: 8px; padding-inline: 10px 14px; font-size: var(--adv-fs); }
+.adv-sp-help b { font-size: var(--adv-fs-l); }
+@media (max-width: 700px) { .adv-sp-help { padding-inline: 6px; border-radius: 50%; } .adv-sp-help span { display: none; } }
+.adv-dialog:has(.adv-sp-how) h2 { font-size: min(var(--adv-fs-xl), 9vw); word-break: keep-all; }
+.adv-sp-how { display: grid; gap: 10px; line-height: 1.5; }
+.adv-sp-how b { font-size: var(--adv-fs-l); line-height: 1.35; }
+.adv-sp-how p { margin: 0; }
+/* 小さい画面: 題と文を1つの行に続けて、スクロールなしで「わかった」まで入れる */
+@media (max-width: 359px), (max-height: 600px) {
+  .adv-dialog:has(.adv-sp-how) { padding: 12px 16px; }
+  .adv-dialog:has(.adv-sp-how) h2 { font-size: min(var(--adv-fs-l), 9vw); margin-bottom: 4px; }
+  .adv-dialog:has(.adv-sp-how) .adv-dialog-acts { margin-top: 10px; }
+  .adv-sp-how { gap: 5px; font-size: var(--adv-fs-s); line-height: 1.4; }
+  .adv-sp-how b { font-size: 1em; }
+  .adv-sp-how p { display: inline; }
+}
 .adv-sp-stopped { width: min(100% - 32px, 1040px); margin: 0 auto 12px; padding: 10px 16px; border-radius: var(--adv-r); background: var(--adv-soft); font-weight: 700; }
 .adv-view[data-view="speed"] { display: flex; flex-direction: column; }   /* 夜の地を、画面の下まで敷く */
 .adv-sp-select { flex: 1; padding: 16px max(16px, calc(50vw - 520px)) 24px; }
@@ -28,7 +45,10 @@
 .adv-sp-lockline { font-size: var(--adv-fs-l); font-weight: 700; color: var(--adv-gold); }
 .adv-sp-hero-acts { grid-column: 1 / -1; display: grid; gap: 10px; margin-top: 14px; }
 .adv-sp-hero-acts .adv-btn--main { min-height: 62px; border-radius: 20px; font-size: min(var(--adv-fs-xl), 7.4vw); }
-.adv-sp-solo { flex-direction: column; }
+.adv-sp-solo { gap: 12px; }
+.adv-sp-solo-words { display: grid; justify-items: center; }
+.adv-sp-solo > .adv-art { flex: none; width: 34px; }
+.adv-sp-solo[aria-disabled] { border-style: dashed; color: var(--adv-sub); }   /* 鍵の見せ方は、ホームの「素数スピード」のボタンと同じ */
 .adv-sp-solo-sub { font-size: var(--adv-fs-s); font-weight: 400; color: var(--adv-sub); -webkit-text-stroke: 0; }
 .adv-sp-cast { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(78px, min(4.9rem, 36vw)), 1fr)); gap: 8px; margin-top: 20px; }
 .adv-sp-tile { display: grid; justify-items: center; align-content: start; width: 100%; height: 100%; min-height: 112px; padding: 6px 0 8px; border: 3px solid transparent; border-radius: 16px; background: none; }
@@ -114,9 +134,11 @@
 
 .adv-sp-change { position: absolute; left: 0; top: -6px; min-width: 2.2em; padding: 0 6px; border: 2px solid var(--adv-night); border-radius: 99px; background: var(--adv-night-ink); color: var(--adv-night); font-size: var(--adv-fs); line-height: 1.5; text-align: center; animation: adv-rise .3s var(--adv-pop) backwards; }
 .adv-sp-side[data-who="cpu"] .adv-sp-change { left: auto; right: 0; }
-/* おてつきの罰で わたる かけら。もとの持ち主の色のまま、相手の枠へ飛ぶ */
+/* おてつきと「とめる」で動く かけら。もとの持ち主の色のまま飛ぶ。data-half は、くだけた後の片側 */
 .adv-sp-loot { position: fixed; z-index: 21; left: var(--adv-x); top: var(--adv-y); width: 44px; height: 54px; margin: -27px -22px; clip-path: polygon(50% 0, 100% 24%, 100% 76%, 50% 100%, 0 76%, 0 24%); background: linear-gradient(150deg, var(--adv-on-land) 12%, var(--adv-gold) 42%); pointer-events: none; }
 .adv-sp-loot[data-who="cpu"] { background: linear-gradient(150deg, var(--adv-on-land) 12%, var(--adv-land) 42%); }
+.adv-sp-loot[data-half="left"] { clip-path: polygon(50% 0, 40% 30%, 58% 54%, 44% 76%, 50% 100%, 0 76%, 0 24%); }
+.adv-sp-loot[data-half="right"] { clip-path: polygon(50% 0, 100% 24%, 100% 76%, 50% 100%, 44% 76%, 58% 54%, 40% 30%); }
 /* あと1こ: 追われる方が ふるえ、綱の結び目が どきどきする */
 .adv-sp-match[data-last="me"] [data-who="cpu"] .adv-sp-face .adv-art, .adv-sp-match[data-last="cpu"] [data-who="me"] .adv-sp-face .adv-art { animation: adv-sp-shiver .36s ease-in-out infinite alternate; }
 .adv-sp-match:not([data-last=""]) .adv-sp-rope-knot i { animation: adv-sp-beat .9s ease-in-out infinite; }
@@ -165,7 +187,13 @@ html:not([data-keys]) .adv-sp-key::after, html:not([data-keys]) .adv-sp-declare 
 .adv-sp-ring { flex: none; width: 64px; height: 64px; border-radius: 50%; background: conic-gradient(var(--adv-land) calc(var(--adv-v) * 1turn), transparent 0); -webkit-mask: radial-gradient(circle, transparent 0 19px, #000 20px); mask: radial-gradient(circle, transparent 0 19px, #000 20px); }
 
 .adv-sp-cover { position: absolute; inset: 0; z-index: 10; display: grid; justify-items: center; align-content: center; gap: 10px; padding: 24px 20px; text-align: center; }
+.adv-sp-cover-stage { display: flex; align-items: flex-end; justify-content: center; gap: 34px; }
 .adv-sp-cover-art { width: 130px; }
+.adv-sp-cover-rival { width: 104px; transform-origin: 50% 94%; }
+.adv-sp-cover-words { display: grid; gap: 6px; }
+.adv-sp-cover-words p { word-break: keep-all; }
+.adv-sp-cover-paid { font-size: var(--adv-fs-l); -webkit-text-stroke: .032em currentColor; }
+.adv-sp-cover-next { color: var(--adv-gold); }
 .adv-sp-cover h2 { font-size: var(--adv-fs-xl); }
 .adv-sp-cover-acts { display: grid; gap: 12px; width: min(100%, 300px); margin-top: 14px; }
 .adv-sp-cover-acts .adv-btn--main { min-height: 60px; font-size: var(--adv-fs-l); }
@@ -217,6 +245,11 @@ html:not([data-keys]) .adv-sp-key::after, html:not([data-keys]) .adv-sp-declare 
   .adv-sp-pad { padding: 6px 12px max(7px, env(safe-area-inset-bottom)); }
   .adv-sp-key { min-height: 50px; }
   .adv-sp-declare { min-height: 48px; margin-top: 8px; padding-block: 2px; font-size: var(--adv-fs-l); }
+  .adv-sp-cover { gap: 6px; padding-block: 10px; }
+  .adv-sp-cover-art { width: 84px; }
+  .adv-sp-cover-rival { width: 72px; }
+  .adv-sp-cover-acts { gap: 8px; margin-top: 6px; }
+  .adv-sp-cover-acts .adv-btn--main { min-height: 52px; }
 }
 
 /* ---------- 結果 ---------- */
@@ -229,6 +262,7 @@ html:not([data-keys]) .adv-sp-key::after, html:not([data-keys]) .adv-sp-declare 
 .adv-sp-end-score { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 26px; }
 .adv-sp-end-score b { font-size: 2.125rem; line-height: 1.2; }
 .adv-sp-end h1, .adv-sp-end-tip { word-break: keep-all; }
+.adv-sp-end-tip { font-size: var(--adv-fs-l); color: var(--adv-gold); }
 .adv-sp-end-best, .adv-sp-end-open { font-size: var(--adv-fs-l); font-weight: 700; }
 .adv-sp-end-open { color: var(--adv-gold); }
 .adv-sp-gain b { font-size: var(--adv-fs-xl); color: var(--adv-gold); }
@@ -241,7 +275,7 @@ html:not([data-keys]) .adv-sp-key::after, html:not([data-keys]) .adv-sp-declare 
   .adv-sp-end h1 { font-size: min(1.5rem, 7.6vw); margin-top: 0; }
   .adv-sp-end > .adv-sp-stars .adv-art { width: 36px; }
   .adv-sp-end-score b { font-size: 1.5rem; }
-  .adv-sp-end-best, .adv-sp-end-open { font-size: var(--adv-fs); }
+  .adv-sp-end-best, .adv-sp-end-open, .adv-sp-end-tip { font-size: var(--adv-fs); }
   .adv-sp-end-acts { gap: 8px; margin-top: 6px; }
   .adv-sp-end-acts .adv-btn--main { min-height: 52px; }
 }
