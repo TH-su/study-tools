@@ -90,7 +90,7 @@ async function finish(p, how = () => 'solve') {
 }
 async function party(p) {   // ごほうびの札を最後まで送る
   for (let i = 0, quiet = 0; i < 80 && quiet < 12; i++) {
-    if (await p.page.locator('.adv-cel').count()) { quiet = 0; await p.page.keyboard.press('Enter'); } else quiet += 1;
+    if (await p.page.locator('.adv-cel--big').count()) { quiet = 0; await p.page.keyboard.press('Enter'); } else quiet += 1;
     await p.page.waitForTimeout(150);
   }
 }
@@ -528,7 +528,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
     await go(p, { mode: 'stage', land: 'mul', stage: 1 });
     const other = await p.page.context().newPage();
     await other.goto(p.page.url());
-    await other.evaluate(() => window.ADV_STORE.replace(window.ADV_STATE.newState(Date.now(), 'x'), Date.now(), 'reset'));
+    await other.evaluate(() => window.ADV_STORE.replace({ ...window.ADV_STATE.newState(Date.now(), 'x'), onboarded: true }, Date.now(), 'reset'));
     await waitView(p, 'home');
     check('ほかのまどのやり直し: ホームへ・前の答えは入らない', (await record(p)).xp === 0 && await session(p) === null);
     noError(p, 'ほかのまど');
