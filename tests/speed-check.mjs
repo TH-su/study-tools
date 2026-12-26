@@ -1,5 +1,6 @@
 // 素数スピードの画面（相手えらび・対戦・結果・ひとり）の機械の確かめ。
 //   node tests/speed-check.mjs                 確かめだけ
+//   SEED=7 node tests/speed-check.mjs          対戦の種を替える（出る数と相手の手が変わる）。どの種でも通るように書く
 //   node tests/speed-check.mjs --shots <場所>   動きの途中（秒読み・取った直後・おてつき・最後の1こ・止めた時）の絵も撮る
 // 90秒を待たないよう、ページの時計とタイマーを試験の手で進める（go(ミリ秒)）。画面のコードは何も知らない。
 import path from 'node:path';
@@ -10,6 +11,7 @@ const require = createRequire(import.meta.url);
 const STORE = require('../adventure-store.js'), CORE = require('../adventure-core.js'), SPEED = require('../adventure-speed.js');
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const SCENES = ['speed-select', 'speed-lock', 'speed-match', 'speed-pause', 'speed-result', 'speed-lose'];
+const SEED = Number(process.env.SEED || 20261226);
 const { PAUSE_COST, RESUME_COUNT_MS } = SPEED;
 const SOLO_XP = CORE.totalForLevel(CORE.UNLOCK_LEVEL.solo);   // ひとりで タイムアタックが 開く経験値
 
@@ -24,8 +26,8 @@ function record({ xp = 60, wins = [], stars = 1, settings } = {}) {
   return { adv_state_v1: box.getItem('adv_state_v1'), advcfg_view: 'speed' };
 }
 
-function handClock() {
-  let now = 1000, no = 0, seed = 20261226;
+function handClock(seed) {
+  let now = 1000, no = 0;
   Math.random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };   // 毎回同じ対戦になるように
   const jobs = new Map();
   performance.now = () => now;
@@ -53,6 +55,9 @@ function handClock() {
   }, { once: true, capture: true });
 }
 
+// ページに入れる形。turn を変えると、同じ SEED のまま別の対戦になる
+const clock = (turn = 0) => `(${handClock})(${SEED + turn});`;
+
 const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29];
 const go = (p, ms) => p.page.evaluate(x => window.go(x), ms);
 const saved = p => p.page.evaluate(() => JSON.parse(localStorage.getItem('adv_state_v1')));
@@ -70,7 +75,7 @@ const hide = (p, on) => p.page.evaluate(x => {
 }, on);
 const reload = async p => { await p.page.reload(); await p.page.waitForLoadState('load'); };
 
-// 相手の手を試験が決める（途中で変えても 0.1秒で効く）。window.cpuDoes が 'wait'（打たない）・'miss'（0.5秒後に おてつき）・'take'（0.5秒後に取る）
+// 相手の手を試験が決める（途中で変えても 0.1秒で効く。'wait' は、もう予約してある手も打たせない）。window.cpuDoes が 'wait'（打たない）・'miss'（0.5秒後に おてつき）・'take'（0.5秒後に取る）
 // 21節: 前は「とめる→つづける」で考え直させていたが、数が変わり こ数も動くようになったので、この形にした
 function leadCpu() {
   document.addEventListener('DOMContentLoaded', () => {
@@ -81,7 +86,8 @@ function leadCpu() {
       if (window.cpuDoes === 'wait') return { delay: 100, action: { type: 'tap', p: 0 }, step: s.step };
       const right = s.keys.find(p => s.rem % p === 0), wrong = s.keys.find(p => s.rem % p !== 0);
       const action = window.cpuDoes === 'miss' ? (wrong ? { type: 'tap', p: wrong } : { type: 'declare' }) : right ? { type: 'tap', p: right } : { type: 'declare' };
-      return { delay: Math.max(350, s.cpuFrom - s.t + 500), action, step: s.step };
+      // 画面は打つ時に action を読む。ここで見直さないと、'wait' にした後に予約の1手が打たれ、9こで止めたつもりの相手が 10こで決着する
+      return { delay: Math.max(350, s.cpuFrom - s.t + 500), get action() { return window.cpuDoes === 'wait' ? { type: 'tap', p: 0 } : action; }, step: s.step };
     };
   }, { once: true, capture: true });
 }
@@ -95,7 +101,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   const snap = async (p, name) => { if (shotDir) await shot(p, path.join(shotDir, name + '.png')); };
   const snapAfter = async (p, ms, name) => { if (shotDir) { await p.page.waitForTimeout(ms); await snap(p, name); } };   // 動きの途中の絵のためだけの待ち
   const start = async (opts, name) => {
-    const p = await open('', { init: opts && opts.lead ? `(${handClock})(); (${leadCpu})(); ${opts.lead === 'touch' ? `(${noMouse})();` : ''}` : handClock, storage: record(opts && opts.record), ...opts });
+    const p = await open('', { init: opts && opts.lead ? `${clock(opts.turn)} (${leadCpu})(); ${opts.lead === 'touch' ? `(${noMouse})();` : ''}` : clock(), storage: record(opts && opts.record), ...opts });
     await button(p, name || 'もちたと たいけつ').click();
     return p;
   };
@@ -110,9 +116,18 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   }
   const byMouse = p => i => (i < 0 ? p.page.locator('.adv-sp-declare') : p.page.locator('.adv-sp-key').nth(i)).click();
   const byKeyboard = p => i => p.page.keyboard.press(i < 0 ? 'p' : '1234567890'[i]);
+  // 自分が want こになるまで取る。21節: 素数が出ると1こごとに次の数を待つので、回数は 全部が素数でも届く分にする
+  async function takeUntil(p, press, want) {
+    for (let i = 0; i < 200 && await p.page.locator('.adv-sp-key').count() && await score(p, 'me') < want; i++) await hit(p, press);
+  }
   async function winMatch(p, press) {
     await go(p, 3050);
-    for (let i = 0; i < 80 && await p.page.locator('.adv-sp-key').count() && await score(p, 'me') < 10; i++) await hit(p, press);
+    await takeUntil(p, press, 10);
+  }
+  // 21節: 最初の数から素数の事がある。まだ われる数（キーで割れて、割っても続く数）が出るまで、「素数だ！」などで取って進む
+  async function untilSplittable(p, press) {
+    for (let i = 0; i < 200; i++) { const n = await numberOf(p); if (n && !CORE.isPrime(n)) return n; await hit(p, press); }
+    return 0;
   }
   // 自分は動かず、数が出るまで進める。prefer(数) が真の数だけを待つなら、相手に取らせながら進める
   const untilNumber = async (p, want = () => true) => {
@@ -177,7 +192,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
 
   /* Lv2 より前は始められない */
   {
-    const p = await open('', { init: handClock, storage: record({ xp: 0 }) });
+    const p = await open('', { init: clock(), storage: record({ xp: 0 }) });
     await snap(p, 'state-lv1');
     check('Lv1: 全部とじている', await p.page.locator('.adv-sp-tile[data-locked]').count() === 8);
     check('Lv1: ひらく条件を言う', (await text(p, '.adv-sp-hero')).includes('Lv2 で ひらくよ'));
@@ -227,15 +242,15 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
 
   /* キーボードだけで1戦。押しっぱなしは無視・マウスの後の Enter は「素数だ！」になる */
   {
-    const p = await open('', { init: handClock, storage: record(), reduced: true });
+    const p = await open('', { init: clock(), storage: record(), reduced: true });
     for (let i = 0; i < 30 && await p.page.evaluate(() => document.activeElement.textContent) !== 'もちたと たいけつ'; i++) await p.page.keyboard.press('Tab');
     await p.page.keyboard.press('Enter');
     await go(p, 3050);
-    const n = await numberOf(p), first = PRIMES.findIndex(q => n % q === 0);
+    const n = await untilSplittable(p, byKeyboard(p)), first = PRIMES.findIndex(q => n % q === 0), had = await score(p, 'me');
     await p.page.keyboard.down('1234567890'[first]);
     await p.page.keyboard.down('1234567890'[first]);   // 2回目は repeat
     await p.page.keyboard.up('1234567890'[first]);
-    check('押しっぱなしは1回だけ', await score(p, 'me') === 1);
+    check('押しっぱなしは1回だけ', await score(p, 'me') === had + 1, [n, had, await score(p, 'me')]);
     await go(p, 60);
     await winMatch(p, byKeyboard(p));
     await go(p, 2000);
@@ -248,7 +263,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     const p = await start({ reduced: true, lead: true });
     await go(p, 3050);
     await hit(p, byMouse(p));
-    while (PRIMES.concat(0).includes(await numberOf(p))) await hit(p, byMouse(p));
+    await untilSplittable(p, byMouse(p));   // 21節: 31〜47 の素数も出る
     await go(p, 300);
     const me = await score(p, 'me');
     await p.page.keyboard.press('Enter');
@@ -261,6 +276,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   {
     const p = await start({ reduced: true });
     await go(p, 3050);
+    await untilSplittable(p, byKeyboard(p));
     await go(p, 300);
     const n = await numberOf(p), bad = [2, 3, 5, 7].findIndex(q => n % q !== 0), good = [2, 3, 5, 7].findIndex(q => n % q === 0);
     await p.page.locator('.adv-sp-key').nth(bad).dispatchEvent('pointerdown', { button: 0 });
@@ -316,7 +332,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   {
     const p = await start({ reduced: true, lead: true });
     await go(p, 3050);
-    for (let i = 0; i < 60 && await score(p, 'me') < 9; i++) await hit(p, byKeyboard(p));
+    await takeUntil(p, byKeyboard(p), 9);
     await go(p, 2500);
     check('20節 あと1こ: 相手は あせった顔', await p.page.locator('[data-who="cpu"] .adv-sp-face').innerHTML() === await p.page.evaluate(() => window.ADV_APP.art(window.ADV_APP.rivalArt(0, 'sad')).outerHTML));
     await untilNumber(p);
@@ -325,7 +341,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await go(p, 100);
     check('20節 9こから8こへ戻ると「あと1こ」が消える', await score(p, 'me') === 8 && await p.page.locator('.adv-sp-match').getAttribute('data-last') === '', await score(p, 'me'));
     await go(p, 1200);
-    for (let i = 0; i < 20 && await score(p, 'me') < 9; i++) await hit(p, byKeyboard(p));
+    await takeUntil(p, byKeyboard(p), 9);
     await untilNumber(p);
     await cpuDoes(p, 'miss');
     for (let i = 0; i < 40 && await p.page.locator('.adv-sp-match[data-over]').count() === 0; i++) await go(p, 50);
@@ -338,39 +354,42 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   }
   /* 20節 20-7: 数が変わった直後の押しまちがい。相手が取った時だけ見のがす */
   {
-    const p = await start({ reduced: true, lead: true });
-    await go(p, 3050);
     const split = n => PRIMES.slice(0, 4).filter(q => n % q === 0 && n > q && (n / q) % q !== 0);
     let own = false, his = false;
-    for (let i = 0; i < 120 && !(own && his); i++) {
-      const n = await untilNumber(p), first = PRIMES.find(q => n % q === 0), key = '1234'[PRIMES.indexOf(first)];
-      if (split(n)[0] !== first) { await hit(p, byKeyboard(p)); continue; }
-      const me = await score(p, 'me');
-      if (!own) {
-        await p.page.keyboard.press(key); await go(p, 100); await p.page.keyboard.press(key); await go(p, 50);
-        check('20節 自分で取った直後（80msより後）の同じキーは、今の数で判定する', await frozen(p) && await score(p, 'me') === me, [n, me, await score(p, 'me')]);
-        own = true;
-        await go(p, 1100);
-        continue;
+    // 21節: 場面に合う数（2×3・2×3×3 など）は4つに1つほど。どちらかが 10こに近づいたら、次の対戦でさがす
+    for (let turn = 0; turn < 30 && !(own && his); turn++) {
+      const p = await start({ reduced: true, lead: true, turn });
+      await go(p, 3050);
+      while (!(own && his) && await score(p, 'me') < 9 && await score(p, 'cpu') < 9) {
+        const n = await untilNumber(p), first = PRIMES.slice(0, 4).find(q => n % q === 0), key = '1234'[PRIMES.indexOf(first)];
+        if (!first || split(n)[0] !== first) { await hit(p, byKeyboard(p)); continue; }
+        const me = await score(p, 'me');
+        if (!own) {
+          await p.page.keyboard.press(key); await go(p, 100); await p.page.keyboard.press(key); await go(p, 50);
+          check('20節 自分で取った直後（80msより後）の同じキーは、今の数で判定する', await frozen(p) && await score(p, 'me') === me, [n, me, await score(p, 'me')]);
+          own = true;
+          await go(p, 1100);
+          continue;
+        }
+        await cpuDoes(p, 'take');
+        const cpu = await score(p, 'cpu');
+        for (let k = 0; k < 60 && await score(p, 'cpu') === cpu; k++) await go(p, 20);
+        await cpuDoes(p, 'wait');
+        await p.page.keyboard.press(key); await go(p, 50);
+        check('20節 相手が取った直後の、前の数なら正しい手には罰が無い', !await frozen(p) && await score(p, 'me') === me, [n, await numberOf(p)]);
+        his = true;
       }
-      await cpuDoes(p, 'take');
-      const cpu = await score(p, 'cpu');
-      for (let k = 0; k < 60 && await score(p, 'cpu') === cpu; k++) await go(p, 20);
-      await cpuDoes(p, 'wait');
-      await p.page.keyboard.press(key); await go(p, 50);
-      check('20節 相手が取った直後の、前の数なら正しい手には罰が無い', !await frozen(p) && await score(p, 'me') === me, [n, await numberOf(p)]);
-      his = true;
+      await p.close();
     }
     check('数が変わった直後の場面を2つとも作れた', own && his);
-    await p.close();
   }
   /* 二度押しよけ: 80ms 以内の同じキーは何も起きない */
   {
     const p = await start({ reduced: true, lead: true });
     await go(p, 3050);
-    const n = await numberOf(p), key = '1234'[PRIMES.findIndex(q => n % q === 0)];
+    const n = await untilSplittable(p, byKeyboard(p)), key = '1234'[PRIMES.findIndex(q => n % q === 0)], had = await score(p, 'me');
     await p.page.keyboard.press(key); await go(p, 60); await p.page.keyboard.press(key); await go(p, 10);
-    check('20節 二度押し: 点も罰も1回分だけ', await score(p, 'me') === 1 && !await frozen(p), await score(p, 'me'));
+    check('20節 二度押し: 点も罰も1回分だけ', await score(p, 'me') === had + 1 && !await frozen(p), [n, had, await score(p, 'me')]);
     await p.close();
   }
 
@@ -395,7 +414,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await go(p, 200);
     check('21節 つづける: 前と違う、新しい数', await numberOf(p) > 0 && await numberOf(p) !== n && Math.abs(await seconds(p) - sec) <= 1, [n, await numberOf(p)]);
     check('21節 1回目の「とめる」: 相手の こ数は変わらない', await score(p, 'cpu') === cpu);
-    await go(p, 20000);
+    for (let i = 0; i < 60 && await score(p, 'cpu') === cpu; i++) await go(p, 1000);   // 21節: 素数の時は考える時間が長く、おてつきもするので、取るまで待つ
     check('続きは相手も動く', await score(p, 'cpu') > cpu);
     await p.page.keyboard.press('Escape');
     check('Esc で止まる', await button(p, 'つづける').isVisible());
@@ -415,7 +434,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
 
   /* 対戦中に「戻る」やホームへ。再読み込み */
   {
-    const p = await open('', { init: handClock, storage: { ...record(), advcfg_view: 'home' }, reduced: true });
+    const p = await open('', { init: clock(), storage: { ...record(), advcfg_view: 'home' }, reduced: true });
     await p.page.evaluate(() => window.ADV_APP.go('speed'));
     await button(p, 'もちたと たいけつ').click();
     await go(p, 6000);
@@ -454,7 +473,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
 
   /* ひとりで タイムアタック */
   {
-    const p = await open('', { init: handClock, storage: record({ xp: SOLO_XP }), reduced: true });
+    const p = await open('', { init: clock(), storage: record({ xp: SOLO_XP }), reduced: true });
     await p.page.getByRole('button', { name: /タイムアタック/ }).click();
     await go(p, 3050);
     for (let i = 0; i < 6;) if (await hit(p, byKeyboard(p))) i += 1;
@@ -476,7 +495,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
 
   /* 21節 21-6: ひとりの おてつきは、取った1こが くだける。動きを出したまま（飛ぶ絵の道で例外が出ない事も見る） */
   {
-    const p = await open('', { init: handClock, storage: record({ xp: SOLO_XP }) });
+    const p = await open('', { init: clock(), storage: record({ xp: SOLO_XP }) });
     await p.page.getByRole('button', { name: /タイムアタック/ }).click();
     await go(p, 3050);
     const wrong = async () => { const n = await untilNumber(p); await go(p, 300); await p.page.keyboard.press('1234'[wrongKey(n)]); await go(p, 100); };
@@ -585,7 +604,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   }
   /* 21節 21-5: ひとりで タイムアタックの鍵。開くレベルの1つ手前と、ちょうど */
   for (const [xp, open1] of [[SOLO_XP - 40, false], [SOLO_XP, true]]) {
-    const p = await open('', { init: handClock, storage: record({ xp }), reduced: true }), name = `21節 ひとりの鍵 経験値${xp}`;
+    const p = await open('', { init: clock(), storage: record({ xp }), reduced: true }), name = `21節 ひとりの鍵 経験値${xp}`;
     await p.page.locator('.adv-sp-solo').click({ force: true });   // aria-disabled でも押せる（知らせが出る）
     check(`${name}: ${open1 ? '始まる' : '始まらずに知らせる'}`, await p.page.locator('.adv-sp-match').count() === (open1 ? 1 : 0) && (open1 || await p.page.locator('.adv-toast').textContent() === `ひとりで タイムアタックは レベル${CORE.UNLOCK_LEVEL.solo}で ひらくよ`));
     await p.close();
@@ -605,7 +624,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
 
   /* 同点で時間切れ → 延長 → 次の1こで決まる（相手が手を出さない形にして、必ず 0対0 で迎える） */
   {
-    const p = await open('', { init: handClock, storage: record(), reduced: true });
+    const p = await open('', { init: clock(), storage: record(), reduced: true });
     await p.page.evaluate(() => { window.ADV_SPEED.speedCpuPlan = () => null; });
     await button(p, 'もちたと たいけつ').click();
     await go(p, 94000);
@@ -619,22 +638,26 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
 
   /* 相手だけが 9こ・相手のおてつき・負け（絵で見る場面） */
   {
-    const p = await start({ reduced: true });
-    let ice = false;
-    for (let i = 0; i < 900 && await p.page.locator('.adv-sp-key').count() && await score(p, 'cpu') < 9; i++) {
-      await go(p, 200);
-      if (!ice && await p.page.locator('[data-who="cpu"] .adv-ice').count()) { ice = true; await snap(p, 'state-cpu-ice'); }
-    }
+    // 21節: 相手まかせだと、数の並びによっては 9こになる前に時間が切れる。相手の手を決めて、必ず 9こにする
+    const p = await start({ reduced: true, lead: true });
+    await go(p, 3050);
+    await cpuDoes(p, 'miss');
+    for (let i = 0; i < 40 && await p.page.locator('[data-who="cpu"] .adv-ice').count() === 0; i++) await go(p, 50);
+    await snap(p, 'state-cpu-ice');
+    await cpuDoes(p, 'take');
+    for (let i = 0; i < 300 && await score(p, 'cpu') < 9; i++) await go(p, 100);
+    await cpuDoes(p, 'wait');
     await go(p, 1800); await settled(p.page);
     check('相手が 9こ: 文と空気', await p.page.locator('.adv-sp-match').getAttribute('data-last') === 'cpu', await score(p, 'cpu'));
     await snap(p, 'state-cpu-last');
+    await cpuDoes(p, 'take');
     await go(p, 30000); await go(p, 2500); await snap(p, 'state-lose');
     await p.close();
   }
 
   /* 20節 強さの勧め: 記録から始まり、選んだ強さで始まり、結果で変わる */
   {
-    const p = await open('', { init: `(${handClock})(); (${leadCpu})();`, storage: record({ wins: [0] }), reduced: true });
+    const p = await open('', { init: `${clock()} (${leadCpu})();`, storage: record({ wins: [0] }), reduced: true });
     const on = () => p.page.locator('.adv-sp-level[aria-pressed="true"]').textContent();
     check('20節 強さ: 初めての相手は やさしめ', await on() === 'やさしめ', await on());
     await p.page.locator('.adv-sp-tile').first().click();
@@ -659,7 +682,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   for (const [mine, want] of [[8, 'おしい！ あと 2こ'], [6, 'いい しょうぶ！'], [0, 'ここから つよく なろう！']]) {
     const p = await start({ reduced: true, lead: true });
     await go(p, 3050);
-    for (let i = 0; i < 60 && await score(p, 'me') < mine; i++) await hit(p, byKeyboard(p));
+    await takeUntil(p, byKeyboard(p), mine);
     await cpuDoes(p, 'take');
     for (let i = 0; i < 300 && await p.page.locator('.adv-sp-match').count(); i++) await go(p, 300);
     check(`20節 負け: ${mine}対10 は「${want}」`, await text(p, 'h1') === want, await text(p, 'h1'));
@@ -669,7 +692,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   }
   /* 20節 体の印: 3人目から出さない。ひとりは同じ段の相手と同じ（21節: ひとりが開くレベルの記録で見る） */
   for (const [i, name, marks] of [[1, 'カタリン', true], [2, 'はねすけ', false]]) for (const solo of [false, true]) {
-    const p = await open('', { init: `(${handClock})(); window.addEventListener('DOMContentLoaded', () => { const A = window.ADV_ART, make = A.creature; window.hints = []; A.creature = o => { window.hints.push(o.hints); return make(o); }; }, { capture: true, once: true });`, storage: record({ xp: SOLO_XP, wins: [0, 1] }), reduced: true });
+    const p = await open('', { init: `${clock()} window.addEventListener('DOMContentLoaded', () => { const A = window.ADV_ART, make = A.creature; window.hints = []; A.creature = o => { window.hints.push(o.hints); return make(o); }; }, { capture: true, once: true });`, storage: record({ xp: SOLO_XP, wins: [0, 1] }), reduced: true });
     await p.page.locator('.adv-sp-tile').nth(i).click();
     await p.page.locator('.adv-sp-hero-acts .adv-btn').nth(solo ? 1 : 0).click();
     await go(p, 3100);
@@ -695,7 +718,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   {
     const p = await start({ reduced: true, lead: true });
     await go(p, 3050);
-    for (let i = 0; i < 60 && await score(p, 'me') < 9; i++) await hit(p, byKeyboard(p));
+    await takeUntil(p, byKeyboard(p), 9);
     await p.page.evaluate(other => localStorage.setItem('adv_state_v1', other), record({ xp: 40 }).adv_state_v1);
     while (!await hit(p, byKeyboard(p)));
     await go(p, 3000);
@@ -718,7 +741,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await goOn(p);
     check('20節 たてに戻して つづける', await numberOf(p) > 0);
     await p.close();
-    const side = await open('', { init: handClock, storage: record(), reduced: true, width: 812, height: 375 });
+    const side = await open('', { init: clock(), storage: record(), reduced: true, width: 812, height: 375 });
     await side.page.evaluate(() => document.querySelector('.adv-sp-hero-acts .adv-btn--main').click());
     await go(side, 9000);
     check('20節 はじめから横向き: 止まったまま', await side.page.locator('.adv-sp-cover').evaluate(e => !e.hidden) && await seconds(side) === 90);
@@ -727,7 +750,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
 
   /* 21節（S6）: 決まった直後の「戻る」は、結果の画面へ進む */
   for (const times of [1, 2]) {
-    const p = await open('', { init: handClock, storage: record(), reduced: true });
+    const p = await open('', { init: clock(), storage: record(), reduced: true });
     await p.page.evaluate(() => { window.ADV_APP.go('home'); window.ADV_APP.go('speed'); });
     await button(p, 'もちたと たいけつ').click();
     await winMatch(p, byMouse(p));
@@ -743,7 +766,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   /* 21節（S13）: 対戦をしても、戦いのやりかけは消えない */
   {
     const keep = { runId: 'k', mode: 'stage', params: { land: 'pf', stage: 1 }, run: {}, seq: 0, tally: {} };
-    const p = await open('', { init: handClock, storage: record(), reduced: true });
+    const p = await open('', { init: clock(), storage: record(), reduced: true });
     await p.page.evaluate(k => window.ADV_APP.session.set(k), keep);
     const before = (await saved(p)).xp;
     await p.page.locator('.adv-sp-hero-acts .adv-btn--main').click();
@@ -764,7 +787,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
 
   /* 1日の回数の上限 */
   {
-    const p = await open('', { init: handClock, storage: record({ wins: [0, 1, 2], settings: { dailyLimit: 3 } }), reduced: true });
+    const p = await open('', { init: clock(), storage: record({ wins: [0, 1, 2], settings: { dailyLimit: 3 } }), reduced: true });
     await p.page.locator('.adv-sp-hero-acts .adv-btn--main').click();
     check('上限: 始めずに案内', await p.page.locator('dialog h2').textContent() === 'きょうは ここまで。また あした' && await p.page.locator('.adv-sp-match').count() === 0);
     await p.close();
@@ -858,7 +881,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await wait(250); await snap(p, 'live-count');
     await go(p, 3050); await both(500); await snap(p, 'live-number');
     for (let i = 0; i < 20 && await score(p, 'me') < 3; i++) { await hit(p, byKeyboard(p)); await both(400); }
-    while (!await numberOf(p)) await go(p, 100);
+    await untilSplittable(p, byKeyboard(p));
     await both(400);
     const n = await numberOf(p), good = PRIMES.findIndex(q => n % q === 0);
     await p.page.keyboard.press('1234'[good]);
@@ -869,7 +892,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await p.page.keyboard.press('1234'[[2, 3, 5, 7].findIndex(q => m2 % q !== 0)]);
     for (const [ms, label] of [[60, '01'], [170, '02'], [170, '04'], [160, '06'], [240, '08']]) { await both(ms); await snap(p, 'live-gift-' + label); }
     await go(p, 1000);
-    for (let i = 0; i < 40 && await score(p, 'me') < 9; i++) await hit(p, byKeyboard(p));
+    await takeUntil(p, byKeyboard(p), 9);
     while (!await numberOf(p)) await go(p, 100);
     await wait(1800); await go(p, 1800); await snap(p, 'live-last');
     await p.page.keyboard.press('Escape'); await wait(200); await snap(p, 'live-paused');
