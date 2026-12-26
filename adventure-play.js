@@ -142,8 +142,9 @@
   const skyOf = mode => TIER_SKY[mode] || sky();
   // 鬼ハードの いのち。われた物は、まん中から2つに割れて色がぬける
   const HEART = '<svg viewBox="0 0 24 22" aria-hidden="true" focusable="false"><path class="adv-life-l" d="M12 20C2 13 1 8 2 5.4C4 1 9.6 1 12 5.4L10 9.4L13.4 12.4L10.6 15.4Z"/><path class="adv-life-r" d="M12 20L10.6 15.4L13.4 12.4L10 9.4L12 5.4C14.4 1 20 1 22 5.4C23 8 22 13 12 20Z"/></svg>';
+  const WHOLE = '<svg viewBox="0 0 24 22" aria-hidden="true" focusable="false"><path d="M12 20C2 13 1 8 2 5.4C4 1 9.6 1 12 5.4C14.4 1 20 1 22 5.4C23 8 22 13 12 20Z"/></svg>';
   const lifeRow = ({ lives, livesLeft: left }) => h('span', { class: 'adv-play-lives', role: 'img', 'aria-label': `いのち のこり ${left}こ` },
-    Array.from({ length: lives }, (_, i) => h('i', { 'data-broken': i >= left ? '1' : null }, art(HEART))));
+    Array.from({ length: lives }, (_, i) => h('i', { 'data-broken': i >= left ? '1' : null }, art(i >= left ? HEART : WHOLE))));
 
   /* ---------- 塔 ---------- */
   // 番人でない階でも全問いっぱつが要る高さは「さいごの うでだめし」
@@ -299,6 +300,7 @@
     h('ul', {}, HOW[land].lines.concat(chance, goal || []).map(t => h('li', {}, rt(t)))));
 
   /* ---------- 戦い ---------- */
+  const HOLD_MS = 400, HOLD_MAX_MS = 1000;   // 問題が出てから、答えの手を受け取り始めるまで。その間も押し続けている時は、のばして 最大 HOLD_MAX_MS
   function battle(root, box, fresh) {
     const { runId, mode, params } = box, tally = box.tally = { ...newTally(), ...box.tally };   // 前の版のやりかけには、足した項目が無い
     let { run } = box;
@@ -355,7 +357,7 @@
       }
       if (wrote && !A.session.get()) return true;   // ほかのまどが終わらせた回。書けない端末では、やりかけが無くても遊んでいる途中
       return A.ask(A.quitText)
-        .then(yes => { if (yes) A.session.clear(); return yes; });
+        .then(yes => { if (yes) A.session.clear(); else hold(); return yes; });
     });
     function quit() {
       if (tally.ended) { finishUp(); return; }
@@ -369,6 +371,7 @@
     function tooLate() {
       A.session.clear();
       delete root.dataset.phase;
+      delete root.dataset.hold;
       root.replaceChildren();
       notice(root, CHEST_OPENED.closed);
       const h1 = root.querySelector('h1');
@@ -392,7 +395,28 @@
       if (oni) return `いのちは あと ${livesLeft}こ（はじめは ${lives}こ）。おてつき 1回で 1こ われて、なくなると おしまい`;
       return `チャンスは ${C.MISS_LIMIT[ui.q.land]}回。 まちがえると ヒントが 出るよ`;
     };
-    const howTo = () => A.ask({ title: rt(`${landName(ui.q.land)}の あそびかた`), body: howBody(ui.q.land, chance(), goal()), ok: 'わかった', cancel: null });
+    const howTo = () => A.ask({ title: rt(`${landName(ui.q.land)}の あそびかた`), body: howBody(ui.q.land, chance(), goal()), ok: 'わかった', cancel: null }).then(hold);
+    // 「つぎへ」「はじめる」や登場の絵の二度押しが、次に出た問題の1手目に入らないよう、少しの間 答えの手を捨てる（いのち1つの鬼ハードでは、その1手で終わってしまう）
+    let holdNo = 0, heldAt = 0;
+    function hold() {
+      heldAt = performance.now();
+      holdFor(HOLD_MS);
+    }
+    function holdFor(ms) {
+      const mine = ++holdNo;
+      root.dataset.hold = '1';
+      A.after(ms, () => { if (mine === holdNo) delete root.dataset.hold; });
+    }
+    // よけの間に押された時は、続けて押すのが止むまで のばす（3回押しの3回目は、400ms を過ぎて届く）
+    function pressedInHold() {
+      if (root.dataset.hold) holdFor(Math.max(0, Math.min(HOLD_MS, heldAt + HOLD_MAX_MS - performance.now())));
+    }
+    function canAnswer() {
+      if (phase !== 'ask') return false;
+      pressedInHold();
+      return !root.dataset.hold;
+    }
+    panel.addEventListener('pointerdown', pressedInHold);
     // はじめての国は、1問目の前に1回だけ出す
     function teachOnce() {
       const { land } = ui.q;
@@ -473,7 +497,7 @@
     function foeArt(q, play, mood) {
       if (bossIsFoe(q)) return chiefArt(mood, chiefName());
       if (q.land !== 'pf') return art(ART.creature({ land: q.land, n: 1, seed: ui.seed, mood, label: `${landName(q.land)}の 生き物` }));
-      return art(ART.creature({ n: play.rem, seed: q.n, land: 'pf', hints: q.hints, shadow: q.shadow, kira: run.kira, showNumber: true, mood, label: `${play.rem} の 生き物` }));
+      return art(ART.creature({ n: play.rem, seed: q.n, land: 'pf', hints: q.hints, flat: q.hints === false, shadow: q.shadow, kira: run.kira, showNumber: true, mood, label: `${play.rem} の 生き物` }));
     }
     function setMood(mood, ms) {
       const { q, foe } = ui;
@@ -531,6 +555,7 @@
       root.dataset.land = guard ? 'guard' : q.land;
       root.dataset.kind = q.land;
       root.dataset.phase = 'ask';
+      hold();
       ui = { q, play: run.play, seed: seedOf(q), foe: h('div', { class: 'adv-play-foe' }, h('span', { class: 'adv-play-size' })), combo: h('p', { class: 'adv-play-chip adv-play-combo' }), pips: h('p', { class: 'adv-play-chip' }), boss: h('div', { class: 'adv-play-boss' }), talk: h('div', { class: 'adv-play-talk' }) };
       ui.foe.firstChild.append(foeArt(q, run.play, 'idle'));
       ui.foe.style.setProperty('--adv-size', bodySize(q, run.play.rem));
@@ -632,7 +657,7 @@
       bag.setAttribute('role', 'img');
       drawBag();
       function act(action, button) {
-        if (phase !== 'ask') return;
+        if (!canAnswer()) return;
         const before = ui.foe.querySelector('svg'), rem = run.play.rem;
         const r = C.pfAct(q, run.play, { ...action, t: performance.now() });
         run = { ...run, play: r.st };   // 数えない手でも入れかえる（鬼ハードは、続けて押した時刻をここに持つ）
@@ -678,15 +703,15 @@
       const draw = () => { out.textContent = typed || '？'; out.dataset.empty = typed ? '0' : '1'; };
       draw();
       const press = d => {
-        if (phase !== 'ask' || typed.length >= DIGITS_MAX) return;
+        if (!canAnswer() || typed.length >= DIGITS_MAX) return;
         typed = typed === '0' ? d : typed + d;
         A.sfx('tap');
         draw();
         foldScene();   // けたが増えると、式が2段になる事がある
       };
-      const erase = () => { if (phase === 'ask') { typed = typed.slice(0, -1); A.sfx('tap'); draw(); } };
+      const erase = () => { if (canAnswer()) { typed = typed.slice(0, -1); A.sfx('tap'); draw(); } };
       const send = () => {
-        if (phase !== 'ask') return;
+        if (!canAnswer()) return;
         const r = C.checkNumber(q, typed);
         if (r.empty) { speak(null, '数を 入れてから「こたえる」を おしてね'); foldScene(); A.say('数を 入れてから こたえてね'); move(out, SHAKE); return; }
         if (r.ok) { settle(); return; }
@@ -712,7 +737,7 @@
       const wrong = run.play.wrong || [];
       const ask2 = h('p', { class: 'adv-play-word', 'data-long': q.prompt.length > 16 ? '1' : null }, breakable(q.prompt), yomiLine(q.prompt));
       const choose = i => {
-        if (phase !== 'ask' || wrong.includes(i)) return;
+        if (!canAnswer() || wrong.includes(i)) return;
         if (i === q.answerIndex) { settle(); return; }
         wrong.push(i);
         buttons[i].setAttribute('aria-disabled', 'true');
@@ -919,6 +944,7 @@
         phase = 'ask';
         off();
         box2.remove();
+        hold();
         clipScene();
         teachOnce();
       };
@@ -936,19 +962,20 @@
         burstAt(beast, 'shards', { count: 30, power: 1.6 });
         move(box2, QUAKE, { duration: 420, fill: 'none' });
       });
-      if (oni) roar(box2, beast, () => over);
+      if (oni) roar(box2, beast, rule, () => over);
       if (mode === 'ura') A.after(1450, () => { if (!over) { A.sfx('kira'); burstAt(band, 'star', { count: 26, power: 1.5 }); } });
       A.after(3400, finish);
     }
-    // 鬼は、下りた後に もう一度ほえる: 大きくのび上がって笑い、両わきから炎が上がり、画面が強くゆれる
-    function roar(stage, beast, over) {
+    // 鬼は、下りた後に もう一度ほえる: 大きくのび上がって笑い、下から炎が上がり、画面が強くゆれる。炎は決まりの文より下だけ
+    function roar(stage, beast, rule, over) {
       A.after(1500, () => {
         if (over()) return;
         beast.replaceChildren(...art(ART.oni({ mood: 'happy' })).childNodes);
         A.sfx('boss');
         move(beast, [{ transform: 'none' }, { transform: 'scale(1.1,.82)', offset: 0.2 }, { transform: 'translateY(-7%) scale(1.22,1.26)', offset: 0.5 }, { transform: 'none' }], { duration: 760 });
         move(stage, [...QUAKE, ...QUAKE, ...QUAKE], { duration: 900, fill: 'none' });
-        for (const [i, x] of [0.12, 0.88, 0.3, 0.7].entries()) A.after(i * 130, () => { if (!over()) A.fx.burst('flame', innerWidth * x, innerHeight * 0.96, { count: 24, power: 2.6 }); });
+        const floor = innerHeight, power = Math.min(2.6, (floor - rule.getBoundingClientRect().bottom - 12) / 165);   // 炎は power 1 で 165px まで上がる
+        for (const [i, x] of [0.06, 0.94, 0.28, 0.72, 0.5, 0.17, 0.83, 0.39, 0.61].entries()) A.after(i * 80, () => { if (!over()) A.fx.burst('flame', innerWidth * x, floor, { count: 26, power }); });
       });
     }
 
@@ -1282,7 +1309,7 @@
 
   A.view('play', {
     enter(root, params) {
-      if (['stage', 'ura', 'oni'].includes(params.mode)) A.showTier(params.mode);   // 「ちずへ」「やめる」で、遊んでいた むずかしさの地図へ戻る
+      if (['stage', 'trial', 'ura', 'oni'].includes(params.mode)) A.showTier(params.mode);   // 「ちずへ」「やめる」で、遊んでいた むずかしさの地図へ戻る
       let saved = resumable(params);
       if (params.resume && !saved) A.session.clear();   // 開けないやりかけは残さない（残すと、同じ行き先が開かないままになる）
       if (saved && !hasKotowaza() && needsKotowaza(saved)) {
@@ -1336,6 +1363,7 @@
   A.demoScene('boss', () => demoPlay({ mode: 'stage', land: 'pf', stage: 8, answers: [F, 'shown', F, F, F], ref: { land: 'pf', d: 8, n: 2310 } }));
   A.demoScene('explain', () => {
     demoPlay({ mode: 'stage', land: 'pf', stage: 3, answers: [F, F], ref: { land: 'pf', d: 3, n: 84 }, play: { mistakes: 2 } });
+    delete live.panel.closest('.adv-view').dataset.hold;   // 見本は待たずに押す
     live.panel.querySelector('[aria-label="11で わる"]').click();   // 3回目のまちがいから、本物の道で解き方を出す
   });
   A.demoScene('result', use => {

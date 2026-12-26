@@ -6,7 +6,7 @@
 //
 // ■ 公開する物
 // RIVALS[0..7]  {base, jitter, miss, dMin, dMax, hints}  反応の基準ms・ばらつき・おてつきの率・出る数の段の幅・体の印（つの・しっぽ・星）を出す相手か
-// ONI_BASE[0..7]  強さ「鬼」の時の、相手ごとの反応の基準ms（RIVALS の base の 0.6倍。「つよめ」の 0.75倍）
+// ONI_BASE[0..7]  強さ「鬼」の時の、相手ごとの反応の基準ms（どの相手も「つよめ」の 0.75倍より速い。1人目の鬼は「つよめ」の4〜5人目なみ）
 // GOAL / LIMIT_MS{vs,solo} / COUNT_MS / RESUME_COUNT_MS / GAP_MS / FREEZE_MS / GRACE_MS / MIN_REACTION_MS / MISS_GIFT_EVERY / MISS_GIFT / DOUBLE_TAP_MS / PAUSE_FREE / PAUSE_COST   決まりの値
 //   PAUSE_FREE       「とめる」が、ただで使える回数（1）。次からは、止めるたびに相手に PAUSE_COST こ（2）入る（ひとりの時は、自分の分が減る。0より下がらない）。
 //                    数を見て止め、かんたんな数が出るまで引き直すのを防ぐため。はじめの秒読み（まだ数を見ていない）で止めた分は数えない
@@ -69,7 +69,8 @@
 //   勝ちが無い → easy ／ やさしめで勝った（どの強さで勝ったか分からない時も）→ normal ／ ふつう以上で勝った → hard（oni は勧めない）
 //
 // speedXp({mode, rival, shards, won, firstWin, replayHalf, strength}) → 経験値（整数）。vs は勝った時だけで、負けは 0
-//   strength が 'oni' の時だけ、同じ式の 1.5倍（切り捨て。初勝利の 50 も掛ける前に足す）で、replayHalf は見ない
+//   strength が 'oni' の時は、同じ式の 1.5倍（初勝利の 50 も掛ける前に足す）。replayHalf はほかの強さと同じ半分（端数は切り捨て）。
+//     鬼には★が無いので、いつ半分にするかは勝った回数で決める（state の ONI_HALF_WINS）
 (function (root) {
   'use strict';
 
@@ -98,8 +99,8 @@
     { base: 1290, jitter: 0.12, miss: 0.02, dMin: 7, dMax: 9, hints: false },
   ].map(Object.freeze));
   const STRENGTH = Object.freeze({ easy: 1.3, normal: 1.0, hard: 0.8, oni: 1.0 });
-  // 強さ「鬼」の時の、相手ごとの反応の基準ms（base の代わり）。base の 0.6倍＝「つよめ」の 0.75倍。勝率は tests/hard-rates.mjs の表で確かめる
-  const ONI_BASE = Object.freeze([2520, 1980, 1590, 1320, 1122, 978, 864, 774]);
+  // 強さ「鬼」の時の、相手ごとの反応の基準ms（base の代わり）。どの相手も「つよめ」の 0.75倍より速い。前の方の相手ほど差を大きくして、1人目から わり算の要る相手にする。勝率は tests/hard-rates.mjs の表で確かめる
+  const ONI_BASE = Object.freeze([1600, 1560, 1380, 1220, 1080, 960, 860, 774]);
   const ONI_XP_MUL = 1.5;
   // 人が解く時の手間に合わせた、反応の倍率（いちばん小さい割れる素数で決める）
   const FACTOR_WEIGHT = Object.freeze({ 2: 0.7, 3: 1.0, 5: 0.7, 7: 1.8, 11: 2.2 });
@@ -485,8 +486,7 @@
     needRival(rival);
     if (!won) return 0;   // 負けても入ると、数を見ない連打だけでレベルが上がる
     const total = shards * (4 + 2 * (rival + 1)) + 30 + (firstWin ? 50 : 0);
-    if (strength === 'oni') return Math.floor(total * ONI_XP_MUL);   // 鬼には★が無いので、半分も無い
-    return replayHalf ? total / 2 : total;   // total はいつも偶数
+    return Math.floor(total * (strength === 'oni' ? ONI_XP_MUL : 1) * (replayHalf ? 0.5 : 1));
   }
 
   const api = {

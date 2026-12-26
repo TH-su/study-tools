@@ -873,10 +873,10 @@
         h('span', { class: 'adv-land-stars' }, art(ART.star(stars > 0, 'ほし'), 'adv-inline'), `${stars}`)),
       closed ? null : tierStars(tiers, land)));
   }
-  // ハードと鬼ハードの★。開いている物だけを、国の行の下に小さく出す
+  // ハードと鬼ハードの★。1回でも終えた国だけ、国の行の下に小さく出す
   function tierStars(tiers, land) {
-    const list = ['ura', 'oni'].filter(tier => tiers[tier][land] && tiers[tier][land].open > 0);
-    return list.length ? h('span', { class: 'adv-land-tiers' }, list.map(tier => h('span', { 'data-tier': tier }, rt(TIERS[tier]), art(ART.star(tiers[tier][land].stars > 0, 'ほし'), 'adv-inline'), `${tiers[tier][land].stars}`))) : null;
+    const list = ['ura', 'oni'].filter(tier => tiers[tier][land] && tiers[tier][land].plays > 0);
+    return list.length ? h('span', { class: 'adv-land-tiers' }, list.map(tier => h('span', { 'data-tier': tier }, h('b', {}, rt(TIERS[tier])), h('span', {}, art(ART.star(tiers[tier][land].stars > 0, 'ほし'), 'adv-inline'), `${tiers[tier][land].stars}`)))) : null;
   }
 
   // クエストの中身ができる画面へ。どの遊びかは、ADV_STATE のクエストの表（cost）から読む
@@ -1001,7 +1001,7 @@
     const list = Object.keys(TIERS).filter(tier => tier !== 'oni' || land === 'pf'), locked = tier => tier !== 'stage' && STATE.tierOpen(state(), tier, land) === 0;
     const first = list.find(locked);
     return h('div', { class: 'adv-tiers' },
-      first ? h('p', { class: 'adv-tiers-lock' }, rt(first === 'ura' ? `ステージ${STATE.URA_OPEN_AT - 1}を クリアすると ハードが ひらくよ` : `ハードの ステージ${STATE.ONI_OPEN_AT}を クリアすると ひらくよ`)) : null,
+      first ? h('p', { class: 'adv-tiers-lock' }, rt(first === 'ura' ? `ステージ${STATE.URA_OPEN_AT - 1}を クリアすると ハードが ひらくよ` : `ハードの ステージ${STATE.ONI_OPEN_AT}を クリアすると 鬼ハードが ひらくよ`)) : null,
       h('div', { class: 'adv-tiers-row', role: 'group', 'aria-label': 'むずかしさ' }, list.map(tier => h('button', {
         class: 'adv-tier', 'data-tier': tier === 'stage' ? null : tier, 'data-land': tier === 'stage' ? land : null, 'aria-pressed': String(tier === now), 'aria-disabled': locked(tier) ? 'true' : null,
         onclick: () => {

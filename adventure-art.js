@@ -1,5 +1,6 @@
 // 冒険モードの絵。SVG の文字列を返すだけの純関数（画面に触らない・乱数は数から決める）。
 // creature({n, hints: false}) は、割れる数の手がかり（つの・しっぽ・星のもよう）と素数の印（後ろの光・丸い体・薄紫の色）を出さず、目の数も決まった2つにする（目の数は、ちがう素数の個数なので手がかりになる）。egg(ひび 0〜2) は案内のたまご。
+// creature({n, flat: true}) は、hints: false に加えて、体の種類と高さ（目の高さも）を数の種類（素数か・素数がいくつか）で変えない。ハードと鬼（森・対戦）の絵に使う。
 // oni({mood, label}) は鬼ハードの相手（枠と気持ちは boss・guard と同じ）。oniMark(label) は鬼の顔だけの小さい印。
 // 番号の約束: rival(1〜8)・companion(1〜6)・titleBadge(1〜11) は1始まり。
 // 素数スピードの中身と記録はライバルを0〜7で数えるので、画面は rival(i + 1) で呼ぶ（RIVALS[i] はそのまま使える）。
@@ -276,7 +277,8 @@
     const primes = distinctPrimes(n);
     const count = q.hints || !primes.length ? Math.min(4, primes.length) : 2;
     const isPrime = primes.length === 1 && primes[0] === n;
-    const seedCount = distinctPrimes(seed).length;
+    // 体の種類と高さは素数の個数で選び方が変わる。flat の時は、体を見ただけで分けられる数だと分からないよう、1とおりにする
+    const seedCount = q.flat ? 2 : distinctPrimes(seed).length;
     // 丸い体は、はじめから素数の生き物だけ。かげ・手がかりなしの時に使うと、形だけで素数だと分かってしまう
     const round = isPrime && n === seed && !q.shadow && q.hints;
     let shape;
@@ -488,7 +490,7 @@
     const n = toInt(o.n);
     const seed = Number(o.seed) >= 1 ? toInt(o.seed) : n;
     const q = {
-      shadow: !!o.shadow, kira: !!o.kira, showNumber: !!o.showNumber, hints: o.hints !== false,
+      shadow: !!o.shadow, kira: !!o.kira, showNumber: !!o.showNumber, hints: o.hints !== false && !o.flat, flat: !!o.flat,
       mood: ['idle', 'hit', 'happy', 'sad'].includes(o.mood) ? o.mood : 'idle'
     };
     return svg(C_BOX, land === 'pf' ? pfCreature(n, seed, q) : otherCreature(land, seed, q), o.label);

@@ -281,6 +281,7 @@ html:not([data-keys]) .adv-sp-key::after, html:not([data-keys]) .adv-sp-declare 
 .adv-sp-end-best, .adv-sp-end-open { font-size: var(--adv-fs-l); font-weight: 700; }
 .adv-sp-end-open { color: var(--adv-gold); }
 .adv-sp-end-oni { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 700; color: var(--adv-gold); }
+.adv-sp-chunk { display: inline-block; word-break: keep-all; }   /* ことばの途中や、1字だけで折れない */
 .adv-sp-end-oni > .adv-art { flex: none; width: 44px; }
 .adv-sp-gain b { font-size: var(--adv-fs-xl); color: var(--adv-gold); }
 .adv-sp-end-acts { display: grid; gap: 12px; width: min(100%, 340px); margin-top: 16px; }

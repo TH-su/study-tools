@@ -19,7 +19,7 @@
 //            残すのは questionRef の形、同じ問題かどうかは questionKey で決める（ことわざは型が違っても見出しが同じなら1件）
 //            review では、出した問題でなく reviewDue で受け取った q を返す（core が作り直せず別の問題を出しても、元の1件が進むように）
 //     primes その数の素因数（同じ素数が2つなら2つ並べる＝core の q.factors）
-//     mode は 'ura'（ハード）・'oni'（鬼ハード。land は 'pf' だけ）もある。どちらも ちから（rating）は動かさない。鬼は、苦手な段（stats）とリベンジにも入れない
+//     mode は 'ura'（ハード）・'oni'（鬼ハード。land は 'pf' だけ）もある。どちらも ちから（rating）は動かさない（ハードでまちがえた問題は、リベンジで答えた時も動かさない）。鬼は、苦手な段（stats）とリベンジにも入れない
 //     primes・kira・marks は、解き方を見せた時（shown）は数えない。marks は「その印を持つ生き物だったか」の真偽
 //     card   ことわざの見出し。正解した時（first・retry）だけ札に数える
 //   {type:'runEnd', eid:'<runId>:end', mode:'stage'|'trial'|'tower'|'review', land, stage, floor, cleared, stars, climb, xp, firstCount, comboMax, ms}
@@ -37,7 +37,8 @@
 //   {type:'speedEnd', eid, mode:'vs', rival:0..7, strength, shards, won, stars, ms} ／ {…, mode:'solo', level:1..8, shards, ms}
 //     経験値はここで決める（vs は勝った時だけ）。solo も1日の回数と連続日数に数える（クエストの「1回 かとう」は vs だけ）
 //     strength（'easy'|'normal'|'hard'）は、勝った中でいちばん強い物を speed.rivals[i].beat に残す（ADV_SPEED.suggestStrength が読む。省いてもよい）
-//     strength 'oni'（鬼）の勝ち負けは tiers.speedOni にだけ残し、speed.rivals（wins・losses・stars・beat）は動かさない。初勝利のおまけも、鬼の初勝利で決める
+//     strength 'oni'（鬼）の勝ち負けは tiers.speedOni にだけ残し、speed.rivals（wins・losses・stars・beat）は動かさない。初勝利のおまけも、鬼の初勝利で決める。
+//       その相手に鬼で ONI_HALF_WINS（3）回勝った後の対戦は、経験値が半分（ふつうの強さの「★3の相手は半分」と同じ）
 //   {type:'chest', eid, land, stage, solved, xp}  ready のたからばこだけ開く。solved・xp は runSummary の cleared・xp（いっぱつの時だけ入り、クエストの「いっぱつ」も1つ進む）。chest では runEnd を送らない
 //   runEnd・speedEnd の後（塔が開いた出来事でも）、塔が開いていれば tower.floor を core の towerStartFloor(4つの国のちからの平均) まで引き上げる（下げない・rewards には出ない）
 //   経験値のうち、対戦・クエストの分には、相棒のちから（xpMul）をここで掛ける
@@ -82,10 +83,12 @@
 //     reason 'stars'  無ければ、同じ国の1つ手前（★3なら、もっと手前の★3でない所）。塔に続けて STUCK_AT 回届かなかった時も、★のいちばん少ないステージ
 //   行ける所が無ければ、元の行き先のまま。deps.without に国の名前の配列を渡すと、その国を行き先に選ばない（データの読めない国）
 // 回り道の材料は state.last が持つ: {land: 次に勧める国, run: 直前に終えた回 {mode,land,stage,cleared} か null, back: 回り道から戻る国 か '', towerFails: 塔に続けて届かなかった回数}
+// ONI_HALF_WINS → 鬼の対戦の経験値が半分になる、その相手に勝った回数（speedOniOf(state, i).wins がこの数から）
 // secrets(state) → {horn,tail,spot,eyes}（各 {open,count,need}。eyes の count は開いた数で、need は3） ／ NAME_MAX ／ SECRET_AT
 // STUCK_AT（続けて届かない時に「やさしい回」・ボスの練習を勧める回数）／ BOSS_ASSIST_AT（ボスの「やさしい回」を勧める回数）
 // DETOUR_AT・BOSS_DETOUR_AT（やさしい回でも続けて届かない時に、回り道を勧める回数。ふつうのステージ・ボス）
 // reviewDue(state, now, deps?) → 期限の来たリベンジ [{id,land,d,q,due,step}]
+//   ハードでまちがえた物には tier:'ura' が付く（ほかには項目が無い）。森の問題は q にも付けて渡す（core が hints:false を付けるため）
 //   q は core の questionRef の形。startRun へは questions: 一覧.map(r => r.q) で渡す
 // cardRank(card) → 0 まだ・1 銅・2 銀・3 金     rankName(state) → 腕前の呼び名
 // weakList(state) → {levels:[{land,d,n,first,rate}], reviews:[…]}（苦手な段は、いっぱつの割合の低い順）
@@ -118,6 +121,7 @@
   const RUN_MODES = ['stage', 'trial', 'tower', 'review'];
   const TIER_LANDS = { ura: LANDS, oni: ['pf'] };   // ハード・鬼ハードのある国
   const URA_OPEN_AT = 3, ONI_OPEN_AT = 2;           // ハードは、その国のふつうがこのステージまで開いたら。鬼は、森のハードのこのステージをクリアしたら
+  const ONI_HALF_WINS = 3;   // 鬼でこの回数勝った相手は、次から経験値が半分（弱い相手をくり返して稼げないように）
   const newLast = () => ({ land: 'pf', run: null, back: '', towerFails: 0 });
   // 並びの先頭が既定ではない。既定は newState にある
   const SETTINGS = {
@@ -313,7 +317,7 @@
       const q = readQuestion(core, r.land, r.q);
       if (!q || q.id !== r.id || seenIds.has(q.id)) return null;
       seenIds.add(q.id);
-      return { id: q.id, land: r.land, d: q.q.d, q: q.q, due: r.due, step: r.step };
+      return { id: q.id, land: r.land, d: q.q.d, q: q.q, due: r.due, step: r.step, ...hardMark(own(r, 'tier') === 'ura') };   // 知らない印は、印なしと同じ
     }).slice(-REVIEW_MAX);
 
     s.days = table(obj, 'days', '', isDay, (d, w) => {
@@ -413,9 +417,11 @@
   const isWhole = q => isKey(q.prompt, QUESTION_CHARS_MAX) && Number.isInteger(q.answer) && typeof q.hint === 'string'
     && Array.isArray(q.explain) && q.explain.every(x => typeof x === 'string');
 
-  function putReview(s, land, question, today) {
+  // ハードでまちがえた印。リベンジで答えても ちから を動かさない
+  const hardMark = on => (on ? { tier: 'ura' } : {});
+  function putReview(s, land, question, today, hard) {
     s.review = s.review.filter(r => r.id !== question.id);
-    s.review.push({ id: question.id, land, d: question.q.d, q: question.q, due: addDays(today, REVIEW_GAPS[0]), step: 0 });
+    s.review.push({ id: question.id, land, d: question.q.d, q: question.q, due: addDays(today, REVIEW_GAPS[0]), step: 0, ...hardMark(hard) });
     if (s.review.length > REVIEW_MAX) s.review = s.review.slice(-REVIEW_MAX);   // 前にある物ほど古い
   }
 
@@ -574,6 +580,7 @@
       const question = readQuestion(c.core, land, ev.q);
       if (!question && (review || !first)) return false;
 
+      const hard = ev.mode === 'ura' || (review && s.review.some(r => r.id === question.id && r.tier === 'ura'));
       day.solved += 1;
       if (first) day.first += 1;
       if (!oni) {   // 鬼の数は、いちばん上の段よりむずかしい。段の成績に混ぜない
@@ -581,9 +588,9 @@
         stat.n += 1;
         if (first) stat.first += 1;
       }
-      if (ev.mode !== 'chest' && !tier) s.rating[land] = c.core.updateRating(s.rating[land], first, ev.d);
+      if (ev.mode !== 'chest' && !tier && !hard) s.rating[land] = c.core.updateRating(s.rating[land], first, ev.d);
 
-      if (!first && !oni) putReview(s, land, question, c.today);
+      if (!first && !oni) putReview(s, land, question, c.today, hard);
       else if (first && review) stepReview(s, question.id, c.today, rewards);
       if (!shown) {   // 解き方を見せて次へ進んだ問題では、図鑑も印も進めない
         takePrimes(c, ev);
@@ -803,7 +810,7 @@
   function endSpeedOni(c, ev, won, xpOf) {
     const list = tiersOf(c).speedOni, rec = own(list, ev.rival) || (list[ev.rival] = { wins: 0, losses: 0 });
     endPlay(c, ev, true);
-    giveXp(c, boosted(c, xpOf({ rival: ev.rival, won, firstWin: won && rec.wins === 0, replayHalf: false, strength: 'oni' })));
+    giveXp(c, boosted(c, xpOf({ rival: ev.rival, won, firstWin: won && rec.wins === 0, replayHalf: rec.wins >= ONI_HALF_WINS, strength: 'oni' })));
     if (won) rec.wins += 1; else rec.losses += 1;
     countStreak(c);
     if (won) questAdd(c, 'speed1');
@@ -866,7 +873,7 @@
   }
   function reviewDue(state, now, deps) {
     const { s, today } = rolled(state, now, deps);
-    return dueOn(s, today);
+    return dueOn(s, today).map(r => (r.tier && r.land === 'pf' ? { ...r, q: { ...r.q, tier: r.tier } } : r));
   }
 
   // その国の次の行き先。つまずいている時は、やさしい回か練習先になる
@@ -990,7 +997,7 @@
 
   const api = {
     newState, validateState, dayKey, addDays, dayDiff, applyEvent,
-    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, tierStage, tierOpen, speedOniOf, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT
+    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, tierStage, tierOpen, speedOniOf, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, ONI_HALF_WINS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_STATE = api;

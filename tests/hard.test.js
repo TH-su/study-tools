@@ -340,23 +340,24 @@ test('speed 鬼: おてつき0・手かげんなし・ばらつき半分・350ms
       assert.deepEqual(SPEED.speedCpuPlan(viaJson(s)), plan, '同じ種なら同じ手');
     }
   }
-  assert.ok(SPEED.ONI_BASE.every((ms, i) => ms < SPEED.RIVALS[i].base * 0.8 && (i === 0 || ms < SPEED.ONI_BASE[i - 1])), 'つよめより速く、1人目から8人目へ速くなる');
+  assert.ok(SPEED.ONI_BASE.every((ms, i) => ms * 5 <= SPEED.RIVALS[i].base * 3 && (i === 0 || ms < SPEED.ONI_BASE[i - 1])), 'つよめ（base×0.8）の0.75倍より速く、1人目から8人目へ速くなる');
 });
 
-test('speed 鬼: 勝率の線（どの相手も、相手の基準との比で見る）と、つよめより低い事・見ない連打では勝てない事', async () => {
-  const { winRate, SPEED_LINES } = await import('./hard-rates.mjs');
+test('speed 鬼: 勝率の線（どの相手も、相手の基準との比で見る）と、つよめより低い事・わり算をしない手と 見ない連打では勝てない事', async () => {
+  const { winRate, SPEED_LINES, LAZY_HANDS } = await import('./hard-rates.mjs');
   SPEED.ONI_BASE.forEach((base, rival) => {
     for (const [k, low, high] of SPEED_LINES) { const v = winRate(rival, 'oni', base * k); assert.ok(v >= low && v <= high, `${rival} H×${k} ${v}`); }
     assert.ok(winRate(rival, 'oni', base) < winRate(rival, 'hard', base), String(rival));
+    for (const [name, hand, high] of LAZY_HANDS) if (high !== null) assert.ok(winRate(rival, 'oni', hand) <= high, `${rival} ${name}`);
   });
   const mash = (s, missed) => { const i = missed % (s.keys.length + 1); return [200, i < s.keys.length ? { type: 'tap', p: s.keys[i] } : { type: 'declare' }]; };
   for (let rival = 0; rival < 8; rival++) assert.ok(winRate(rival, 'oni', mash, 200) <= 0.10, `連打 ${rival}`);
 });
 
-test('speed 鬼の経験値: 勝った時は 今の式の1.5倍（切り捨て）・半分は無い・負けは0', () => {
+test('speed 鬼の経験値: 勝った時は 今の式の1.5倍・3回勝った後の半分は さらに 0.5倍（切り捨て）・負けは0', () => {
   for (let rival = 0; rival < 8; rival++) for (const firstWin of [true, false]) {
     const o = { mode: 'vs', rival, shards: 11, won: true, firstWin }, plain = SPEED.speedXp({ ...o, replayHalf: false });
-    for (const replayHalf of [true, false]) assert.equal(SPEED.speedXp({ ...o, replayHalf, strength: 'oni' }), Math.floor(plain * 1.5));
+    for (const replayHalf of [true, false]) assert.equal(SPEED.speedXp({ ...o, replayHalf, strength: 'oni' }), Math.floor(plain * 1.5 * (replayHalf ? 0.5 : 1)));
     assert.equal(SPEED.speedXp({ ...o, won: false, strength: 'oni' }), 0);
   }
 });
@@ -507,6 +508,60 @@ test('state: 鬼の対戦は tiers.speedOni だけに残る・初勝利の50は�
   assert.deepEqual([win.state.days[T0].quests.done, win.state.days[T0].plays, find(win, 'unlock').filter(u => u.what === 'rival')], [['speed1'], 2, []]);
 });
 
+test('state: 鬼の対戦は、同じ相手に3回勝った後（4回目の勝ちから）経験値が半分。負け・ほかの相手・ふつうの3つの強さは変わらない', () => {
+  assert.equal(STATE.ONI_HALF_WINS, 3);
+  const xp = r => (find(r, 'xp')[0] || { n: 0 }).n, full = Math.floor((10 * 6 + 30) * 1.5), got = [];
+  let s = opened();
+  for (const won of [true, false, true, false, true, false, true, true]) {
+    const wins = STATE.speedOniOf(s, 0).wins, r = apply(s, vs({ won }));
+    got.push([wins, xp(r)]);
+    s = r.state;
+  }
+  assert.deepEqual(got, [[0, full + 75], [1, 0], [1, full], [2, 0], [2, full], [3, 0], [3, Math.floor(full / 2)], [4, Math.floor(full / 2)]]);
+  assert.equal(STATE.summary(s, at(T0), D).tiers.speedOni[0].wins, 5);
+  assert.equal(xp(apply(s, vs({ rival: 1 }))), Math.floor((10 * 8 + 30 + 50) * 1.5), 'ほかの相手は満額');
+  for (const strength of ['easy', 'normal', 'hard']) assert.equal(xp(apply(s, vs({ strength }))), 10 * 6 + 30, strength);
+});
+
+test('state: ハードでまちがえた問題は、リベンジで3回成功しても・まちがえても「ちから」が動かない。ふつうの回からの物は動く', () => {
+  for (const mode of ['ura', 'stage']) for (const land of CORE.LANDS) {
+    const q = CORE.genQuestion(land, 11, CORE.makeRng(4), CTX);
+    let s = run(opened(), [answer({ mode, land, d: 11, solvedBy: R, q })]), day = T0;
+    const before = s.rating[land], hard = mode === 'ura', solve = solvedBy => {
+      day = STATE.addDays(day, 7);
+      const [item] = STATE.reviewDue(s, at(day), D);
+      const shown = CORE.questionFromRef(item.q, CORE.makeRng(1), CTX);
+      assert.equal(shown.hints, hard && land === 'pf' ? false : undefined, `${mode} ${land}`);
+      const r = apply(s, answer({ mode: 'review', land, d: item.d, solvedBy, q: item.q }), day);
+      assert.ok(r.applied);
+      s = r.state;
+      return r;
+    };
+    if (hard) assert.equal(before, 1, 'ハードの答えそのものでも動かない');
+    solve(R);
+    assert.deepEqual([s.review.length, s.review[0].step, s.review[0].tier, 'tier' in s.review[0].q], [1, 0, hard ? 'ura' : undefined, false], 'またまちがえても、印は残る');
+    solve(F); solve(F);
+    const last = solve(F);
+    assert.deepEqual([find(last, 'graduate').length, s.review], [1, []], '3回で卒業は、今までどおり');
+    if (hard) assert.equal(s.rating[land], before); else assert.ok(s.rating[land] > before);
+  }
+});
+
+test('state: リベンジの印は、保存して読み直しても残る・知らない値は印なし・ふつうの回でまちがえ直したら外れる・前の版が落としても壊れない', () => {
+  const q = CORE.genQuestion('pf', 9, CORE.makeRng(4), CTX), s = run(opened(), [answer({ d: 9, solvedBy: R, q })]), read = x => STATE.validateState(viaJson(x), D);
+  assert.deepEqual([read(s).fixed, read(s).state], [[], s]);
+  for (const tier of ['oni', '', 1, null, {}]) {
+    const odd = viaJson(s);
+    odd.review[0].tier = tier;
+    assert.deepEqual([read(odd).fixed, read(odd).state.review.length, 'tier' in read(odd).state.review[0]], [[], 1, false]);
+  }
+  assert.equal('tier' in run(s, [answer({ mode: 'stage', d: 9, solvedBy: R, q })]).review[0], false);
+  if (skip) return;
+  const old = before('state').validateState(viaJson(s), oldDeps());
+  assert.deepEqual([old.ok, old.fixed, old.state.review.length, 'tier' in old.state.review[0]], [true, [], 1, false]);
+  assert.deepEqual(read(old.state).fixed, []);
+});
+
 test('state: 形の合わないハード・鬼の出来事は、何も変えない', () => {
   const s = deepFreeze(opened());
   for (const ev of [end({ mode: 'oni', land: 'mul' }), end({ stage: 9 }), end({ stage: undefined }), end({ land: undefined }), end({ mode: 'oni', stage: 0 }), end({ mode: 'constructor' }),
@@ -590,6 +645,71 @@ test('store: 前の版の窓が tiers を消しても、開いている窓・開
     assert.deepEqual(saved(st).tiers, want, how);
     assert.equal(saved(st).days[T0].plays, oldSaves + 2, 'ほかの分は、消えも増えもしない');
   }
+});
+
+const TIERS = 'adv_tiers_v1';
+test('store: 前の版の窓が2回・3回保存して、控え（bak）からも消えた後でも、開き直すと鬼の記録が残る', { skip }, () => {
+  for (const oldSaves of [2, 3]) for (const day of [T0, '2026-12-26']) {
+    const st = STORE.memoryStorage(), a = tab(st);
+    good(a.commit(end({ mode: 'oni', stage: 1 }), at(T0)));
+    good(a.commit(end({ mode: 'oni', stage: 2 }), at(T0)));
+    const want = viaJson(a.get().tiers), old = oldTab(st);
+    for (let i = 0; i < oldSaves; i++) good(old.commit(gain(), at(day)));
+    assert.equal(['', '_bak'].some(k => 'tiers' in JSON.parse(st.getItem(MAIN + k))), false);
+    const now = tab(st);
+    assert.deepEqual([now.first.status, now.first.fixed, now.get().tiers], ['ok', [], want]);
+    good(now.commit(gain(), at(day)));
+    assert.deepEqual(saved(st).tiers, want);
+  }
+});
+
+test('store: 戻すのは、いちばん進んだ分。その日の始めの古い控えや、知らせを受けていない窓の古い分では戻さない', { skip }, () => {
+  const st = STORE.memoryStorage(), a = tab(st);
+  good(a.commit(end({ mode: 'oni', stage: 1 }), at(T0)));
+  const next = '2026-12-26';
+  good(a.commit(gain(), at(next)));   // その日の控え（day）に、鬼の1だけの記録が入る
+  const b = tab(st);
+  good(b.commit(end({ mode: 'oni', stage: 2 }), at(next)));
+  const want = viaJson(b.get().tiers), old = oldTab(st);
+  for (let i = 0; i < 3; i++) good(old.commit(gain(), at(next)));
+  assert.deepEqual(tab(st).get().tiers, want);
+  good(a.commit(gain(), at(next)));   // a は、鬼の2を知らない
+  assert.deepEqual([saved(st).tiers, JSON.parse(st.getItem(TIERS)).tiers], [want, want]);
+});
+
+test('store: ハード・鬼の控えは、最初から で消え、別の記録には使わない。壊れていれば知らせ、書けなくても遊べる', { skip }, () => {
+  const st = STORE.memoryStorage(), a = tab(st);
+  good(a.commit(gain(), at(T0)));
+  assert.equal(st.getItem(TIERS), null, 'ハード・鬼を遊ぶまでは作らない');
+  good(a.commit(end({ mode: 'oni' }), at(T0)));
+  const box = st.getItem(TIERS), old = oldTab(st);
+  assert.deepEqual(JSON.parse(box), { saveId: a.get().saveId, xp: a.get().xp, tiers: a.get().tiers });
+  for (let i = 0; i < 2; i++) good(old.commit(gain(), at(T0)));
+  for (const broken of ['{こわれた', 'null', '{}', JSON.stringify({ ...JSON.parse(box), tiers: 5 })]) {
+    st.setItem(TIERS, broken);
+    assert.deepEqual([tab(st).first.status, tab(st).first.fixed, 'tiers' in tab(st).get()], ['ok', ['tiers'], false], broken);
+  }
+  st.setItem(TIERS, box);
+  assert.ok(tab(st).get().tiers);
+  // 書けない時は、本体は保存できていて backup だけ false
+  const { setItem } = st, c = tab(st);
+  st.setItem = (k, v) => { if (k === TIERS) throw new Error('いっぱい'); setItem.call(st, k, v); };
+  assert.deepEqual([good(c.commit(end({ mode: 'oni', stage: 2 }), at(T0))).backup, saved(st).tiers.oni.pf.stages[2].clears], [false, 1]);
+  st.setItem = setItem;
+  // 最初から
+  good(c.replace(STATE.newState(at(T0), 'x', D), at(T0), 'reset'));
+  assert.equal(st.getItem(TIERS), null);
+  st.setItem(TIERS, box);   // 消せずに残っていても、番号の違う控えは使わない
+  good(c.commit(gain(), at(T0)));
+  assert.deepEqual(['tiers' in c.get(), 'tiers' in tab(st).get(), tab(st).first.fixed], [false, false, []]);
+});
+
+test('store: tiers のある記録を取り込んだ直後に、前の版の窓が2回保存しても残る', { skip }, () => {
+  const st = STORE.memoryStorage(), a = tab(st);
+  good(a.replace(run(opened(), [end({ mode: 'oni' })]), at(T0), 'import'));
+  const want = viaJson(a.get().tiers), old = oldTab(st);
+  for (let i = 0; i < 2; i++) good(old.commit(gain(), at(T0)));
+  assert.deepEqual(tab(st).get().tiers, want);
 });
 
 test('store: 最初から・入れかえ・取り込みの後は、前の tiers を戻さない', () => {

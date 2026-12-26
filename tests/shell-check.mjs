@@ -1125,7 +1125,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   }
   {
     const p = await open('', { storage: { adv_state_v1: hardRecord(...ONI) }, reduced: true, init: STUB_PLAY });
-    check('ホーム: ハードと鬼ハードの★', (await p.page.locator('.adv-land-tiers').allTextContents()).join() === 'ハード4鬼ハード0', await p.page.locator('.adv-land-tiers').allTextContents());
+    check('ホーム: ハードの★（まだ1回も終えていない鬼ハードは出さない）', (await p.page.locator('.adv-land-tiers').allTextContents()).join() === 'ハード4', await p.page.locator('.adv-land-tiers').allTextContents());
     await openMap(p, 'pf');
     await p.page.locator('.adv-tier[data-tier="ura"]').click();
     check('ハードの地図: クリア2・開いている1・とじている5', await tierOf(p) === 'ura' && await squares(p, 'done') === 2 && await squares(p, 'open') === 1 && await squares(p, 'locked') === 5);
@@ -1177,6 +1177,17 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await waitView(p, 'play');
     check('ハードを見ていても、ホームの主ボタンは ふつうのステージ', (await p.page.evaluate(() => window.played))[0].mode === 'stage', await p.page.evaluate(() => window.played));
     await p.close();
+  }
+  {
+    const p = await open('', { storage: { adv_state_v1: hardRecord(...URA) }, reduced: true });
+    await openMap(p, 'pf');
+    check('切り替え: 鬼ハードだけ鍵の時も、何がひらくかを言う', (await wordsOf(p, '.adv-tiers-lock')).includes(`ハードの ステージ${STATE.ONI_OPEN_AT}を クリアすると 鬼ハードが ひらくよ`), await wordsOf(p, '.adv-tiers-lock'));
+    await p.close();
+    const big = await open('', { width: 320, height: 640, fontScale: 2, storage: { adv_state_v1: hardRecord(...ONI, ['oni', 'pf', 1]) }, reduced: true });
+    await checkPage(big, 'ホーム ハードと鬼ハードの★ 文字200%');
+    const chips = await big.page.locator('.adv-land-tiers > span').evaluateAll(l => l.map(e => [e.textContent, Math.round(e.getBoundingClientRect().right), Math.round(e.closest('.adv-lands').getBoundingClientRect().right)]));
+    check('ホーム ★の札 文字200%: 2つとも国の行の中', chips.length === 2 && chips.every(([, right, edge]) => right <= edge), chips);
+    await big.close();
   }
   // 端末に残した値だけで決まる。知らない値・閉じている物は ふつうに戻す
   for (const [kept, list, want] of [['ura', URA, 'ura'], ['oni', URA, 'stage'], ['constructor', ONI, 'stage'], ['', ONI, 'stage']]) {

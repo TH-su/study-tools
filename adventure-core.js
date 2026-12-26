@@ -16,10 +16,10 @@
 //             t は問いの見出し（カードに数える物）、explain は正解の見出しの説明（sim・opp だけ t と違う）
 //   genOniQuestion(stage, rng, ctx) → q       鬼ハードの問題（stage は 1〜8）。形は pf と同じで d は 12。キーは 47 までの15個のまま、どの数もキーと「素数だ！」で解ける
 //             印が2つ付く: hints:false（下）と quiet:true（鬼の問題。pfAct が、割れる素数を教えず、連打を数えない）。hint はどの数でも同じ文
-//   q.hints が false の物は、目の数などで答えが分からない描き方にする（ADV_ART.creature の hints:false へそのまま渡す）。ハードの森と鬼だけに付き、ほかには項目が無い
+//   q.hints が false の物は、目の数などで答えが分からない描き方にする（ADV_ART.creature の hints:false へそのまま渡す）。ハードの森（そこからリベンジに入った物も）と鬼だけに付き、ほかには項目が無い
 //   questionKey(q) → 文字列                   同じ問題かどうかの印
 //   questionRef(q) → ref                      リベンジに残す形（pf {land,d,n}／kj {land,d,t,form}／mul・dl は問題そのもの）
-//   questionFromRef(ref, rng, ctx) → q か null（作り直せない時）
+//   questionFromRef(ref, rng, ctx) → q か null（作り直せない時）。ref に tier:'ura'（ハードでまちがえた森の問題の印。state の reviewDue が付ける）があれば hints:false を付ける
 //
 // ■ 判定
 //   pfStart(q) → st ／ pfAct(q, st, {type:'tap',p}|{type:'declare'}) → { st, result, hint }
@@ -676,7 +676,10 @@
   }
   // 保存から来る物なので、形の合わない物は null にする（段の無い問題を通すと経験値が数でなくなる）
   function questionFromRef(ref, rng, ctx) {
-    if (ref.land === 'pf') return pfFromRef(ref);
+    if (ref.land === 'pf') {
+      const q = pfFromRef(ref);
+      return q && ref.tier === 'ura' ? Object.assign(q, { hints: false }) : q;
+    }
     if (ref.land === 'kj') return kjFromRef(ref, rng, ctx);
     const isWhole = v => Number.isInteger(v) && v >= 0;
     const ok = (ref.land === 'mul' || ref.land === 'dl') && isWhole(ref.d) && ref.d >= 1 && ref.d <= MAX_D && isWhole(ref.answer) &&

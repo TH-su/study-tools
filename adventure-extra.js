@@ -142,13 +142,14 @@
 
   // ハード・鬼ハード・対戦の「鬼」の記録。終えた回数は、届かなかった回も数える
   function hardStats({ tiers }) {
-    const row = (name, t) => [name, t.open || t.plays ? `${t.plays}回` : 'まだ開いていません', `${t.cleared}/${root.ADV_CORE.RULES.STAGES}`, `${t.stars}/${t.starsMax}`];
+    const row = (name, l, t) => [[name + ' ', h('span', { class: 'adv-chunk' }, landName(l))], ...(t.open || t.plays ? [`${t.plays}回`, `${t.cleared}/${root.ADV_CORE.RULES.STAGES}`, `${t.stars}/${t.starsMax}`] : ['—', '—', '—'])];
     const open = tiers.speedOni.filter(r => r.open).length, sum = key => tiers.speedOni.reduce((n, r) => n + r[key], 0), played = sum('wins') + sum('losses');
     return h('section', {},
       h('h2', {}, 'ハードと鬼ハードの記録'),
       table('ハードと鬼ハードの、終えた回数・クリアしたステージ・★', ['遊び方', '終えた回数', 'クリア', '★'],
-        [...LANDS.map(l => row(`ハード ${landName(l)}`, tiers.ura[l])), row(`鬼ハード ${landName('pf')}`, tiers.oni.pf)]),
-      h('p', {}, open || played ? `素数スピードの「鬼」は、${played}回対戦して${sum('wins')}回勝ちました（勝った相手 ${tiers.speedOni.filter(r => r.wins > 0).length}人・いま選べる相手 ${open}人）。` : '素数スピードの「鬼」は、まだ開いていません。'));
+        [...LANDS.map(l => row('ハード', l, tiers.ura[l])), row('鬼ハード', 'pf', tiers.oni.pf)], 'adv-tbl--hard'),
+      h('p', { class: 'adv-note' }, '「—」は、まだ開いていない遊び方です。'),
+      h('p', {}, !open && !played ? '素数スピードの「鬼」は、まだ開いていません。' : !played ? `素数スピードの「鬼」は、まだ対戦していません（いま選べる相手 ${open}人）。` : `素数スピードの「鬼」は、${played}回対戦して${sum('wins')}回勝ちました（勝った相手 ${tiers.speedOni.filter(r => r.wins > 0).length}人・いま選べる相手 ${open}人）。`));
   }
   function hardRules() {
     const { stageRule, RULES } = root.ADV_CORE, { URA_OPEN_AT, ONI_OPEN_AT } = root.ADV_STATE;

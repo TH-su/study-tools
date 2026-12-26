@@ -9,6 +9,7 @@ import { runChecks, SIZES, SHORT, TINY } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const STORE = require('../adventure-store.js'), CORE = require('../adventure-core.js'), SPEED = require('../adventure-speed.js');
+const STATE = require('../adventure-state.js');
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const SCENES = ['speed-select', 'speed-lock', 'speed-match', 'speed-pause', 'speed-result', 'speed-lose'];
 const SEED = Number(process.env.SEED || 20261226);
@@ -985,6 +986,26 @@ await runChecks(async ({ open, check, checkPage, shot, inView, measure, settled 
     await p.page.evaluate(() => window.ADV_APP.go('speed'));
     check(name + ': 相手の札の印', (await p.page.locator('.adv-sp-tile').first().getAttribute('aria-label')).includes('鬼にも かった') === won);
     check(name + ': エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  // 鬼に決まった回数かった相手は、鬼の経験値も はんぶん（その1行）。回数は記録の部品が持つ
+  for (const extra of STATE.ONI_HALF_WINS ? [-1, 0] : []) {
+    const base = JSON.parse(record({ wins: [0], stars: 1 }).adv_state_v1), wins = STATE.ONI_HALF_WINS + extra;
+    let s = base;
+    for (let i = 0; i < wins; i++) s = STATE.applyEvent(s, { type: 'speedEnd', eid: 'oni:' + i, mode: 'vs', rival: 0, strength: 'oni', shards: 10, won: true, stars: 0, ms: 1000 }, Date.now()).state;
+    const p = await open('', { storage: { adv_state_v1: JSON.stringify(s) }, reduced: true });
+    await p.page.evaluate(() => window.ADV_APP.go('speed'));
+    await p.page.locator('.adv-sp-tile').first().click();
+    check(`鬼に ${wins}回: ふつうの強さでは はんぶんを言わない`, await p.page.locator('.adv-sp-half:visible').count() === 0);
+    await oniLevel(p).click();
+    const line = await p.page.locator('.adv-sp-half:visible').allTextContents();
+    check(`鬼に ${wins}回: はんぶんの文`, extra < 0 ? line.length === 0 : line.join() === `鬼に ${STATE.ONI_HALF_WINS}かい かった あいては けいけんち はんぶん`, line);
+    await p.close();
+  }
+  for (const [width, fontScale] of [[320, 1], [375, 1], [320, 2]]) {
+    const p = await open('#demo=speed-oni-result&still=1', { width, height: 640, fontScale });
+    const rows = await p.page.locator('.adv-sp-chunk').evaluate(e => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size; });
+    check(`鬼に かった しるしの文 ${width} 文字${fontScale * 100}%: 1字だけで折れない`, rows <= fontScale, rows);
     await p.close();
   }
 });

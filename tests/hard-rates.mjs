@@ -168,6 +168,16 @@ export function winRate(rival, strength, base, duels = DUELS) {
 }
 // 鬼の線。相手の反応の基準（ONI_BASE）の何倍の速さの人か → 勝率の [下, 上]
 export const SPEED_LINES = [[0.85, 0.85, 1], [1, 0.25, 0.60], [1.15, 0, 0.08]];
+// わり算をしない手（2・3・5 で割れるかだけを見る）。[名前, 手, 勝率の上（線の無い物は null）]
+const wait = [Infinity, { type: 'declare' }];
+const byLook = (ms, otherwise) => s => {
+  const p = [2, 3, 5].find(k => s.rem % k === 0);
+  return p ? [ms, { type: 'tap', p }] : otherwise(s.rem) ? [ms, { type: 'declare' }] : wait;
+};
+export const LAZY_HANDS = [
+  ['2・3・5 と 47までの素数だけ押す（1.3秒）', byLook(1300, rem => rem <= 47 && CORE.isPrime(rem)), 0.50],
+  ['2・3・5 以外は全部「素数だ！」（0.7秒）', byLook(700, () => true), null]
+];
 function speed() {
   const who = i => `${i + 1}人目`;
   table(`素数スピード「鬼」の勝率（1ます ${DUELS}戦・H は人の反応の基準 ms・倍率は相手の基準との比）`,
@@ -177,6 +187,11 @@ function speed() {
       const cells = SPEED_LINES.map(([k, low, high], n) => pct(rates[n]) + check(rates[n] >= low && rates[n] <= high, `素数スピード ${who(i)} H×${k} 鬼 ${pct(rates[n])}`));
       return [who(i), String(base), ...cells, pct(hard) + check(rates[1] < hard, `素数スピード ${who(i)} 鬼 ${pct(rates[1])} が つよめ ${pct(hard)} より低くない`)];
     }));
+  table('わり算をしない手の、鬼の勝率（1つ目は、どの相手でも 50% 以下。2つ目は大人の速さなので線は無い）', ['相手', ...LAZY_HANDS.map(([name]) => name)],
+    SPEED.ONI_BASE.map((_, i) => [who(i), ...LAZY_HANDS.map(([name, hand, high]) => {
+      const v = winRate(i, 'oni', hand);
+      return pct(v) + (high === null ? '' : check(v <= high, `素数スピード ${who(i)} ${name} 鬼 ${pct(v)}`));
+    })]));
   const bases = [1000, 1300, 1600];
   table('参考: 同じ速さの人の勝率（線は無い）', ['相手', ...bases.flatMap(h => [`H${h} つよめ`, `H${h} 鬼`])],
     SPEED.ONI_BASE.map((_, i) => [who(i), ...bases.flatMap(h => [pct(winRate(i, 'hard', h)), pct(winRate(i, 'oni', h))])]));

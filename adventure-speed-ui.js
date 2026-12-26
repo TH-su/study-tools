@@ -155,6 +155,9 @@
       ];
     }
     // 相手をえらび直すたびに、その相手に勧める強さから始める
+    // 経験値が はんぶんになる時の1行。ふつうの3つの強さは★3の相手、鬼は ONI_HALF_WINS 回 勝った相手
+    const HALF_WINS = root.ADV_STATE.ONI_HALF_WINS;
+    const halfLine = (i, oni) => (oni ? (HALF_WINS && oniOf(i).wins >= HALF_WINS ? `鬼に ${HALF_WINS}かい かった あいては けいけんち はんぶん` : null) : recordOf(i).stars === 3 ? '★3の あいては けいけんち はんぶん' : null);
     function strengthPicker(i, half) {
       const best = suggestFor(i), oni = oniOf(i), lockLine = '「鬼」は、1ど かつと ひらくよ';
       const buttons = Object.entries(LEVELS).map(([key, text]) => {
@@ -167,7 +170,8 @@
       function set(key) {
         strength = key;
         buttons.forEach((b, k) => b.setAttribute('aria-pressed', String(Object.keys(LEVELS)[k] === key)));
-        if (half) half.hidden = key === 'oni';   // 鬼の経験値は、★3の後も はんぶんに ならない
+        const line = halfLine(i, key === 'oni');
+        if (half) { half.textContent = line || ''; half.hidden = !line; }
         face.toggleAttribute('data-oni', key === 'oni');
         record.replaceChildren(...recordLine(i, key === 'oni'));
       }
@@ -197,7 +201,7 @@
     function heroActs(i) {
       if (!sum.unlocks.speed) return [h('button', { class: 'adv-btn adv-btn--main', onclick: () => { A.sfx('tap'); A.go('home'); } }, `ぼうけんで Lv${openLevel()}に なろう`)];
       if (!usable(i)) return [h('button', { class: 'adv-btn', onclick: () => { A.sfx('tap'); choose(openTo, true); } }, `${RIVALS[openTo].name}に いどむ`)];
-      const best = s.speed.soloBest[i + 1], half = recordOf(i).stars === 3 ? h('p', { class: 'adv-sp-half' }, '★3の あいては けいけんち はんぶん') : null;
+      const best = s.speed.soloBest[i + 1], half = halfLine(i, false) || halfLine(i, true) ? h('p', { class: 'adv-sp-half' }) : null;
       return [
         half,
         strengthPicker(i, half),
@@ -569,7 +573,7 @@
       if (state.n === null) return;
       const now1 = current(mood.creature, now()), feeling = now1 ? now1.value : 'idle';
       put('creature', `${state.questionNo}:${state.rem}:${feeling}`, () => {
-        const picture = A.art(ART.creature({ n: state.rem, seed: state.n, land: 'pf', mood: feeling, hints: S.RIVALS[no].hints })), old = creature.querySelector('.adv-art');
+        const picture = A.art(ART.creature({ n: state.rem, seed: state.n, land: 'pf', mood: feeling, hints: S.RIVALS[no].hints, flat: isOni(setup) })), old = creature.querySelector('.adv-art');
         if (old) old.replaceWith(picture); else creature.prepend(picture);
       });
     }
@@ -753,7 +757,7 @@
     const headline = !vs ? `${res.shards}こ とれた！` : won && oni ? ['鬼の ', h('span', { class: 'adv-sp-keep' }, `${name}に`), ' かった！！'] : won ? ['やった！ ', h('span', { class: 'adv-sp-keep' }, `${name}に`), ' かった！'] : loseWords(res.margin).head;
     const newBest = !vs && res.shards > best;
     const stars = won && !oni ? starRow(res.stars) : null, starCount = stars ? res.stars : 0;   // 鬼に★は無い
-    const crown = won && oni ? h('p', { class: 'adv-sp-end-oni' }, A.art(ART.oniMark()), A.rt('鬼に かった しるしが ついたよ')) : null;
+    const crown = won && oni ? h('p', { class: 'adv-sp-end-oni' }, A.art(ART.oniMark()), h('span', {}, A.rt('鬼に かった '), h('span', { class: 'adv-sp-chunk' }, 'しるしが ついたよ'))) : null;
     const me = h('span', { class: 'adv-sp-end-me' }, A.art(ART.companion(form, happy ? 'trick' : 'happy')));
     const it = h('span', { class: 'adv-sp-end-it' }, A.art(A.rivalArt(no, won ? 'sad' : 'happy')));
     const gain = !happy || xp === 0 ? null : h('p', { class: 'adv-sp-gain' }, 'けいけんち ', h('b', {}, `＋${xp}`));

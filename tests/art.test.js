@@ -63,6 +63,25 @@ test('21節 塔の番人: 大きさ3つ・気持ち4つ・国のボスと枠が�
   const boxOf = s => s.match(/viewBox="[^"]+"/)[0], main = s => bodyFill(s);
   for (const land of LANDS) { assert.equal(boxOf(ART.guard()), boxOf(ART.boss(land))); assert.notEqual(main(ART.guard()), main(ART.boss(land)), land); }
 });
+test('flat:true では、素数と合成数で、体の種類・体の高さ・目の高さの出方が同じ（片方にしか出ない値が無い）', () => {
+  const CORE = require('../adventure-core.js'), nums = Array.from({ length: 1600 }, (_, i) => CORE.genOniQuestion(i % 8 + 1, CORE.makeRng(i + 1), { recent: [] }).n);
+  const top = Math.max(...nums), isPrime = n => { for (let d = 2; d * d <= n; d++) if (n % d === 0) return false; return n > 1; };
+  const others = [...new Set(nums.filter(n => !isPrime(n)))].slice(0, 300), primes = [...new Set(nums.filter(isPrime))];
+  for (let n = 101; primes.length < 300; n += Math.ceil(top / 3000)) for (let k = n; ; k++) if (isPrime(k)) { if (!primes.includes(k)) primes.push(k); break; }
+  primes.length = 300;
+  assert.equal(others.length, 300);
+  const look = (n, flat) => {
+    const s = ART.creature({ n, land: 'pf', hints: false, flat }), d = s.match(/<path d="(M120 (\d+)C[^"]+)"/), v = d[1].match(/-?[\d.]+/g).map(Number);
+    return { top: v[1], middle: v[7], eye: Number(s.match(/adv-eye"><[a-z]+ [^>]*?cy="([\d.]+)"/)[1]) };   // middle は、いちばん太い所の高さ（体の種類ごとに決まった値）
+  };
+  const only = flat => ['top', 'middle', 'eye'].flatMap(key => {
+    const [a, b] = [primes, others].map(list => new Set(list.map(n => look(n, flat)[key])));
+    return [...[...a].filter(x => !b.has(x)), ...[...b].filter(x => !a.has(x))].map(x => `${key} ${x}`);
+  });
+  assert.deepEqual(only(true), []);
+  for (const cls of ['adv-horn', 'adv-tail', 'adv-spot', 'adv-glow']) assert.equal(count(ART.creature({ n: 30, land: 'pf', flat: true }), cls), 0, cls);
+  assert.ok(only(false).length > 0, 'flat の無い絵では分かれる（この確かめが違いを見つけられる事の裏づけ）');
+});
 test('鬼ハードの鬼: 気持ち4つ・国のボスや番人と枠が同じで、色が重ならない・顔だけの印', () => {
   const all = ['idle', 'hit', 'happy', 'sad'].map(mood => { const s = ART.oni({ mood }); checkSvg(s, `oni ${mood}`); return s; });
   assert.equal(new Set(all).size, 4);

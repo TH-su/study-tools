@@ -298,7 +298,8 @@ html[data-theme="night"] .adv-land-view { filter: brightness(.74) saturate(.9); 
 .adv-land-road i[data-boss] { flex-basis: 34px; }
 /* ハードと鬼ハードの★。開いた国だけ、4だん目に出る */
 .adv-land-tiers { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 3px; }
-.adv-land-tiers > span { display: inline-flex; align-items: center; gap: 4px; padding: 1px 10px; border-radius: 99px; background: var(--adv-land-deep); color: var(--adv-on-land); font-size: var(--adv-fs-s); font-weight: 700; line-height: 1.4; white-space: nowrap; }
+.adv-land-tiers > span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 4px; max-width: 100%; padding: 1px 10px; border-radius: min(99px, 1.1em); background: var(--adv-land-deep); color: var(--adv-on-land); font-size: var(--adv-fs-s); font-weight: 700; line-height: 1.4; }
+.adv-land-tiers > span > span { display: inline-flex; align-items: center; gap: 4px; }   /* ★と数は離れない */
 .adv-land-tiers .adv-inline { margin: 0; }
 .adv-land-stars { margin-left: auto; font-weight: 700; white-space: nowrap; }
 [aria-disabled="true"] .adv-land-mark { opacity: .5; }

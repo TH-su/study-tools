@@ -47,6 +47,8 @@ const press = (p, name) => p.page.getByRole('button', { name, exact: true }).cli
 async function skipIntro(p) {
   if (await p.page.locator('.adv-play-intro').count()) await p.page.locator('.adv-play-intro').click({ force: true });
 }
+// 問題が出た直後の手は、二度押しよけで数えない。画面のボタンを本当に押す時は自然に待つので、要るのはキーボードと、直に click() を呼ぶ時だけ
+const canAnswer = p => p.page.locator('.adv-view[data-hold]').waitFor({ state: 'detached' });
 // 今の問題に正しく答える
 async function solve(p) {
   const { run } = await session(p), { q } = run;
@@ -1172,6 +1174,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
   for (const ms of [352, 370, 400]) {
     const p = await open('', { storage: saved() });
     await go(p, { mode: 'stage', land: 'mul', stage: 1 });
+    await canAnswer(p);
     const left = await p.page.evaluate(async wait => {
       const key = k => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })), first = window.ADV_APP.session.get().run.q;
       for (const d of String(first.answer)) key(d);
@@ -1310,6 +1313,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
     await go(p, { mode: 'stage', land, stage: 1 });
     const KEYS = '1234567890qwert';
     for (let i = 0; i < 10 && await phase(p) !== 'result'; i++) {
+      await canAnswer(p);
       const { run } = await session(p), { q } = run;
       if (land === 'pf') {
         for (let { rem } = run.play; rem > 1;) {
@@ -1649,6 +1653,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
     check('鬼ハード: はじめの いのち', await lifeWords(p) === `いのち のこり ${rule.lives}こ`, await lifeWords(p));
     check('鬼ハード: まもり・いっぱつの丸・チャンスは出ない', await p.page.locator('.adv-play-shields, .adv-play-need, .adv-play-pips').count() === 0);
     const { run } = await session(p), bad = run.q.keys.find(k => run.q.n % k !== 0);
+    await canAnswer(p);
     await p.page.evaluate(k => { const b = document.querySelector(`[aria-label="${k}で わる"]`); b.click(); b.click(); b.click(); }, bad);
     check('鬼ハード: 同じキーの連打は おてつき1回だけ', await lifeWords(p) === `いのち のこり ${rule.lives - 1}こ`, await lifeWords(p));
     check('鬼ハード: のこりの いのちを言う', (await text(p)).includes(`いのち あと ${rule.lives - 1}こ！`) && await p.page.locator('.adv-play-lives i[data-broken]').count() === 1, await text(p));
@@ -1759,5 +1764,96 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
     await go(q, { mode, land: 'pf', stage: 1 });
     check(`${mode} 登場: 動きを控える時は出さない`, await q.page.locator('.adv-play-intro').count() === 0 && await phase(q) === 'ask');
     await q.close();
+  }
+  /* 二度押し: 「つぎへ」・「はじめる」・登場の絵・Enter の続きが、次に出た問題の1手目に入らない（いのち1つの鬼ハードは、その1手で終わる） */
+  const lastBoss = [...oniOpen, ...Array.from({ length: 7 }, (_, i) => cleared('oni', 'pf', i + 1))], BOSS = { mode: 'oni', land: 'pf', stage: 8 };
+  const unhurt = async (p, name) => {
+    const { run } = await session(p);
+    check(name, await phase(p) === 'ask' && run.play.mistakes === 0 && !run.play.taken.length && await lifeWords(p) === 'いのち のこり 1こ', [await phase(p), run.play, await lifeWords(p)]);
+  };
+  for (const width of [375, 1280]) for (const gap of [0, 200, 300]) {
+    const size = { width, height: width === 1280 ? 800 : 812 }, at = `二度押し ${width} ${gap}ms`;
+    const twice = async (p, x, y, times = 2) => { for (let i = 0; i < times; i++) { if (i) await p.page.waitForTimeout(gap); await p.page.mouse.click(x, y); } };
+    {
+      const p = await calm(saved(...lastBoss), size);
+      await go(p, BOSS);
+      await solve(p);
+      await p.page.waitForTimeout(380);
+      const b = await p.page.locator('.adv-play-acts .adv-btn--main').boundingBox();
+      await twice(p, b.x + b.width / 2, b.y + b.height / 2);
+      await unhurt(p, `${at}: つぎへ`);
+      await solve(p);
+      check(`${at}: 少し待てば答えられる`, (await session(p)).run.results.length === 2);
+      await p.page.waitForTimeout(380);
+      for (let i = 0; i < 2; i++) { if (i) await p.page.waitForTimeout(gap); await p.page.keyboard.press('Enter'); }
+      await unhurt(p, `${at}: Enter`);
+      noError(p, at);
+      await p.close();
+    }
+    for (const reduced of [true, false]) {
+      const p = await open('', { ...size, reduced, storage: saved(...lastBoss) });
+      await p.page.evaluate(() => { window.ADV_APP.showTier('oni'); window.ADV_APP.go('map', { land: 'pf' }); });
+      await p.page.locator('.adv-square[data-stage="8"] button').click();
+      const b = await p.page.locator('dialog .adv-btn--main').boundingBox();
+      await twice(p, b.x + b.width / 2, b.y + b.height / 2, 3);
+      await waitPhase(p, 'ask');
+      await unhurt(p, `${at}: はじめる 3回${reduced ? '（動きを控える）' : ''}`);
+      await p.close();
+    }
+    {
+      const p = await open('', { ...size, storage: saved(...lastBoss) });
+      await go(p, BOSS);
+      const b = await p.page.locator('.adv-play-declare').boundingBox();   // 登場の絵の下にある「素数だ！」の真上
+      await twice(p, b.x + b.width / 2, b.y + b.height / 2);
+      await unhurt(p, `${at}: 登場の絵`);
+      await p.close();
+    }
+  }
+  // 押し続けても、よけは1秒で終わる（いつまでも答えられない事は無い）
+  {
+    const p = await calm(saved());
+    await go(p, { mode: 'stage', land: 'mul', stage: 1 });
+    const took = await p.page.evaluate(async () => {
+      const from = performance.now();
+      while (document.querySelector('.adv-play-blank').textContent === '？' && performance.now() - from < 3000) { document.querySelector('.adv-play-digit').click(); await new Promise(f => setTimeout(f, 50)); }
+      return performance.now() - from;
+    });
+    check('押し続けても 1秒ほどで答えられる', took > 600 && took < 1500, took);
+    await p.close();
+  }
+  // ほかの国の答えも、出た直後は受け取らない
+  for (const [land, css] of [['mul', '.adv-play-digit'], ['dl', '.adv-play-digit'], ['kj', '.adv-play-choice']]) {
+    const p = await calm(saved(opened(land, 1)));
+    await go(p, { mode: 'stage', land, stage: 1 });
+    const early = await p.page.evaluate(c => { window.ADV_APP.go('play', window.ADV_APP.session.get().params); document.querySelectorAll(c).forEach(b => b.click()); return [document.querySelector('.adv-view').dataset.phase, window.ADV_APP.session.get().run.play.mistakes, document.querySelector('.adv-play-blank')?.textContent]; }, css);
+    check(`${land}: 出た直後の手は数えない`, early[0] === 'ask' && early[1] === 0 && (land === 'kj' || early[2] === '？'), early);
+    await p.close();
+  }
+  // ちからだめしの後の地図は、ハードを見ていた子でも ふつう
+  {
+    const p = await calm({ ...saved(...uraOpen('pf')), advcfg_tier: 'ura' });
+    await go(p, { mode: 'trial', land: 'pf', stage: 5 });
+    await press(p, 'やめる');
+    await p.page.locator('dialog .adv-btn').filter({ hasText: 'やめる' }).click();
+    await waitView(p, 'map');
+    check('ちからだめしの後の ちず: ふつうの地図', await p.page.locator('.adv-view').getAttribute('data-tier') === null);
+    await p.close();
+  }
+  // いのち: 残っているハートに割れ目の線は無い
+  {
+    const p = await open('#demo=battle-oni&still=1');
+    const parts = await p.page.locator('.adv-play-lives i').evaluateAll(l => l.map(i => [i.dataset.broken || '', i.querySelectorAll('path').length]));
+    check('いのち: 残りは1枚、割れた物だけ2枚', parts.every(([broken, n]) => n === (broken ? 2 : 1)) && parts.some(([broken]) => broken), parts);
+    await p.close();
+  }
+  // 鬼の登場: 決まりの文より上に炎が来ない（文が出ている間ずっと読める）
+  for (const size of [{ width: 320, height: 568 }, { width: 375, height: 812 }, TINY]) {
+    const p = await open('', { ...size, storage: saved(...oniOpen), init: () => document.addEventListener('DOMContentLoaded', () => { const fx = window.ADV_APP.fx, make = fx.burst; window.flames = []; fx.burst = (kind, x, y, o) => { if (kind === 'flame') window.flames.push(y - 165 * o.power); return make(kind, x, y, o); }; }, { once: true }) });
+    await go(p, { mode: 'oni', land: 'pf', stage: 1 });
+    await p.page.waitForTimeout(2300);
+    const got = await p.page.evaluate(() => ({ line: document.querySelector('.adv-play-intro > p').getBoundingClientRect().bottom, tops: window.flames }));
+    check(`鬼の登場 ${size.width}×${size.height}: 炎は決まりの文より下`, got.tops.length >= 4 && got.tops.every(y => y >= got.line), got);
+    if (shotDir) await shot(p, path.join(shotDir, `fix-flame-${size.width}x${size.height}.png`));
+    await p.close();
   }
 });
