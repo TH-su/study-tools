@@ -28,8 +28,9 @@ html[data-theme="night"] [data-land="guard"] { --adv-land-ink: #cabff5; --adv-gr
 /* ボスが後ろに立つ時は、上の札にかくれない高さをとる */
 .adv-play-scene[data-behind="boss"] { min-height: calc(7.6rem + min(62vw, 32vh)); }
 [data-phase="after"] .adv-play-scene:not([data-behind="boss"]) { min-height: clamp(170px, 26vh, 230px); }
-/* 問題が出た直後の、答えの手を捨てている間（adventure-play.js の hold） */
-.adv-view[data-hold] .adv-play-panel > * { pointer-events: none; }
+/* 問題が出た直後の、答えの手を受け取らない間（adventure-play.js の hold）。手を捨てた後だけ、受け取り始めるまで薄く見せる */
+.adv-view[data-hold="all"] .adv-play-panel > *, .adv-view[data-hold="send"] .adv-play-send { pointer-events: none; }
+.adv-view[data-hold="all"][data-dropped] .adv-play-panel button, .adv-view[data-hold="send"][data-dropped] .adv-play-send { opacity: .4; }
 .adv-play-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: center; width: min(100% - 24px, 560px); margin-inline: auto; padding: 12px 0 max(16px, env(safe-area-inset-bottom)); }
 
 /* ---------- 国ごとの遠くの景色（国の色を空に うすく重ねる） ---------- */

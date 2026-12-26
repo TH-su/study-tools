@@ -300,7 +300,7 @@
     h('ul', {}, HOW[land].lines.concat(chance, goal || []).map(t => h('li', {}, rt(t)))));
 
   /* ---------- 戦い ---------- */
-  const HOLD_MS = 400, HOLD_MAX_MS = 1000;   // 問題が出てから、答えの手を受け取り始めるまで。その間も押し続けている時は、のばして 最大 HOLD_MAX_MS
+  const HOLD_MS = 400, HOLD_MS_ONI = 600;   // 問題が出てから（その間に押されたら、最後の手から）この長さ 静かになるまで、答えの手を受け取らない。鬼ハードは1手で終わるので長め
   function battle(root, box, fresh) {
     const { runId, mode, params } = box, tally = box.tally = { ...newTally(), ...box.tally };   // 前の版のやりかけには、足した項目が無い
     let { run } = box;
@@ -357,7 +357,7 @@
       }
       if (wrote && !A.session.get()) return true;   // ほかのまどが終わらせた回。書けない端末では、やりかけが無くても遊んでいる途中
       return A.ask(A.quitText)
-        .then(yes => { if (yes) A.session.clear(); else hold(); return yes; });
+        .then(yes => { if (yes) A.session.clear(); else holdAgain(); return yes; });
     });
     function quit() {
       if (tally.ended) { finishUp(); return; }
@@ -371,7 +371,7 @@
     function tooLate() {
       A.session.clear();
       delete root.dataset.phase;
-      delete root.dataset.hold;
+      release();
       root.replaceChildren();
       notice(root, CHEST_OPENED.closed);
       const h1 = root.querySelector('h1');
@@ -395,28 +395,47 @@
       if (oni) return `いのちは あと ${livesLeft}こ（はじめは ${lives}こ）。おてつき 1回で 1こ われて、なくなると おしまい`;
       return `チャンスは ${C.MISS_LIMIT[ui.q.land]}回。 まちがえると ヒントが 出るよ`;
     };
-    const howTo = () => A.ask({ title: rt(`${landName(ui.q.land)}の あそびかた`), body: howBody(ui.q.land, chance(), goal()), ok: 'わかった', cancel: null }).then(hold);
+    const howTo = () => A.ask({ title: rt(`${landName(ui.q.land)}の あそびかた`), body: howBody(ui.q.land, chance(), goal()), ok: 'わかった', cancel: null }).then(holdAgain);
     // 「つぎへ」「はじめる」や登場の絵の二度押しが、次に出た問題の1手目に入らないよう、少しの間 答えの手を捨てる（いのち1つの鬼ハードでは、その1手で終わってしまう）
-    let holdNo = 0, heldAt = 0;
-    function hold() {
-      heldAt = performance.now();
-      holdFor(HOLD_MS);
+    // data-hold は受け取らない物: 'all' 答えのボタンの全部 ／ 'send' 数を打つ国の「こたえる」だけ。data-dropped は、手を捨てた後（CSS が薄く見せる）
+    let holdNo = 0;
+    function hold(what) {
+      root.dataset.hold = what;
+      delete root.dataset.dropped;
+      waitQuiet();
     }
-    function holdFor(ms) {
+    function waitQuiet() {
       const mine = ++holdNo;
-      root.dataset.hold = '1';
-      A.after(ms, () => { if (mine === holdNo) delete root.dataset.hold; });
+      A.after(oni ? HOLD_MS_ONI : HOLD_MS, () => { if (mine === holdNo) release(); });
     }
-    // よけの間に押された時は、続けて押すのが止むまで のばす（3回押しの3回目は、400ms を過ぎて届く）
-    function pressedInHold() {
-      if (root.dataset.hold) holdFor(Math.max(0, Math.min(HOLD_MS, heldAt + HOLD_MAX_MS - performance.now())));
+    function release() {
+      holdNo += 1;
+      delete root.dataset.hold;
+      delete root.dataset.dropped;
+    }
+    function drop() {
+      root.dataset.dropped = '1';
+      waitQuiet();
+    }
+    // 「あそびかた」「やめる」の窓を閉じた後。数を打つ国は、打ってあった数の続きをすぐ打てるように、「こたえる」だけをよける
+    function holdAgain() {
+      if (phase === 'ask') hold(['mul', 'dl'].includes(run.q.land) ? 'send' : 'all');
     }
     function canAnswer() {
       if (phase !== 'ask') return false;
-      pressedInHold();
-      return !root.dataset.hold;
+      if (!root.dataset.hold) return true;
+      drop();
+      return false;
     }
-    panel.addEventListener('pointerdown', pressedInHold);
+    // よけの間のボタンは CSS で押せなくしてあるので、押した場所で見分ける
+    panel.addEventListener('pointerdown', e => {
+      if (phase !== 'ask' || !root.dataset.hold) return;
+      const hit = [...panel.querySelectorAll(root.dataset.hold === 'send' ? '.adv-play-send' : 'button')].some(b => {
+        const r = b.getBoundingClientRect();
+        return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      });
+      if (hit) drop();
+    });
     // はじめての国は、1問目の前に1回だけ出す
     function teachOnce() {
       const { land } = ui.q;
@@ -555,7 +574,7 @@
       root.dataset.land = guard ? 'guard' : q.land;
       root.dataset.kind = q.land;
       root.dataset.phase = 'ask';
-      hold();
+      hold('all');
       ui = { q, play: run.play, seed: seedOf(q), foe: h('div', { class: 'adv-play-foe' }, h('span', { class: 'adv-play-size' })), combo: h('p', { class: 'adv-play-chip adv-play-combo' }), pips: h('p', { class: 'adv-play-chip' }), boss: h('div', { class: 'adv-play-boss' }), talk: h('div', { class: 'adv-play-talk' }) };
       ui.foe.firstChild.append(foeArt(q, run.play, 'idle'));
       ui.foe.style.setProperty('--adv-size', bodySize(q, run.play.rem));
@@ -702,15 +721,20 @@
       }
       const draw = () => { out.textContent = typed || '？'; out.dataset.empty = typed ? '0' : '1'; };
       draw();
-      const press = d => {
-        if (!canAnswer() || typed.length >= DIGITS_MAX) return;
+      // 数字は、とちゅうの けただけが入ると まちがいになる。キーボードの数字は いつも受け取り（「つぎへ」の二度押しは数字のキーにならない）、
+      // 画面のボタンは、1つ捨てたら静かになるまで全部捨てる。1字でも入ったら、もう捨てない
+      const canType = byKey => phase === 'ask' && (byKey || root.dataset.hold !== 'all' || canAnswer());
+      const press = (d, byKey) => {
+        if (!canType(byKey) || typed.length >= DIGITS_MAX) return;
+        release();
         typed = typed === '0' ? d : typed + d;
         A.sfx('tap');
         draw();
         foldScene();   // けたが増えると、式が2段になる事がある
       };
-      const erase = () => { if (canAnswer()) { typed = typed.slice(0, -1); A.sfx('tap'); draw(); } };
-      const send = () => {
+      const erase = byKey => { if (canType(byKey)) { typed = typed.slice(0, -1); A.sfx('tap'); draw(); } };
+      const send = byKey => {
+        if (byKey && !typed && root.dataset.hold) return;   // 「つぎへ」の Enter の二度押し
         if (!canAnswer()) return;
         const r = C.checkNumber(q, typed);
         if (r.empty) { speak(null, '数を 入れてから「こたえる」を おしてね'); foldScene(); A.say('数を 入れてから こたえてね'); move(out, SHAKE); return; }
@@ -722,12 +746,12 @@
         miss(q.hint, eq, `${tried} では ないみたい`);
       };
       const digit = d => h('button', { class: 'adv-btn adv-play-digit', onclick: () => press(d), onmousedown: stay }, d);
-      const keys = { Enter: send, Backspace: erase, Delete: erase };
-      for (const d of '0123456789') keys[d] = () => press(d);
+      const keys = { Enter: () => send(true), Backspace: () => erase(true), Delete: () => erase(true) };
+      for (const d of '0123456789') keys[d] = () => press(d, true);
       return {
         nodes: [eq, h('div', { class: 'adv-play-numbers' }, [...'123456789'].map(digit),
-          h('button', { class: 'adv-btn adv-play-digit', onclick: erase, onmousedown: stay }, 'けす'), digit('0'),
-          h('button', { class: 'adv-btn adv-btn--main adv-play-send', onclick: send, onmousedown: stay }, 'こたえる'))],
+          h('button', { class: 'adv-btn adv-play-digit', onclick: () => erase(), onmousedown: stay }, 'けす'), digit('0'),
+          h('button', { class: 'adv-btn adv-btn--main adv-play-send', onclick: () => send(), onmousedown: stay }, 'こたえる'))],
         keys, head: eq, words: filled(q, ' しかく ')
       };
     }
@@ -944,7 +968,7 @@
         phase = 'ask';
         off();
         box2.remove();
-        hold();
+        hold('all');
         clipScene();
         teachOnce();
       };

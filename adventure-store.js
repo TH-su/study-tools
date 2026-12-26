@@ -45,7 +45,8 @@
 // 前の版の窓は tiers（ハード・鬼の記録）を知らず、保存すると本体から消す（2回保存すると bak からも消える）。そのため tiers だけの控えを
 //   別の鍵（adv_tiers_v1）にも {saveId, xp, tiers} で置く。書くのは tiers のある記録を保存できた時。書けなければ commit の backup が false になる。
 //   open はこの控えと bak・day から、externalChange と commit はこの控えとこの窓が持つ分から戻す（state の keepTiers。同じ saveId の続きにだけ。
-//   本体へは次の commit で入る）。控えが壊れていて戻せなかった時は、open の fixed に 'tiers' が入る
+//   本体へは次の commit で入る）。控えが壊れていて戻せなかった時は、open の fixed に 'tiers' が入る。
+//   壊れた控えは、その時に adv_tiers_v1_corrupt_<時刻> へ退避して片づけるので、知らせるのは1回だけ（退避できない端末では片づけず、次に開いた時も知らせる）
 // PREV_KEEP → 置き換える前の版（prev）を残す数。いま 8
 // memoryStorage() → 外へ何も書かない storage（見本・試験用）
 (function (root) {
@@ -54,6 +55,7 @@
   const MAIN = 'adv_state_v1';
   const BAK = MAIN + '_bak', DAY = MAIN + '_day';
   const TIERS = 'adv_tiers_v1';    // ハード・鬼の記録の控え {saveId, xp, tiers}
+  const TIERS_CORRUPT = TIERS + '_corrupt_';
   const TIMES = MAIN + '_times';   // bak・day を取った時刻 {bak, day}
   const PREV = MAIN + '_prev_', CORRUPT = MAIN + '_corrupt_';
   const PREV_KEEP = 8, CORRUPT_KEEP = 3;
@@ -205,7 +207,10 @@
       const cur = parse(main.text);
       if (cur.kind === 'ok') {
         const s = withTiers(cur.state, null, [bak.text, read(DAY).text]);
-        return result('ok', s, !s.tiers && tiersCopy(s).broken ? [...cur.fixed, 'tiers'] : cur.fixed);
+        const { broken, text } = tiersCopy(s);
+        if (s.tiers || !broken) return result('ok', s, cur.fixed);   // tiers のある記録なら、次の保存で控えも書き直される
+        if (keep(TIERS_CORRUPT, text, now, CORRUPT_KEEP)) remove(TIERS);
+        return result('ok', s, [...cur.fixed, 'tiers']);
       }
       if (cur.kind === 'newer') return result('newer', null);
 
@@ -236,11 +241,11 @@
       try {
         box = JSON.parse(text);
       } catch (e) {
-        return { state: null, broken: true };
+        return { state: null, broken: true, text };
       }
-      if (!box || typeof box.saveId !== 'string' || !Number.isFinite(box.xp)) return { state: null, broken: true };
+      if (!box || typeof box.saveId !== 'string' || !Number.isFinite(box.xp)) return { state: null, broken: true, text };
       const { tiers } = stateOf(deps).validateState({ ...s, tiers: box.tiers }, deps).state;
-      return tiers ? { state: { saveId: box.saveId, xp: box.xp, tiers }, broken: false } : { state: null, broken: true };
+      return tiers ? { state: { saveId: box.saveId, xp: box.xp, tiers }, broken: false } : { state: null, broken: true, text };
     }
     // 今の記録の tiers を控える。tiers の無い記録に置き換えた時は、前の控えを消す
     const keepTiersCopy = s => (s.tiers ? write(TIERS, JSON.stringify({ saveId: s.saveId, xp: s.xp, tiers: s.tiers })) : remove(TIERS));

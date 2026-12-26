@@ -51,6 +51,7 @@ async function skipIntro(p) {
 const canAnswer = p => p.page.locator('.adv-view[data-hold]').waitFor({ state: 'detached' });
 // 今の問題に正しく答える
 async function solve(p) {
+  await canAnswer(p);
   const { run } = await session(p), { q } = run;
   if (q.land === 'pf') {
     let { rem } = run.play;
@@ -69,6 +70,7 @@ async function solve(p) {
 }
 // 今の問題を1回まちがえる
 async function slip(p) {
+  await canAnswer(p);
   const { run } = await session(p), { q } = run;
   if (q.land === 'pf') {
     const bad = q.keys.find(k => run.play.rem % k !== 0);
@@ -1174,7 +1176,6 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
   for (const ms of [352, 370, 400]) {
     const p = await open('', { storage: saved() });
     await go(p, { mode: 'stage', land: 'mul', stage: 1 });
-    await canAnswer(p);
     const left = await p.page.evaluate(async wait => {
       const key = k => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })), first = window.ADV_APP.session.get().run.q;
       for (const d of String(first.answer)) key(d);
@@ -1809,16 +1810,113 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
       await p.close();
     }
   }
-  // 押し続けても、よけは1秒で終わる（いつまでも答えられない事は無い）
+  // もっと長い連打。何回押しても入らない（鬼のボス・いのち1つ）
+  for (const reduced of [true, false]) for (const gap of [120, 180, 250, 330]) {
+    const burst = async (p, css, times) => { const b = await p.page.locator(css).boundingBox(); for (let i = 0; i < times; i++) { if (i) await p.page.waitForTimeout(gap); await p.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); } };
+    const at = `連打 ${gap}ms${reduced ? '（動きを控える）' : ''}`;
+    for (const times of [5, 8]) {
+      const p = await open('', { reduced, storage: saved(...lastBoss) });
+      await p.page.evaluate(() => { window.ADV_APP.showTier('oni'); window.ADV_APP.go('map', { land: 'pf' }); });
+      await p.page.locator('.adv-square[data-stage="8"] button').click();
+      await burst(p, 'dialog .adv-btn--main', times);
+      await waitPhase(p, 'ask');
+      await unhurt(p, `${at}: はじめる ${times}回`);
+      await p.close();
+    }
+    if (!reduced) for (const times of [6, 8]) {
+      const p = await open('', { storage: saved(...lastBoss) });
+      await go(p, BOSS);
+      await burst(p, '.adv-play-declare', times);
+      await unhurt(p, `${at}: 登場の絵 ${times}回`);
+      await solve(p);
+      check(`${at}: 止めれば答えられる`, (await session(p)).run.results.length === 1);
+      await p.close();
+    }
+  }
+  // 「つぎへ」の二度押し。鬼ハードは 0.6秒・ほかは 0.4秒 静かになるまで。待ちは少し長めにずれるので、画面に届いた間を測り、境目を越えた回は数えずに やり直す
+  for (const [params, limit, gaps] of [[BOSS, 600, [0, 200, 300, 400, 450, 550]], ...[['ura', 'pf'], ['stage', 'pf'], ['stage', 'mul'], ['stage', 'kj']].map(([mode, land]) => [{ mode, land, stage: 1 }, 400, [0, 200, 300, 370]])]) {
+    const p = await calm(saved(...lastBoss));
+    await p.page.evaluate(() => { window.downs = []; window.addEventListener('pointerdown', () => window.downs.push(performance.now()), true); });
+    for (const gap of gaps) {
+      let real = Infinity;
+      for (let i = 0; i < 8 && real >= limit; i++) {
+        await go(p, params);
+        await solve(p);
+        await p.page.waitForTimeout(380);
+        const b = await p.page.locator('.adv-play-acts .adv-btn--main').boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+        await p.page.mouse.click(x, y);
+        if (gap) await p.page.waitForTimeout(gap);
+        await p.page.mouse.click(x, y);
+        real = await p.page.evaluate(() => window.downs.at(-1) - window.downs.at(-2));
+      }
+      const { play } = (await session(p)).run, typed = await p.page.evaluate(() => document.querySelector('.adv-play-blank')?.textContent);
+      check(`つぎへ 2回 ${params.mode} ${params.land} ${gap}ms: 次の問題に入らない`, real < limit && await phase(p) === 'ask' && play.mistakes === 0 && !(play.taken || []).length && (typed === undefined || typed === '？'), [real, await phase(p), play, typed]);
+    }
+    noError(p, `つぎへ 2回 ${params.mode} ${params.land}`);
+    await p.close();
+  }
+  // 数を打つ国: 出た直後から打っても、とちゅうの けただけが入って まちがいになる事が無い
   {
-    const p = await calm(saved());
-    await go(p, { mode: 'stage', land: 'mul', stage: 1 });
-    const took = await p.page.evaluate(async () => {
-      const from = performance.now();
-      while (document.querySelector('.adv-play-blank').textContent === '？' && performance.now() - from < 3000) { document.querySelector('.adv-play-digit').click(); await new Promise(f => setTimeout(f, 50)); }
-      return performance.now() - from;
+    const quiz = {};   // けた数 → 問題
+    for (const mode of ['stage', 'ura']) for (let i = 1; i < 4000 && [2, 3, 4].some(n => !quiz[mode + n]); i++) {
+      const stage = i % 7 + 1, { q } = CORE.runNextQuestion(CORE.startRun({ mode, land: 'mul', stage, level: 1 }), CORE.makeRng(i), { kotowaza: [], recent: [] }), key = mode + String(q.answer).length;
+      if (!quiz[key]) quiz[key] = { q, params: { mode, land: 'mul', stage } };
+    }
+    const p = await calm(saved(opened('mul', 8), ...uraOpen('mul'), ...Array.from({ length: 6 }, (_, i) => cleared('ura', 'mul', i + 1))));
+    const tried = { right: 0, none: 0 }, typedAs = {};
+    const bad = [];
+    const outcome = async name => {
+      await p.page.waitForTimeout(60);
+      const { run } = await session(p), after = await phase(p) === 'after', blank = await p.page.evaluate(() => document.querySelector('.adv-play-blank')?.textContent);
+      if (after && run.results.length === 1 && run.results[0].solvedBy === 'first') tried.right += 1;
+      else if (!after && run.play.mistakes === 0 && blank === '？') tried.none += 1;
+      else bad.push([name, run.play, blank]);
+    };
+    for (const [key, one] of Object.entries(quiz)) for (const byKey of [true, false]) for (const from of byKey ? [150, 300] : [150, 300, 420]) for (const gap of byKey ? [150, 350] : [150, 250, 350]) {
+      await place(p, one);
+      const letters = [...String(one.q.answer)];
+      const spots = byKey ? [] : await p.page.evaluate(l => [...l, 'こたえる'].map(t => { const r = [...document.querySelectorAll('.adv-play-numbers button')].find(b => b.textContent === t).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }), letters);
+      await p.page.evaluate(() => window.ADV_APP.go('play', { ...window.ADV_APP.session.get().params, resume: true }));   // ここで 問題が出る
+      await p.page.waitForTimeout(from);
+      for (const [i, one2] of [...letters, 'Enter'].entries()) { if (i) await p.page.waitForTimeout(gap); if (byKey) await p.page.keyboard.press(one2); else await p.page.mouse.click(...spots[i]); }
+      const was = tried.right;
+      await outcome(`${key}けた ${byKey ? 'キー' : '画面'} ${from}ms から ${gap}ms おき`);
+      if (byKey) typedAs[tried.right > was ? 'ok' : 'ng'] = (typedAs[tried.right > was ? 'ok' : 'ng'] || 0) + 1;
+    }
+    check('数を打つ国 出た直後から打つ: 2〜4けたの問題がそろった', Object.keys(quiz).length === 6, Object.keys(quiz));
+    check('数を打つ国 出た直後から打つ: 正解か、全部捨てたかだけ（まちがい0）', bad.length === 0 && tried.right > 0 && tried.none > 0, [tried, bad.slice(0, 5)]);
+    check('数を打つ国 出た直後から打つ: キーボードは全部 正解になる', !typedAs.ng && typedAs.ok > 0, typedAs);
+    // 窓を閉じた後、打ってあった数の続きをすぐ打てる。「こたえる」の二度押しだけをよける
+    for (const [open2, close] of [['やめる', 'つづける'], ['あそびかた', 'わかった']]) for (const byKey of [true, false]) {
+      const { q, params } = quiz.ura4, letters = [...String(q.answer)];
+      await place(p, { q, params });
+      await canAnswer(p);
+      for (const d of letters.slice(0, 2)) await p.page.keyboard.press(d);
+      await press(p, open2);
+      const spots = await p.page.evaluate(l => l.map(t => { const r = [...document.querySelectorAll('.adv-play-numbers button')].find(b => b.textContent === t).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }), letters.slice(2));
+      await p.page.locator('dialog').getByRole('button', { name: close, exact: true }).click();
+      for (const [i, d] of letters.slice(2).entries()) if (byKey) await p.page.keyboard.press(d); else await p.page.mouse.click(...spots[i]);
+      await press(p, 'こたえる');
+      check(`数を打つ国 「${open2}」を閉じてすぐ続きを打つ（${byKey ? 'キー' : '画面'}）: 正解`, await phase(p) === 'after' && (await session(p)).run.results[0].solvedBy === 'first', (await session(p)).run.play);
+    }
+    noError(p, '数を打つ国 出た直後');
+    await p.close();
+  }
+  // 手を捨てた後だけ、答えのボタンが薄くなる
+  for (const reduced of [true, false]) {
+    const p = await open('', { reduced, storage: saved() });
+    await go(p, { mode: 'stage', land: 'pf', stage: 1 });
+    const seen = await p.page.evaluate(async () => {
+      const look = () => Number(getComputedStyle(document.querySelector('.adv-play-key')).opacity), wait = ms => new Promise(f => setTimeout(f, ms));
+      const again = () => window.ADV_APP.go('play', window.ADV_APP.session.get().params);
+      again();
+      const fresh = [look()]; await wait(200); fresh.push(look()); await wait(300); fresh.push(look());
+      again();
+      document.querySelector('.adv-play-key').click(); await wait(60);
+      const dim = look(); await wait(600);
+      return { fresh, dim, end: look(), hold: 'hold' in document.querySelector('.adv-view').dataset };
     });
-    check('押し続けても 1秒ほどで答えられる', took > 600 && took < 1500, took);
+    check(`捨てた後だけ薄い${reduced ? '（動きを控える）' : ''}`, seen.fresh.every(o => o === 1) && seen.dim < 0.6 && seen.end === 1 && !seen.hold, seen);
     await p.close();
   }
   // ほかの国の答えも、出た直後は受け取らない

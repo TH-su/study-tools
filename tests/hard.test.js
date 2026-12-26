@@ -687,7 +687,8 @@ test('store: ハード・鬼の控えは、最初から で消え、別の記録
   for (let i = 0; i < 2; i++) good(old.commit(gain(), at(T0)));
   for (const broken of ['{こわれた', 'null', '{}', JSON.stringify({ ...JSON.parse(box), tiers: 5 })]) {
     st.setItem(TIERS, broken);
-    assert.deepEqual([tab(st).first.status, tab(st).first.fixed, 'tiers' in tab(st).get()], ['ok', ['tiers'], false], broken);
+    const { first } = tab(st);
+    assert.deepEqual([first.status, first.fixed, 'tiers' in first.state], ['ok', ['tiers'], false], broken);
   }
   st.setItem(TIERS, box);
   assert.ok(tab(st).get().tiers);
@@ -702,6 +703,36 @@ test('store: ハード・鬼の控えは、最初から で消え、別の記録
   st.setItem(TIERS, box);   // 消せずに残っていても、番号の違う控えは使わない
   good(c.commit(gain(), at(T0)));
   assert.deepEqual(['tiers' in c.get(), 'tiers' in tab(st).get(), tab(st).first.fixed], [false, false, []]);
+});
+
+test('store: 読めないハード・鬼の控えは、1回だけ知らせて退避する。退避できない時は残して遊べる。読める控えは消えない', () => {
+  const start = () => { const st = STORE.memoryStorage(); good(tab(st).commit(gain(), at(T0))); return st; };
+  const put = Array.from({ length: 20 }, (_, i) => i), moved = st => put.map(i => st.key(i)).filter(k => k && k.startsWith(TIERS + '_corrupt_')).map(k => st.getItem(k));
+  for (const text of ['{x', 'null', '[]', '', JSON.stringify({ saveId: 'a', xp: 0, tiers: 'x' })]) {
+    const st = start(), main = st.getItem(MAIN);
+    st.setItem(TIERS, text);
+    assert.deepEqual(tab(st).first.fixed, ['tiers'], text);
+    assert.deepEqual([st.getItem(TIERS), moved(st), st.getItem(MAIN)], [null, [text], main]);
+    const again = tab(st);
+    assert.deepEqual([again.first.status, again.first.fixed], ['ok', []], text);
+    good(again.commit(end({ mode: 'oni' }), at(T0)));
+    assert.deepEqual(JSON.parse(st.getItem(TIERS)).tiers, again.get().tiers, '片づけた後も、控えは普通に作れる');
+
+    const full = start(), { setItem } = full;
+    full.setItem(TIERS, text);
+    full.setItem = () => { throw new Error('いっぱい'); };
+    const stuck = tab(full);
+    assert.deepEqual([stuck.first.status, stuck.first.fixed, full.getItem(TIERS)], ['ok', ['tiers'], text]);
+    full.setItem = setItem;
+    good(stuck.commit(gain(), at(T0)));
+  }
+  // 読める控えは、別の記録の物・今より経験値の多い物でも そのまま
+  const st = start(), { saveId } = tab(st).get(), { tiers } = run(opened(), [end({ mode: 'oni' })]);
+  for (const box of [{ saveId: 'other', xp: 0, tiers }, { saveId, xp: 99999, tiers }, { saveId, xp: 0, tiers }]) {
+    const text = JSON.stringify(box);
+    st.setItem(TIERS, text);
+    assert.deepEqual([tab(st).first.fixed, st.getItem(TIERS), 'tiers' in tab(st).get()], [[], text, box.saveId === saveId && box.xp === 0]);
+  }
 });
 
 test('store: tiers のある記録を取り込んだ直後に、前の版の窓が2回保存しても残る', { skip }, () => {
