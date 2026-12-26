@@ -33,6 +33,7 @@ button{font:inherit;color:inherit}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .topbar h1{font-size:1.35rem;margin:0}
 .back{color:var(--accent);text-decoration:none;font-size:.9rem;min-height:44px;display:inline-flex;align-items:center}
+.advlink{margin:-4px 0 8px;text-align:right}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--shadow);margin-bottom:14px}
 .card h2{margin:0 0 6px;font-size:1.1rem}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
@@ -1078,6 +1079,7 @@ function renderHome(){
   const L=levelOf(state.xp),lo=need(L),hi=need(L+1),pct=Math.round((state.xp-lo)/(hi-lo)*100);
   const st=streakInfo(),due=dueReviews().length,rk=rankOf(diff),nCards=Object.keys(state.cards).length,taB=state.ta[diff].best;
   let h=`<div class="topbar"><h1>分配法則ラボ</h1><a class="back" href="./index.html">← 学習ツールの入口</a></div>`;
+  h+=`<p class="advlink"><a class="back" href="./adventure.html">🗺️ 冒険モードで あそぶ</a></p>`;
   h+=`<section class="card" aria-label="レベルと連続日数"><div class="row" style="justify-content:space-between"><div class="lv"><span>レベル</span><b>${L}</b><span class="chip">${esc(titleOf(L))}</span></div>
     <div class="streak">🔥 ${st.count}日れんぞく</div></div>
     <div class="row" style="margin-top:8px"><div class="bar" role="progressbar" aria-label="つぎのレベルまで" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div><span class="muted">あと ${hi-state.xp} 点</span></div>

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>絵と演出の見本 — 冒険モード（検品用）</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{--bg:#fffdf7;--ink:#1b2440;--sub:#4a5474;--line:#d9d3c2;--btn:#ffffff}
+  body.night{--bg:#101830;--ink:#f2f4ff;--sub:#c0c8e6;--line:#34406a;--btn:#1b2547}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Maru Gothic ProN","Hiragino Kaku Gothic ProN","BIZ UDPGothic","Yu Gothic",sans-serif;font-variant-numeric:tabular-nums}
+  main{max-width:1240px;margin:0 auto;padding:24px 20px 64px}
+  h1{font-size:30px;line-height:1.3;margin:0 0 4px}
+  h2{font-size:21px;margin:44px 0 10px;padding-top:14px;border-top:1px solid var(--line)}
+  h3{font-size:16px;margin:16px 0 8px;color:var(--sub)}
+  p{margin:0 0 12px;color:var(--sub)}
+  .row{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px 12px}
+  .row.big{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+  .row.small{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
+  figure{margin:0;text-align:center}
+  figure svg{display:block;width:100%;height:auto}
+  figcaption{font-size:15px;color:var(--sub);line-height:1.4;overflow-wrap:anywhere}
+  .buttons{display:flex;flex-wrap:wrap;gap:8px}
+  button{min-height:44px;min-width:44px;padding:6px 14px;border:2px solid var(--sub);border-radius:12px;background:var(--btn);color:var(--ink);font:inherit;cursor:pointer}
+  button:focus-visible{outline:3px solid #e0a100;outline-offset:2px}
+  button[aria-pressed="true"]{border-color:#1f7a4d;background:#1f7a4d;color:#fff}
+  .fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9}
+</style>
+</head>
+<body>
+<main>
+  <h1>絵と演出の見本</h1>
+  <p>冒険モードの検品用のページです。遊びの記録には触りません。</p>
+  <div class="buttons" id="controls"></div>
+  <div id="sheets"></div>
+</main>
+<canvas class="fx" id="fx" aria-hidden="true"></canvas>
+<script src="../adventure-art.js"></script>
+<script src="../adventure-fx.js"></script>
+<script src="art-demo.js"></script>
+</body>
+</html>

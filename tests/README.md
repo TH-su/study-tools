@@ -1,0 +1,94 @@
+# 冒険モードの試験
+
+Node.js だけで動く（npm の追加は無し）。リポジトリの一番上のフォルダで回す。
+
+```
+node --test tests/*.test.js
+```
+
+1つだけ回す時は `node --test tests/core.test.js` のようにファイルを書く。
+
+| ファイル | 確かめる物 |
+|---|---|
+| `core.test.js` | 出題（4教科×12段×各2000問・ことわざは309件×全部の型も）・判定・経験値とレベル・ちから・ステージの進行（`adventure-core.js`） |
+| `kotowaza.test.js` | `kotowaza-data.js` が辞典（`kotowaza-jiten.html`）の写しとして新しいか・件数と形 |
+
+ほかの `*.test.js` は、名前と同じ部品（`adventure-<名前>.js`）の試験。
+
+## 画面の確かめ
+
+本物の Chrome で画面を開き、押して、測る。リポジトリの一番上のフォルダで回す。
+
+```
+node tests/e2e.mjs
+```
+
+一部だけ回す時は `node tests/e2e.mjs play entry` のように名前を並べるか、`node tests/entry-check.mjs` のようにファイルを直に回す。
+
+| ファイル | 見る物・役目 |
+|---|---|
+| `e2e.mjs` | 下の5つの `*-check.mjs` を順に回し、合否をまとめて出す |
+| `shell-check.mjs` | 殻（ホーム・地図・はじめての案内・ごほうび・記録を読めない時） |
+| `play-check.mjs` | 戦いの画面（4つの国・ボス・解説・結果・たからばこ・ちからだめし・塔・リベンジ） |
+| `speed-check.mjs` | 素数スピード（相手えらび・対戦・結果・ひとり） |
+| `extra-check.mjs` | 図鑑・むげんの塔の入口・せってい・おうちの方へ |
+| `entry-check.mjs` | 今あるアプリ（`index.html`・`prime-factorization.html`・`distributive-law.html`）から冒険モードへ入るリンクと、今までの動きが変わっていない事 |
+| `lib.mjs` | 共通の道具（Chrome の始めと片づけ・横のはみ出しと押す所の大きさの測り・合否の数え・動きが終わるのを待つ `settled`）。使い方はファイルの頭 |
+| `serve.mjs` | 試験用の配信。127.0.0.1 の空いている番号で配る。`node tests/serve.mjs` で URL を1行出し、Ctrl-C で止まる |
+
+- 要る物: Google Chrome、`~/Claude/Repos/care-tools/check` に入っている playwright（借りるだけ。ここには入れない）、`~/.claude/scripts/lib/chrome-temp.mjs`。置き場がちがう時は、環境変数 `ADV_PLAYWRIGHT_HOME`・`ADV_TEMP_PROFILE` で渡す。
+- 使う記録は、使い捨ての Chrome に入れる架空の物だけ。本物の記録は読まない・書かない。
+- 終了コード: 全部合格で 0、1つでも落ちたら 1。`e2e.mjs` に知らない名前を渡した時は 2。落ちた物は `✖` の行に出る。
+- `entry-check.mjs` は直す前の版を git の HEAD から取って比べる。リンクを足した変更をコミットした後は、差分の行の数の確かめは行わない（比べる差分が無くなるため）。
+
+### 見本の場面（`#demo=`）
+
+`node tests/serve.mjs` で出た URL に `/adventure.html#demo=<名前>` を付けて開く。`&still=1` で動きを止める・`&theme=night` でよる。架空の記録で動き、端末の記録は読まない・書かない。知らない名前を開くと、今ある名前の一覧が出る。場面の登録は、各画面のファイルの `demoScene('<名前>', …)`。
+
+| 名前 | 見える物 | 登録しているファイル |
+|---|---|---|
+| `home-new` | ホーム（始めたばかり） | `adventure-app.js` |
+| `home-rich` | ホーム（たくさん遊んだ記録） | 同じ |
+| `map` | 国の地図（素因数の森） | 同じ |
+| `onboard` | はじめての案内 | 同じ |
+| `levelup` | レベルアップと称号の札 | 同じ |
+| `evolve` | 相棒の進化の札 | 同じ |
+| `assist` | ★ 続けて届かなかった後のホーム（ヒントつきの回のすすめ） | 同じ |
+| `detour` | ★ ヒントつきでも続けて届かなかった後のホーム（回り道のすすめ） | 同じ |
+| `milestone` | ★ ホームの道しるべ（つぎに開く物） | 同じ |
+| `perk` | ★ 進化で増えた「あたらしい ちから」の札 | 同じ |
+| `guard` | ★ 塔の番人の絵の一覧（大きさ3つ・表情・国のボス） | 同じ |
+| `save-error` | 記録を書けなかった時の知らせ | 同じ |
+| `corrupt` | 記録を読めなかった時の画面 | 同じ |
+| `battle-pf` `battle-mul` `battle-dl` `battle-kj` | 戦い（森・かけ算の峠・分配の塔・ことわざの里） | `adventure-play.js` |
+| `boss` | ボスとの戦い | 同じ |
+| `explain` | とき方の説明 | 同じ |
+| `result` | 結果 | 同じ |
+| `chest` | たからばこの結果 | 同じ |
+| `speed-select` | 素数スピードの相手えらび | `adventure-speed-ui.js` |
+| `speed-lock` | ★ 相手えらび（ひとりのタイムアタックが開く前） | 同じ |
+| `speed-match` | 対戦の途中 | 同じ |
+| `speed-pause` | ★ 2回目の「とめる」の画面 | 同じ |
+| `speed-result` | 対戦の結果（勝ち） | 同じ |
+| `speed-lose` | ★ 対戦の結果（負け） | 同じ |
+| `zukan` | 図鑑 | `adventure-extra.js` |
+| `tower` | むげんの塔の入口 | 同じ |
+| `settings` | せってい | 同じ |
+| `parent` | おうちの方へ | 同じ |
+
+★ は4波目で足した場面。
+
+## ことわざのデータを直した時
+
+正本は `kotowaza-jiten.html` の中。直したら写しを作り直す（忘れると `kotowaza.test.js` が落ちる）。
+
+```
+node tools/build-kotowaza-data.mjs
+```
+
+写しが合っているかだけ見る時は `--check` を付ける。
+
+## 決まり
+
+- 乱数の種は試験の中で固定してある。落ちた時は、種や許す幅を変えずに実装を直す。
+- `kotowaza.test.js` の「辞典は変わっていない」は、コミットしていない辞典の変更があると落ちる。辞典を直した時は、コミットした後に回す。

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="day">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ぼうけんモード</title>
+<meta name="description" content="数の生き物を割って、相棒をそだてながら、算数とことわざを旅する学習ゲーム">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<script>
+// 起動の見張り。部品より先に読む。殻（adventure-app.js）が started() を呼ぶまでは「よみこみ中…」のままで、
+// 無いと始められない部品を読めなかった時と、10秒たっても始まらない時だけ「読みこめませんでした」にする。
+// ことわざのデータは大きく、無くても遊べるので、待たずに始める。words(fn) は、届いたか だめだった時に fn を呼ぶ（もう済んでいれば、すぐ呼ぶ）。
+(function () {
+  'use strict';
+  var needed = /\/adventure-(core|state|store|art|app)\.js/, over = false, broken = false, waiting = [];
+  function draw() {
+    var title = document.getElementById('adv-boot-title');
+    if (!broken || !title) return;
+    title.textContent = '読みこめませんでした。もう一度ひらいてください';
+    document.querySelector('.adv-boot').setAttribute('data-failed', '');
+  }
+  function failed() {
+    if (over) return;
+    broken = true;
+    draw();
+  }
+  function wordsDone(e) {
+    if (!waiting || !/\/kotowaza-data\.js/.test((e.target && e.target.src) || '')) return;
+    var list = waiting;
+    waiting = null;
+    list.forEach(function (fn) { fn(); });
+  }
+  document.addEventListener('load', wordsDone, true);
+  window.addEventListener('error', wordsDone, true);
+  // 読めなかった部品は e.target に、書き方が読めない古い端末では e.filename に名前が入る
+  window.addEventListener('error', function (e) {
+    if (needed.test((e.target && e.target.src) || e.filename || '')) failed();
+  }, true);
+  document.addEventListener('DOMContentLoaded', draw);
+  var timer = setTimeout(failed, 10000);
+  window.ADV_BOOT = { failed: failed, started: function () { over = true; clearTimeout(timer); }, words: function (fn) { if (waiting) waiting.push(fn); else fn(); } };
+})();
+</script>
+<link rel="stylesheet" href="adventure.css?v=2026-12-26">
+<link rel="stylesheet" href="adventure-play.css?v=2026-12-26">
+<link rel="stylesheet" href="adventure-speed.css?v=2026-12-26">
+<link rel="stylesheet" href="adventure-extra.css?v=2026-12-26">
+<script async src="kotowaza-data.js?v=2026-12-26"></script>
+<script defer src="adventure-core.js?v=2026-12-26"></script>
+<script defer src="adventure-state.js?v=2026-12-26"></script>
+<script defer src="adventure-speed.js?v=2026-12-26"></script>
+<script defer src="adventure-art.js?v=2026-12-26"></script>
+<script defer src="adventure-fx.js?v=2026-12-26"></script>
+<script defer src="adventure-store.js?v=2026-12-26"></script>
+<script defer src="adventure-app.js?v=2026-12-26"></script>
+<script defer src="adventure-play.js?v=2026-12-26"></script>
+<script defer src="adventure-speed-ui.js?v=2026-12-26"></script>
+<script defer src="adventure-extra.js?v=2026-12-26"></script>
+</head>
+<body>
+<div id="adv-bands" class="adv-bands"></div>
+<main id="adv-main" class="adv-main">
+  <div class="adv-boot">
+    <h1 id="adv-boot-title">よみこみ中…</h1>
+    <p class="adv-boot-dots" aria-hidden="true"><i></i><i></i><i></i></p>
+    <p class="adv-boot-again"><a class="adv-btn" href="adventure.html">もう一度ひらく</a></p>
+  </div>
+</main>
+<canvas id="adv-fx" class="adv-fx" aria-hidden="true"></canvas>
+<div id="adv-over" class="adv-over"></div>
+<div id="adv-toasts" class="adv-toasts" role="status"></div>
+<p id="adv-say" class="adv-hide" aria-live="polite"></p>
+</body>
+</html>
