@@ -48,14 +48,14 @@
 //   payload(state) → 送る形（name は ''、settings は始めの値、saveId は決まった文字）
 //   fingerprint(state) → 進みの指紋の文字。名前・設定・applied・遊んでいない日は入れない
 //   isEmpty(state) → 経験値が 0 で、どの日も遊んでいない
-//   decide({cloud, local:{fp, xp, runs, chests, solved, empty, saveId}, seen, sent, dev, shape, hold, run}) → {act, kind}
+//   decide({cloud, local:{fp, xp, runs, chests, solved, asked, empty, saveId}, seen, sent, dev, shape, hold, run}) → {act, kind}
 //     cloud は受け口の答え {rev, fp, by, shape, hist, state} に、broken（保存済みが壊れている）か bad（importCheck を通らない）の印を足した物
-//     sent は、送ったが返事をまだ受け取っていない物 [{fp, xp, runs, chests, solved, saveId}]（古い順）。クラウドの並びにあれば届いていたので、seen の saveId のほかの代わりに基準にする。seen が無い時は、「入れかえた」もこれで見分ける
+//     sent は、送ったが返事をまだ受け取っていない物 [{fp, xp, runs, chests, solved, asked, saveId}]（古い順）。クラウドの並びにあれば届いていたので、seen の saveId のほかの代わりに基準にする。seen が無い時は、「入れかえた」もこれで見分ける
 //     hold は localRepaired の印を付けた時の指紋（印が無ければ null）
-//     local・seen・sent の runs・chests・solved は、終えた回の控え（数えた文字）・開けた宝箱の数・答えた数。run は1回分の問題数のいちばん多い物
-//     seen は {rev, fp, saveId, xp, runs, chests, solved, dest}（最後にクラウドとそろった時の物。dest は保存先の URL のハッシュ）か null
+//     local・seen・sent の runs・chests・solved・asked は、終えた回の控え（数えた文字）・開けた宝箱の数・答えた数（段の成績の合計と、日ごとの合計）。run は1回分の問題数のいちばん多い物
+//     seen は {rev, fp, saveId, xp, runs, chests, solved, asked, dest}（最後にクラウドとそろった時の物。dest は保存先の URL のハッシュ）か null
 //     act は 'broken'|'newer'|'bad'|'idle'|'push'|'same'|'adopt'|'conflict'。kind は conflict の時だけ 'fork'|'swapped'|'lower'（ほかは null）
-//   SHAPE   記録の形の番号。newState の項目を足す・変える時に1つ上げる
+//   SHAPE   記録の形の番号。newState の項目を足す・変える時に1つ上げる。1 は tiers（ハード・鬼の記録。ある時だけの項目）を知っている版
 (function (root) {
   'use strict';
 
@@ -98,10 +98,11 @@
       xp: state.xp,
       runs: days.length ? twoHashes(days.map(k => k + ':' + state.days[k].plays).join(' ')).join('-') : '',
       chests: sum(Object.values(state.lands), l => Object.values(l.stages).filter(s => s.chest === 'done').length),
-      solved: sum(Object.values(state.stats), land => sum(Object.values(land), c => c.n))   // days と違い、片づかない
+      solved: sum(Object.values(state.stats), land => sum(Object.values(land), c => c.n)),   // days と違い、片づかない
+      asked: sum(Object.values(state.days), d => d.solved)   // 鬼ハードの答えは段の成績（stats）に入らないので、日ごとの数でも見る（古い日が片づくと減る）
     };
   }
-  const START = { xp: 0, runs: '', chests: 0, solved: 0 };   // 控えの無い端末の基準
+  const START = { xp: 0, runs: '', chests: 0, solved: 0, asked: 0 };   // 控えの無い端末の基準
 
   function hash32(text, seed) {
     let h = seed;
@@ -143,8 +144,9 @@
     if ((base && cloud.fp === base.fp) || cloud.by === dev) return local.xp >= cloud.state.xp ? say('push') : say('conflict', 'lower');
     // 最後にそろってから、回も終えず宝箱も開けず、答えたのは1回分まで。この端末にしか無い進みは回の途中まで（取り込む時に prev へ残す）
     // クラウドの方が少ない時は、作り直された物かもしれないので、ここでは決めない
-    const { xp, runs, chests, solved } = base || START;
-    const midRun = local.xp === xp && local.runs === runs && local.chests === chests && local.solved - solved <= run;
+    // asked の無い控えでは、solved だけで見る
+    const { xp, runs, chests, solved, asked } = base || START;
+    const midRun = local.xp === xp && local.runs === runs && local.chests === chests && local.solved - solved <= run && !(local.asked - asked > run);
     if (midRun && cloud.state.xp >= local.xp) return say('adopt');
     if (cloud.hist.includes(local.fp)) return say('adopt');
     return say('conflict', 'fork');
@@ -245,9 +247,9 @@
       return isObj(s) && Number.isInteger(s.rev) && typeof s.fp === 'string' && typeof s.saveId === 'string' ? { ...s, xp: Number.isFinite(s.xp) ? s.xp : null } : null;
     }
     // 書けない時は消す。古い控えが残ると、次に「入れかえた」と取り違える
-    function remember({ rev, fp, saveId, xp, runs, chests, solved }) {
+    function remember({ rev, fp, saveId, xp, runs, chests, solved, asked }) {
       const conf = config();
-      const text = JSON.stringify({ rev, fp, saveId, xp, runs, chests, solved, dest: conf ? placeMark(conf.u) : '' });
+      const text = JSON.stringify({ rev, fp, saveId, xp, runs, chests, solved, asked, dest: conf ? placeMark(conf.u) : '' });
       if (read(SEEN) !== text && !write(SEEN, text)) forget(SEEN);
       known = read(SEEN);
       // これより前に送った物は、もう基準にならない（後に送って返事を待っている物は残す）
@@ -266,7 +268,7 @@
       if (kept.length) sentInMemory = write(SENT, JSON.stringify(kept)) ? null : kept;
       else if (read(SENT) !== null) forget(SENT);
     }
-    const sending = ({ fp, saveId, xp, runs, chests, solved }) => writeSent([...sentList().filter(x => x.fp !== fp || x.saveId !== saveId), { fp, saveId, xp, runs, chests, solved }]);
+    const sending = ({ fp, saveId, xp, runs, chests, solved, asked }) => writeSent([...sentList().filter(x => x.fp !== fp || x.saveId !== saveId), { fp, saveId, xp, runs, chests, solved, asked }]);
     function release() {
       heldInMemory = null;
       if (read(HOLD) !== null) forget(HOLD);

@@ -14,18 +14,24 @@
 //     mul・dl { land, d, prompt（□ がちょうど1つ）, answer, explain:[行…], hint }
 //     kj      { land, d, form:'m2t'|'t2m'|'blank'|'sim'|'opp', prompt, choices:[4つ], answerIndex, t, explain:{t,y,m,e}, hint }
 //             t は問いの見出し（カードに数える物）、explain は正解の見出しの説明（sim・opp だけ t と違う）
+//   genOniQuestion(stage, rng, ctx) → q       鬼ハードの問題（stage は 1〜8）。形は pf と同じで d は 12。キーは 47 までの15個のまま、どの数もキーと「素数だ！」で解ける
+//             印が2つ付く: hints:false（下）と quiet:true（鬼の問題。pfAct が、割れる素数を教えず、連打を数えない）。hint はどの数でも同じ文
+//   q.hints が false の物は、目の数などで答えが分からない描き方にする（ADV_ART.creature の hints:false へそのまま渡す）。ハードの森（そこからリベンジに入った物も）と鬼だけに付き、ほかには項目が無い
 //   questionKey(q) → 文字列                   同じ問題かどうかの印
 //   questionRef(q) → ref                      リベンジに残す形（pf {land,d,n}／kj {land,d,t,form}／mul・dl は問題そのもの）
-//   questionFromRef(ref, rng, ctx) → q か null（作り直せない時）
+//   questionFromRef(ref, rng, ctx) → q か null（作り直せない時）。ref に tier:'ura'（ハードでまちがえた森の問題の印。state の reviewDue が付ける）があれば hints:false を付ける
 //
 // ■ 判定
 //   pfStart(q) → st ／ pfAct(q, st, {type:'tap',p}|{type:'declare'}) → { st, result, hint }
 //     st は { rem, taken, mistakes }。result は 'divided' 'finished' 'miss'。
 //     完成した後の手・キーに無い数は 'ignored'（st はそのまま・ミスに数えない）
+//     鬼の問題（q.quiet）だけの決まり: まちがった「素数だ！」の hint は「まだ われるよ」だけ。
+//       action に押した時刻 t（ms・進むだけの時計）を付けると、直前と同じキーを 300ms 以内に押して おてつきになる時は 'ignored'（連打よけ。正しい2度押しは通る）。
+//       この時の st は、押した時刻（st.last）だけが新しい。画面は 'ignored' でも st を入れ替える（入れ替えないと、押しっぱなしが 300ms ごとに おてつきになる）
 //   pfSolution(q) → { rows:[{n,p,quotient,remainder,text}…], formula }   はしご算の行
 //   dlWeight(q) → 数                          分配の問題（dl）の、答えを出す計算の重さ（けた数から決める。段が上がるほど大きい）
 //   checkNumber(q, input) → { ok, empty }     空・数字以外は empty:true（まちがいに数えない）
-//   MISS_LIMIT[land]                          この回数まちがえたら解き方を全部見せる（pf 3・ほか 2）
+//   MISS_LIMIT[land]                          この回数まちがえたら解き方を全部見せる（pf 3・ほか 2）。遊んでいる回では missLimit(run) を読む（鬼は、残りの いのち）
 //
 // ■ 素数に会える所
 //   firstMeet(prime) → {land:'pf', stage} | {tower:true, floor} | null   その素数に はじめて会える所（乱数を使わない）。
@@ -53,16 +59,29 @@
 //   towerD(floor) → 塔の段（階だけで決まる） ／ isGuardFloor(floor) → 番人の階か（段は towerD+1）
 //   towerPass(floor) → その階の通過に要る、いっぱつの数（番人の階はその分こみ）
 //   towerStartFloor(r) → ちからに合う階（r は4つの国のちからの平均）。state が、塔が開いた時と回が終わるたびに、ここまで引き上げる
-//   startRun({ mode:'stage'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
+//   遊び方ごとの決まり（問題の数・クリアの線・段・いのち・まもり・おまけ・★）は、中の表 PLANS に1つにまとめてある。鬼の数の種類と いのちは ONI_RULES
+//   mode 'ura' はハード（4つの国・stage 1〜8）、'oni' は鬼ハード（land は 'pf' だけ・stage 1〜8）。ふつうの 'stage' とは別の遊び方で、記録も別（state の tiers）
+//     ハード: 段は 5〜11・ボスは 10〜12。要る いっぱつは 森8・峠5・分配5・里9・ボス9 で、解き方を見たら届かない。ボスの まもりは 相棒のちからの数−2。
+//       ヒントを先に出さない・続けてまちがえても やさしくしない・assist は効かない
+//     鬼: いのち（おてつきできる回数の上限）が 0 になったら、その場で終わり（届かない）。最後の問題まで行けばクリア。おてつき0で★3、あれば★2。まもりは無い。
+//       まちがえた数はリベンジに残さない（items.missed は空）。経験値は1問が d＝12 の式、おまけは d＝12 の式の2倍（ボスは さらに2倍）
+//   stageRule({ mode:'stage'|'ura'|'oni', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数
+//   missLimit(run) → 今の問題で、この回数まちがえたら解き方を見せる ／ missesLeft(run) → あと何回まちがえられるか ／ solvedByOf(run) → 今の問題の solvedBy
+//     どれも run.play.mistakes から毎回数える。今の問題が無い時は null
+//   startRun({ mode:'stage'|'ura'|'oni'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
 //     level は今のレベル（相棒のちからを決める。省くと 1）。assist は「やさしい回」（ステージだけ。全部の問題でヒントを先に出し、★は1まで）
+//     replayHalf（経験値を半分にする）は、その遊び方（ふつう・ハード・鬼）の★が もう3の時に true を渡す
 //     questions はリベンジの問題（前から REVIEW_QUESTIONS 問だけを使う）
 //   runNextQuestion(run, rng, ctx) → run      今の問題 run.q・途中の様子 run.play・run.kira・run.eased（ヒントを先に出す）を入れる。
 //                                             答えていない問題があればそのまま（再読み込みの後に呼んでも同じ問題）
 //     run.play は pf が pfStart の st、ほかは { mistakes }。画面が手のたびに { ...run, play } で入れ替えて保存する
 //   runAnswer(run, { solvedBy }) → run        今の問題の結果を足す（今の問題が無ければそのまま＝二度押しでも増えない）。
 //     足した1問は run.results の最後: { q, d, solvedBy, combo（今のコンボ）, xp, held:true, kira, eased, lowered（1段やさしくした） }
+//     鬼の時だけ mistakes（その問題の おてつきの数）も持つ。残りの いのちは保存せず、いつもここから数える。いのちが 0 なら、何を渡しても 'shown' になる
 //     xp は、クリアした時に入る分（コンボ・キラ・リベンジ・半分まで済み）。答えただけでは入らない
-//   runSummary(run) → { done, cleared, escaped, stars, firstCount, shownCount, needFirst, maxShown, answered, total, climb, combo, comboMax, xp, shields, shieldsLeft, items }
+//   runSummary(run) → { done, cleared, escaped, stars, firstCount, shownCount, needFirst, maxShown, answered, total, climb, combo, comboMax, xp, shields, shieldsLeft, items, lives, livesLeft, toGo }
+//     lives・livesLeft は いのちの上限と残り（鬼のほかは null。答える前の おてつきも引いてある） ／ needFirst は鬼では null
+//     toGo はクリアまで あとどれだけか。ハード { first: 足りない いっぱつ, shown: 見すぎた解き方, questions: null }・鬼 { first: null, shown: null, questions: まだ解いていない問題 }・ほかは null
 //     xp ＝ { first, retry, bonus, total }（いっぱつの分・2回目の分・クリアのおまけ・合計）。クリアしていない回と途中は全部 0。このまま runEnd・chest の xp に渡す
 //       リベンジは REVIEW_QUESTIONS 問に足りない回も 0（遊べるが、4択のまぐれで通りやすいので経験値は入らない）
 //     stars は 全部いっぱつ＝3・8割以上＝2・それ未満のクリア＝1（やさしい回は1まで）
@@ -198,6 +217,43 @@
     return solvable ? makePf(d, factors) : null;
   }
 
+  // 鬼ハードの出題。難しさは この表だけで決まる（tests/hard-rates.mjs の表を見て決めた）
+  //   questions 問題の数 ／ lives いのち（この回数目の おてつきで終わり） ／ mix 数の種類の割合
+  //   three 3×（13以上） ／ pair 素数2つの積 ／ many 素数を count こ掛けた数 ／ prime 47 より大きい素数の生き物（どれも cap まで）
+  const ONI_RULES = [null,
+    { questions: 7, lives: 3, mix: { three: 0.2, pair: 0.36, many: 0.34, prime: 0.1 }, pair: { from: 7, cap: 1000 }, many: { count: [3, 3], from: 7, cap: 20000 }, prime: { cap: 400 } },
+    { questions: 7, lives: 3, mix: { three: 0.15, pair: 0.36, many: 0.39, prime: 0.1 }, pair: { from: 7, cap: 2500 }, many: { count: [3, 3], from: 7, cap: 50000 }, prime: { cap: 600 } },
+    { questions: 7, lives: 3, mix: { three: 0.1, pair: 0.36, many: 0.44, prime: 0.1 }, pair: { from: 7, cap: 2500 }, many: { count: [3, 4], from: 7, cap: 100000 }, prime: { cap: 800 } },
+    { questions: 6, lives: 2, mix: { three: 0.1, pair: 0.35, many: 0.45, prime: 0.1 }, pair: { from: 11, cap: 2500 }, many: { count: [3, 3], from: 7, cap: 100000 }, prime: { cap: 997 } },
+    { questions: 6, lives: 2, mix: { three: 0.1, pair: 0.35, many: 0.45, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 4], from: 7, cap: 200000 }, prime: { cap: 997 } },
+    { questions: 6, lives: 2, mix: { three: 0.05, pair: 0.35, many: 0.5, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 4], from: 11, cap: 500000 }, prime: { cap: 997 } },
+    { questions: 5, lives: 1, mix: { three: 0.05, pair: 0.35, many: 0.5, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 4], from: 7, cap: 1000000 }, prime: { cap: 997 } },
+    { questions: 7, lives: 1, mix: { three: 0.05, pair: 0.35, many: 0.5, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 5], from: 7, cap: 5000000 }, prime: { cap: 997 } }
+  ];
+  const THREE_FROM = 13;
+  // 素数 list から count こ（同じ物もよい）掛けて cap までに収まる組を全部。小さい順の並び
+  function productsOf(list, count, cap) {
+    if (count === 0) return [[]];
+    return list.flatMap((p, i) => (p ** count > cap ? [] : productsOf(list.slice(i), count - 1, cap / p).map(rest => [p, ...rest])));
+  }
+  // ステージごとの、種類 → 因数の組の一覧（many は個数ごとに分けて並べる）。表だけで決まるので、1度作ったら使い回す
+  const oniPools = [];
+  function oniPool(stage) {
+    if (oniPools[stage]) return oniPools[stage];
+    const { pair, many, prime } = ONI_RULES[stage], keys = pfKeysFor(MAX_D), from = p => keys.filter(k => k >= p), counts = [];
+    for (let n = many.count[0]; n <= many.count[1]; n++) counts.push(productsOf(from(many.from), n, many.cap));
+    return (oniPools[stage] = {
+      three: [from(THREE_FROM).map(p => [3, p])], pair: [productsOf(from(pair.from), 2, pair.cap)], many: counts,
+      prime: [creaturePrimes(keys[keys.length - 1]).filter(p => p <= prime.cap).map(p => [p])]
+    });
+  }
+  // quiet は鬼の問題の印。割れる素数を教えず、同じキーの連打を おてつきに数えない（pfAct）
+  function genOni(stage, rng) {
+    const kind = pickWeighted(rng, Object.entries(ONI_RULES[stage].mix).map(([name, rate]) => [rate, name]));
+    return Object.assign(makePf(MAX_D, pick(rng, pick(rng, oniPool(stage)[kind]))), { hints: false, quiet: true, hint: ONI_HINT });
+  }
+  const ONI_HINT = '小さい 素数から じゅんに たしかめよう';   // どの数でも同じ文（数の種類が分からないように）
+
   // その段の問題の因数に、素数 p が出ることがあるか（genPf・drawFactors と同じ表から決める）
   function canMeet(p, d) {
     const rule = PF_RULES[clampD(d)];
@@ -231,17 +287,22 @@
   }
 
   const pfStart = q => ({ rem: q.n, taken: [], mistakes: 0 });
+  const REPEAT_MS = 300;
   function pfAct(q, st, action) {
     const declared = action.type === 'declare';
     const p = declared ? st.rem : action.p;
     if (st.rem === 1 || (!declared && !q.keys.includes(p))) return { st, result: 'ignored', hint: '' };
     const right = declared ? isPrime(st.rem) : st.rem % p === 0;
+    // 鬼の時だけ、押したキーと時刻を控える（連打よけ）。時計が戻った時（再読み込みの後など）は連打と見ない
+    const last = q.quiet && Number.isFinite(action.t) ? { key: declared ? 'declare' : p, t: action.t } : null, before = st.last, pressed = last ? { last } : {};
     if (!right) {
-      const hint = declared ? `まだ われるよ。${divideHint(smallestFactor(st.rem), st.rem)}` : divideHint(p, st.rem);
-      return { st: { rem: st.rem, taken: st.taken, mistakes: st.mistakes + 1 }, result: 'miss', hint };
+      const since = last && before && before.key === last.key ? last.t - before.t : -1;
+      if (since >= 0 && since <= REPEAT_MS) return { st: { ...st, last }, result: 'ignored', hint: '' };
+      const hint = !declared ? divideHint(p, st.rem) : q.quiet ? 'まだ われるよ' : `まだ われるよ。${divideHint(smallestFactor(st.rem), st.rem)}`;
+      return { st: { rem: st.rem, taken: st.taken, mistakes: st.mistakes + 1, ...pressed }, result: 'miss', hint };
     }
     const rem = st.rem / p;
-    return { st: { rem, taken: st.taken.concat(p), mistakes: st.mistakes }, result: rem === 1 ? 'finished' : 'divided', hint: '' };
+    return { st: { rem, taken: st.taken.concat(p), mistakes: st.mistakes, ...pressed }, result: rem === 1 ? 'finished' : 'divided', hint: '' };
   }
 
   function pfSolution(q) {
@@ -591,10 +652,17 @@
   // recent に無い問題を出す。作れる種類が足りない時だけ、いちばん前に出た物をもう一度出す
   function genQuestion(land, d, rng, ctx) {
     if (!LANDS.includes(land)) throw new Error(`知らない国です: ${land}`);
+    return drawFresh(() => MAKERS[land](clampD(d), rng, ctx), ctx);
+  }
+  function genOniQuestion(stage, rng, ctx) {
+    if (!ONI_RULES[stage]) throw new Error(`鬼ハードに無いステージです: ${stage}`);
+    return drawFresh(() => genOni(stage, rng), ctx);
+  }
+  function drawFresh(make, ctx) {
     const recent = (ctx && ctx.recent) || [];
     let oldest = null, oldestAt = Infinity;
     for (let i = 0; i < MAX_REDRAW; i++) {
-      const q = MAKERS[land](clampD(d), rng, ctx);
+      const q = make();
       const at = recent.lastIndexOf(questionKey(q));
       if (at < 0) return q;
       if (at < oldestAt) { oldest = q; oldestAt = at; }
@@ -608,7 +676,10 @@
   }
   // 保存から来る物なので、形の合わない物は null にする（段の無い問題を通すと経験値が数でなくなる）
   function questionFromRef(ref, rng, ctx) {
-    if (ref.land === 'pf') return pfFromRef(ref);
+    if (ref.land === 'pf') {
+      const q = pfFromRef(ref);
+      return q && ref.tier === 'ura' ? Object.assign(q, { hints: false }) : q;
+    }
     if (ref.land === 'kj') return kjFromRef(ref, rng, ctx);
     const isWhole = v => Number.isInteger(v) && v >= 0;
     const ok = (ref.land === 'mul' || ref.land === 'dl') && isWhole(ref.d) && ref.d >= 1 && ref.d <= MAX_D && isWhole(ref.answer) &&
@@ -720,6 +791,14 @@
     TOWER_QUESTIONS, TOWER_PASS, TOWER_GUARD_PASS, TOWER_GUARD_EVERY, TOWER_D_MAX, TOWER_SKIP: PLAIN.towerSkip
   });
   const KIRA_RATE = 1 / 20;
+  const STAGE_MODES = ['stage', 'ura', 'oni'];   // 国の地図の8つのステージを遊ぶ物
+
+  // ハード（mode は 'ura'）。問題の数は、ふつうと同じ
+  const URA_DS = [null, [5], [6], [7], [8], [9], [10], [11], [10, 11, 12]];
+  const URA_NEED_FIRST = Object.freeze({ pf: 8, mul: 5, dl: 5, kj: 9 });
+  const URA_BOSS_NEED_FIRST = 9;
+  const URA_SHIELDS_LESS = 2;    // まもりは、ふつうのボスよりこれだけ少ない
+  const ONI_BONUS_MUL = 2;       // 鬼のクリアのおまけは、いちばん上の段の おまけの何倍か
 
   // 塔の段は階だけで決まる（ちからでは決めない。下がると、のぼるほど難しいと言えなくなる）
   const TOWER_TOP_FROM = 4 * (TOWER_D_MAX - 1) + 1;   // ここから上は、ずっといちばん上の段
@@ -734,7 +813,7 @@
     const run = {
       mode: params.mode, land: params.land || null, stage: params.stage || null, floor: params.floor || null,
       assist: params.mode === 'stage' && !!params.assist,
-      replayHalf: params.mode === 'stage' && !!params.replayHalf,
+      replayHalf: STAGE_MODES.includes(params.mode) && !!params.replayHalf,
       perks: perks(params.level || 1), // 始めた時のちからで最後まで行く（途中で上がっても、まもりの数などを変えない）
       questions: params.mode === 'review' ? params.questions.slice(0, REVIEW_QUESTIONS) : null,
       q: null, play: null, kira: false, eased: false, lowered: false, results: []
@@ -743,27 +822,82 @@
     return run;
   }
   const perksOf = run => run.perks || PLAIN; // 前の版で始めた回には無い
-  const isBoss = run => run.mode === 'stage' && run.stage === BOSS_STAGE;
-  function runTotal(run) {
-    switch (run.mode) {
-      case 'stage': return isBoss(run) ? BOSS_QUESTIONS : STAGE_QUESTIONS[run.land];
-      case 'trial': return TRIAL_QUESTIONS;
-      case 'tower': return TOWER_QUESTIONS;
-      case 'chest': return 1;
-      case 'review': return run.questions.length;
-      default: return 0;
-    }
+
+  // 遊び方ごとの決まり。遊び方で変わる所は、全部ここから読む（mode の名前で分けるのは、この表と、国と段を順に回す塔・鬼の出題だけ）
+  //   total 問題の数（0 は始められない） ／ needFirst・maxShown クリアの線（null は決まり無し） ／ ds 出す段（2つ以上なら、その中から引く）
+  //   boss ボスか ／ shields まもり ／ lives いのち（どちらも null は無し） ／ bonus クリアのおまけの元（相棒のちからを掛ける前）
+  //   stars ★の数え方（null は★なし） ／ easier 2問続けてまちがえたら1段やさしくするか ／ plainArt 絵で答えが分からない描き方にするか ／ review まちがいをリベンジへ残すか
+  const PLAN = { total: 0, needFirst: null, maxShown: null, ds: null, boss: false, shields: null, lives: null, bonus: 0, stars: null, easier: false, plainArt: false, review: true };
+  const isStageNo = stage => Number.isInteger(stage) && stage >= 1 && stage <= STAGES;
+  const PLANS = {
+    stage(run, perk) {
+      const { land, stage } = run, boss = stage === BOSS_STAGE, bonus = clearBonus({ d: stage, boss });
+      return boss
+        ? { total: BOSS_QUESTIONS, needFirst: BOSS_NEED_FIRST[land], maxShown: perk.bossShields - 1, ds: BOSS_DS, boss, shields: perk.bossShields, bonus, stars: starsOf, easier: true }
+        : { total: STAGE_QUESTIONS[land], needFirst: STAGE_NEED_FIRST[land], maxShown: STAGE_MAX_SHOWN[land], ds: [stage], bonus, stars: starsOf, easier: true };
+    },
+    ura({ land, stage }, perk) {
+      if (!isStageNo(stage) || !LANDS.includes(land)) return {};
+      const boss = stage === BOSS_STAGE, ds = URA_DS[stage], shields = boss ? perk.bossShields - URA_SHIELDS_LESS : null;
+      return {
+        total: boss ? BOSS_QUESTIONS : STAGE_QUESTIONS[land], needFirst: boss ? URA_BOSS_NEED_FIRST : URA_NEED_FIRST[land], maxShown: boss ? shields - 1 : 0,
+        ds, boss, shields, bonus: clearBonus({ d: Math.max(...ds), boss }), stars: starsOf, plainArt: true
+      };
+    },
+    oni({ land, stage }) {
+      if (!isStageNo(stage) || land !== 'pf') return {};
+      const { questions, lives } = ONI_RULES[stage], boss = stage === BOSS_STAGE;
+      return {
+        total: questions, maxShown: 0, ds: [MAX_D], boss, lives, bonus: clearBonus({ d: MAX_D, boss }) * ONI_BONUS_MUL,
+        stars: (firstCount, total) => (firstCount === total ? 3 : 2), plainArt: true, review: false
+      };
+    },
+    trial: ({ stage }) => ({ total: TRIAL_QUESTIONS, needFirst: TRIAL_QUESTIONS, ds: [stage] }),
+    tower: ({ floor }) => ({ total: TOWER_QUESTIONS, needFirst: towerPass(floor) }),
+    chest: ({ stage }) => ({ total: 1, needFirst: 1, ds: [stage + 2] }),
+    review: ({ questions }) => ({ total: questions.length, needFirst: questions.length })
+  };
+  const planOf = run => Object.assign({}, PLAN, Object.prototype.hasOwnProperty.call(PLANS, run.mode) ? PLANS[run.mode](run, perksOf(run)) : null);
+  function stageRule({ mode, land, stage, level }) {
+    if (!STAGE_MODES.includes(mode) || !LANDS.includes(land) || !isStageNo(stage)) return null;
+    const { total, needFirst, maxShown, ds, boss, shields, lives } = planOf({ mode, land, stage, perks: perks(level || 1) });
+    return total ? { total, needFirst, maxShown, ds: ds.slice(), boss, shields, lives } : null;
   }
+
+  const runTotal = run => planOf(run).total;
   const missedFirst = result => result.solvedBy !== 'first';
   // 割れるのは、解き方を見た問題ごとに1枚。ヒントを見て自分で解けた問題では割れない
-  const shieldsLeft = run => isBoss(run) ? perksOf(run).bossShields - run.results.filter(r => r.solvedBy === 'shown').length : null;
+  function shieldsLeft(run) {
+    const { shields } = planOf(run);
+    return shields === null ? null : shields - run.results.filter(r => r.solvedBy === 'shown').length;
+  }
+  // 今の問題を始めた時の いのち。残りは保存せず、いつも おてつきの数から数える（再読み込みや二度押しでずれないように）
+  const livesBefore = (run, lives) => Math.max(0, lives - run.results.reduce((sum, r) => sum + r.mistakes, 0));
+  function livesLeft(run) {
+    const { lives } = planOf(run);
+    return lives === null ? null : Math.max(0, livesBefore(run, lives) - (run.play ? run.play.mistakes : 0));
+  }
   const isEscaped = run => shieldsLeft(run) === 0;
-  const isDone = run => run.results.length >= runTotal(run) || isEscaped(run);
+  const isOut = run => livesLeft(run) === 0;
+  const isDone = run => run.results.length >= runTotal(run) || isEscaped(run) || isOut(run);
+
+  // 今の問題で、何回まちがえたら解き方を見せるか（今の問題が無ければ null）。鬼は、残りの いのち
+  function missLimit(run) {
+    if (!run.q) return null;
+    const { lives } = planOf(run);
+    return lives === null ? MISS_LIMIT[run.q.land] : livesBefore(run, lives);
+  }
+  const missesLeft = run => run.q ? Math.max(0, missLimit(run) - run.play.mistakes) : null;
+  function solvedByOf(run) {
+    if (!run.q) return null;
+    if (missesLeft(run) === 0) return 'shown';
+    return run.play.mistakes === 0 ? 'first' : 'retry';
+  }
 
   // 2問続けて1回目をまちがえた後の、次の1問だけ。やさしくした1問の次は、またふつうに戻す
   function needsEasier(run) {
     const last2 = run.results.slice(-2);
-    return run.mode === 'stage' && last2.length === 2 && last2.every(missedFirst) && !last2[1].lowered;
+    return planOf(run).easier && last2.length === 2 && last2.every(missedFirst) && !last2[1].lowered;
   }
   // 次の問題の国と段
   function nextLandAndD(run, rng, ctx) {
@@ -775,8 +909,7 @@
       const land = again ? lands[Math.floor(at / lands.length) % (lands.length - 1)] : lands[at % lands.length];
       return [land, towerQuestionD(run.floor)];
     }
-    if (run.mode === 'chest') return [run.land, run.stage + 2];
-    const d = isBoss(run) ? pick(rng, BOSS_DS) : run.stage;
+    const { ds } = planOf(run), d = ds.length > 1 ? pick(rng, ds) : ds[0];
     return [run.land, needsEasier(run) ? d - 1 : d];
   }
   function drawRunQuestion(run, rng, ctx) {
@@ -784,9 +917,11 @@
       const ref = run.questions[run.results.length];
       return questionFromRef(ref, rng, ctx) || genQuestion(LANDS.includes(ref.land) ? ref.land : LANDS[0], ref.d, rng, ctx);
     }
-    const [land, d] = nextLandAndD(run, rng, ctx);
     const recent = ((ctx && ctx.recent) || []).concat(run.results.map(r => questionKey(r.q)));
-    return genQuestion(land, d, rng, Object.assign({}, ctx, { recent }));
+    const more = Object.assign({}, ctx, { recent });
+    if (run.mode === 'oni') return genOniQuestion(run.stage, rng, more);
+    const [land, d] = nextLandAndD(run, rng, ctx), q = genQuestion(land, d, rng, more);
+    return land === 'pf' && planOf(run).plainArt ? Object.assign({}, q, { hints: false }) : q;
   }
   function runNextQuestion(run, rng, ctx) {
     if (run.q || isDone(run)) return run;
@@ -800,24 +935,25 @@
   function runAnswer(run, outcome) {
     if (!run.q) return run;
     const { q, kira, eased, lowered } = run;
-    const solvedBy = outcome.solvedBy;
+    const withLives = planOf(run).lives !== null;
+    const solvedBy = isOut(run) ? 'shown' : outcome.solvedBy;   // いのちが無くなった問題は、何を渡されても解けた事にしない
     const combo = solvedBy === 'first' ? lastCombo(run) + 1 : 0;
     const xp = xpForAnswer({ d: q.d, attempt: solvedBy, combo, comboMul: perksOf(run).comboMul, review: run.mode === 'review', replayHalf: run.replayHalf, kira });
     return Object.assign({}, run, {
       q: null, play: null, kira: false, eased: false, lowered: false,
-      results: run.results.concat({ q, d: q.d, solvedBy, combo, xp, held: true, kira, eased, lowered: !!lowered })
+      results: run.results.concat({ q, d: q.d, solvedBy, combo, xp, held: true, kira, eased, lowered: !!lowered, ...(withLives ? { mistakes: run.play.mistakes } : {}) })
     });
   }
 
-  // クリアに要る、いっぱつの数と、解き方を見てよい数（決まりの無い時は null）
-  function clearLine(run) {
-    if (isBoss(run)) return { needFirst: BOSS_NEED_FIRST[run.land], maxShown: perksOf(run).bossShields - 1 };
-    if (run.mode === 'stage') return { needFirst: STAGE_NEED_FIRST[run.land], maxShown: STAGE_MAX_SHOWN[run.land] };
-    return { needFirst: run.mode === 'tower' ? towerPass(run.floor) : runTotal(run), maxShown: null };
-  }
   function isCleared(run, firstCount, shownCount) {
-    const { needFirst, maxShown } = clearLine(run);
-    return isDone(run) && firstCount >= needFirst && (maxShown === null || shownCount <= maxShown);
+    const { needFirst, maxShown } = planOf(run);
+    return isDone(run) && !isOut(run) && (needFirst === null || firstCount >= needFirst) && (maxShown === null || shownCount <= maxShown);
+  }
+  // クリアまで あとどれだけか。ハードは { first: 足りない いっぱつ, shown: 見すぎた解き方 }、鬼は { questions: まだ解いていない問題 }。ほかは null
+  function toGoOf(run, firstCount, shownCount) {
+    const { total, needFirst, maxShown, lives } = planOf(run), none = { first: null, shown: null, questions: null };
+    if (lives !== null) return { ...none, questions: total - run.results.filter(r => r.solvedBy !== 'shown').length };
+    return run.mode === 'ura' ? { ...none, first: Math.max(0, needFirst - firstCount), shown: Math.max(0, shownCount - maxShown) } : null;
   }
   // 塔でのぼる階の数。全部いっぱつなら とびのぼり（番人の階は飛びこせない）
   function climbOf(run, cleared, firstCount) {
@@ -832,8 +968,7 @@
   // クリアのおまけはステージだけ（たからばこは決まった数）
   function bonusOf(run) {
     if (run.mode === 'chest') return CHEST_BONUS;
-    if (run.mode !== 'stage') return 0;
-    return Math.floor(withPerk(clearBonus({ d: run.stage, boss: isBoss(run) }), perksOf(run).clearMul) * (run.replayHalf ? 0.5 : 1));
+    return Math.floor(withPerk(planOf(run).bonus, perksOf(run).clearMul) * (run.replayHalf ? 0.5 : 1));
   }
   // クリアした時に入る経験値。held の無い1問は、前の版が答えた時に入れ終えている
   function xpOf(run, cleared) {
@@ -845,7 +980,7 @@
     return { first, retry, bonus, total: first + retry + bonus };
   }
   function itemsOf(run) {
-    const items = { primes: {}, kiraPrimes: [], cards: [], missed: run.results.filter(missedFirst).map(r => questionRef(r.q)) };
+    const items = { primes: {}, kiraPrimes: [], cards: [], missed: planOf(run).review ? run.results.filter(missedFirst).map(r => questionRef(r.q)) : [] };
     for (const { q, solvedBy, kira } of run.results) {
       if (solvedBy === 'shown') continue;
       if (q.land === 'kj') items.cards.push(q.t);
@@ -858,25 +993,26 @@
     return items;
   }
   function runSummary(run) {
-    const total = runTotal(run);
+    const { total, needFirst, maxShown, stars, shields, lives } = planOf(run);
     const firstCount = run.results.filter(r => !missedFirst(r)).length;
     const shownCount = run.results.filter(r => r.solvedBy === 'shown').length;
     const cleared = isCleared(run, firstCount, shownCount);
     return {
-      done: isDone(run), cleared, escaped: isEscaped(run), stars: !cleared || run.mode !== 'stage' ? 0 : run.assist ? 1 : starsOf(firstCount, total),
-      firstCount, shownCount, ...clearLine(run), answered: run.results.length, total, climb: climbOf(run, cleared, firstCount),
+      done: isDone(run), cleared, escaped: isEscaped(run), stars: !cleared || !stars ? 0 : run.assist ? 1 : stars(firstCount, total),
+      firstCount, shownCount, needFirst, maxShown, answered: run.results.length, total, climb: climbOf(run, cleared, firstCount),
       combo: lastCombo(run), comboMax: Math.max(0, ...run.results.map(r => r.combo)),
-      xp: xpOf(run, cleared), shields: isBoss(run) ? perksOf(run).bossShields : null, shieldsLeft: shieldsLeft(run), items: itemsOf(run)
+      xp: xpOf(run, cleared), shields, shieldsLeft: shieldsLeft(run), items: itemsOf(run),
+      lives, livesLeft: livesLeft(run), toGo: toGoOf(run, firstCount, shownCount)
     };
   }
 
   const api = {
     LANDS, PRIMES, NUMBER_RULES, MISS_LIMIT, TITLES, COMPANION_LEVELS, PERKS, UNLOCK_LEVEL, RATING_START, CHEST_BONUS, RULES, LAND_NAMES,
     makeRng, isPrime, smallestFactor, pfKeysFor,
-    genQuestion, questionKey, questionRef, questionFromRef,
+    genQuestion, genOniQuestion, questionKey, questionRef, questionFromRef,
     pfStart, pfAct, pfSolution, checkNumber, dlWeight, firstMeet,
     xpForAnswer, clearBonus, totalForLevel, levelFromXp, titleFor, companionFormFor, unlocksAt, updateRating, perks, withPerk, nextMilestone,
-    startRun, runNextQuestion, runAnswer, runSummary, towerD, isGuardFloor, towerPass, towerStartFloor
+    startRun, runNextQuestion, runAnswer, runSummary, stageRule, missLimit, missesLeft, solvedByOf, towerD, isGuardFloor, towerPass, towerStartFloor
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_CORE = api;

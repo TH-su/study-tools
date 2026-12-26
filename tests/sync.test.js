@@ -10,6 +10,7 @@ const S = require('../adventure-state.js');
 const STORE = require('../adventure-store.js');
 const SYNC = require('../adventure-sync.js');
 const core = require('../adventure-core.js');
+const { before, skip } = require('./before-hard.js');
 
 const G = vm.createContext({});
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', 'adventure-sync.js'), 'utf8'), G);
@@ -1307,4 +1308,130 @@ test('状態・返り値・画面への知らせのどこにも、合言葉と U
   assert.ok(!JSON.stringify(seen).includes(TOKEN) && !JSON.stringify(seen).includes('script.google.com'));
   const source = fs.readFileSync(path.join(__dirname, '..', 'adventure-sync.js'), 'utf8');
   assert.doesNotMatch(source, /console\.|catch\s*(\([^)]*\))?\s*\{\s*\}/);
+});
+
+/* ---------- ハード・鬼ハードの記録（tiers）とクラウド保存 ---------- */
+const TIERS = 'adv_tiers_v1';
+const viaJson = v => JSON.parse(JSON.stringify(v));
+const tierEnd = (mode, stage = 1, over) => ({ type: 'runEnd', eid: eid(), mode, land: 'pf', stage, cleared: true, stars: 2, xp: { total: 40 }, firstCount: 5, comboMax: 5, ms: 60000, ...over });
+const oniMatch = won => ({ type: 'speedEnd', eid: eid(), mode: 'vs', rival: 0, strength: 'oni', shards: won ? 10 : 0, won, stars: 0, ms: 60000 });
+const tierAnswer = (mode, solvedBy = 'first') => ({ type: 'answer', eid: eid(), mode, land: 'pf', d: mode === 'oni' ? 12 : 3, solvedBy, combo: 1, q: { land: 'pf', d: 3, n: 45 }, primes: [] });
+const put = (d, ...events) => { for (const ev of events) { const r = d.store.commit(ev, d.w.now); assert.deepEqual([r.ok, r.applied], [true, true], JSON.stringify(ev)); } d.sync.touch(); };
+const boxOf = d => JSON.parse(d.storage.getItem(TIERS));
+const setTiers = d => put(d, tierEnd('ura', 1), tierEnd('ura', 2), tierEnd('oni', 1), oniMatch(true), tierAnswer('ura', 'retry'));
+// A がハード・鬼で遊び、B もその続きになった所
+async function tierPair() {
+  const p = await pair();
+  setTiers(p.a); await p.w.pass(5000);
+  await p.b.boot();
+  assert.deepEqual([p.a.kind(), p.b.kind()], ['ok', 'ok']);
+  return p;
+}
+// tiers を知らない前の版の窓が、同じ端末で保存する（経験値は増えない）
+function oldSaves(d, times) {
+  const old = before('store').create({ tz: 540, state: before('state'), core: before('core') });
+  assert.equal(old.open({ storage: d.storage, now: d.w.now }).status, 'ok');
+  for (let i = 0; i < times; i++) assert.equal(old.commit({ type: 'settings', eid: eid(), patch: { sky: i % 2 ? 'day' : 'night' } }, d.w.now).ok, true);
+  assert.equal('tiers' in JSON.parse(d.storage.getItem(MAIN)), false);
+}
+
+test('ハード・鬼の記録: 送る形・受け口・読み直しのどこでも落ちず、指紋も変わらない。1つ進むと指紋が変わる', () => {
+  const w = world(), a = device(w, { linked: false });
+  setTiers(a);
+  const s = a.store.get(), sent = SYNC.payload(s), fp = SYNC.fingerprint(s);
+  assert.deepEqual([sent.tiers, sent.review.map(r => r.tier)], [s.tiers, ['ura']]);
+  const r = G.judge_(G.blank_(), { t: TOKEN, action: 'write', base: 0, fp, by: 'd1', shape: SYNC.SHAPE, state: viaJson(sent) }, TOKEN);
+  assert.equal(r.out.ok, true);
+  const back = a.store.importCheck(G.unpack_(G.pack_(r.next, 'x')).text), v = S.validateState(viaJson(sent));
+  assert.deepEqual([back.ok, back.state.tiers, back.state.review, v.fixed], [true, s.tiers, s.review, []]);
+  assert.equal(SYNC.fingerprint(back.state), fp);
+  assert.equal(SYNC.fingerprint(JSON.parse(a.storage.getItem(MAIN))), fp);
+  for (const ev of [tierEnd('ura'), tierEnd('oni', 1, { cleared: false, xp: { total: 0 } }), oniMatch(false), tierAnswer('oni')]) assert.notEqual(SYNC.fingerprint(S.applyEvent(s, ev, w.now, { tz: 540 }).state), fp, ev.type + ev.mode);
+});
+
+test('ハード・鬼の記録: もう1台の続きになった時も、クラウドを選んだ時も、控え（adv_tiers_v1）が新しい番号で書き直され、前の版の窓が保存しても残る', { skip }, async () => {
+  const { w, a, b } = await tierPair();
+  const same = (d, want) => {
+    assert.deepEqual([d.store.get().tiers, boxOf(d)], [want, { saveId: d.store.get().saveId, xp: d.xp(), tiers: want }]);
+    oldSaves(d, 3);
+    d.open();
+    assert.deepEqual([d.opened.fixed, d.store.get().tiers], [[], want]);
+  };
+  same(b, viaJson(a.store.get().tiers));   // 'sync'
+  await b.boot(); await a.boot();   // 前の版の窓は、リベンジの印（tier:'ura'）も落とす。その分も両方でそろえておく
+  w.mode = () => 'offline';
+  put(b, tierEnd('oni', 2)); await w.pass(5000);
+  w.mode = () => 'ok';
+  put(a, tierEnd('ura', 3)); await w.pass(5000);
+  await b.sync.syncNow();
+  assert.equal(b.kind(), 'conflict');
+  const mine = viaJson(b.store.get().tiers);
+  assert.equal((await b.sync.choose('cloud')).ok, true);
+  assert.ok(b.prevs().some(p => JSON.stringify(p.tiers) === JSON.stringify(mine)), '選ばなかった方の tiers も prev に残る');
+  same(b, viaJson(a.store.get().tiers));   // 'import'
+});
+
+test('ハード・鬼の記録: tiers の無い記録を取り込んだ後は、この端末の前の tiers が混ざらない（開き直しても・前の日の控えからも）', async () => {
+  const none = d => { d.open(); assert.deepEqual(['tiers' in d.store.get(), d.storage.getItem(TIERS), d.opened.fixed], [false, null, []]); };
+  // 黙って取り込む道（'sync'）。bak・day には、前の番号の tiers つきの記録が残っている
+  {
+    const { w, a } = await tierPair();
+    const bare = { ...SYNC.payload(S.applyEvent(w.state(), gain(500), w.now, { tz: 540 }).state) };
+    delete bare.tiers;
+    w.row = G.pack_(G.judge_(w.cur(), { t: TOKEN, action: 'write', base: w.cur().rev, fp: SYNC.fingerprint(bare), by: 'hoka', shape: SYNC.SHAPE, state: viaJson(bare) }, TOKEN).next, 'x');
+    await a.sync.syncNow();
+    assert.deepEqual([a.kind(), a.xp(), a.adopts.at(-1)], ['ok', bare.xp, 'auto']);
+    assert.ok(JSON.parse(a.storage.getItem(MAIN + '_bak')).tiers);
+    none(a);
+    put(a, gain(5)); none(a);
+  }
+  // 「最初から」を選んで入れ、もう1台もそれを選ぶ道（'import'）
+  {
+    const { w, a, b } = await tierPair();
+    a.store.replace(S.newState(w.now, 'x', { tz: 540 }), w.now, 'reset');
+    await a.sync.syncNow();
+    assert.equal(a.kind(), 'conflict');
+    assert.equal((await a.sync.choose('device')).ok, true);
+    assert.equal('tiers' in w.state(), false);
+    put(b, gain(5)); await w.pass(5000);
+    assert.equal(b.kind(), 'conflict');
+    assert.equal((await b.sync.choose('cloud')).ok, true);
+    for (const d of [a, b]) { none(d); put(d, gain(5)); none(d); }
+  }
+});
+
+test('ハード・鬼の記録: 前の版の窓が tiers を消しても、クラウドの tiers は消えない。控えが壊れて戻せない時は、クラウドから戻る', { skip }, async () => {
+  for (const reopened of [false, true]) {
+    const { w, a } = await tierPair(), want = viaJson(w.state().tiers);
+    oldSaves(a, 3);
+    if (reopened) await a.boot();
+    put(a, gain(5)); await w.pass(5000);
+    assert.deepEqual([a.kind(), w.state().xp, w.state().tiers, a.store.get().tiers], ['ok', a.xp(), want, want]);
+  }
+  const { w, a } = await tierPair(), want = viaJson(w.state().tiers), n = w.writes().length;
+  oldSaves(a, 3);
+  a.storage.setItem(TIERS, '{こわれた');
+  assert.deepEqual(await repairedBoot(a), { adopted: true });
+  assert.deepEqual([a.opened.fixed, a.kind(), a.store.get().tiers, boxOf(a).tiers, w.writes().length], [['tiers'], 'ok', want, want, n]);
+});
+
+test('ハード・鬼の回: 終えた回・鬼の対戦・途中でやめた何十問は、経験値が増えなくても黙って取り込まない。取り込むのは1回分の答えまで', async () => {
+  const missed = mode => tierEnd(mode, 1, { cleared: false, stars: 0, xp: { total: 0 } }), many = (n, mode) => Array.from({ length: n }, () => tierAnswer(mode));
+  const cases = {
+    ハードの届かない回: [missed('ura')], 鬼の届かない回: [missed('oni')], 鬼に負けた対戦: [oniMatch(false)],
+    '途中でやめたハード11問': many(11, 'ura'), '途中でやめた鬼11問': many(11, 'oni'), '途中でやめた鬼40問': many(40, 'oni'), 'ふつうと鬼で11問': [...many(5, 'oni'), ...Array.from({ length: 6 }, answerEv)],
+    '鬼10問まで': many(10, 'oni'), 'ハード10問まで': many(10, 'ura')
+  };
+  for (const [name, events] of Object.entries(cases)) for (const lost of [false, true]) {   // lost は、最後にそろった時の返事を受け取れず、送った控えが基準になる時
+    const { w, a, b } = await tierPair();
+    if (lost) { w.mode = () => 'lost'; put(a, tierEnd('oni', 1)); await w.pass(5000); w.mode = () => 'ok'; }
+    await b.boot(); put(b, gain(500)); await w.pass(5000);
+    const had = a.xp();
+    a.quiet = false;
+    put(a, ...events);
+    assert.equal(a.xp(), had, name);
+    await a.sync.syncNow();
+    if (name.endsWith('まで')) assert.deepEqual([a.kind(), a.xp()], ['ok', b.xp()], name);
+    else assert.deepEqual([a.kind(), a.sync.status().conflict && a.sync.status().conflict.kind, a.xp()], ['conflict', 'fork', had], name);
+  }
 });

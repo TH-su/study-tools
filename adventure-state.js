@@ -20,6 +20,7 @@
 //            残すのは questionRef の形、同じ問題かどうかは questionKey で決める（ことわざは型が違っても見出しが同じなら1件）
 //            review では、出した問題でなく reviewDue で受け取った q を返す（core が作り直せず別の問題を出しても、元の1件が進むように）
 //     primes その数の素因数（同じ素数が2つなら2つ並べる＝core の q.factors）
+//     mode は 'ura'（ハード）・'oni'（鬼ハード。land は 'pf' だけ）もある。どちらも ちから（rating）は動かさない（ハードでまちがえた問題は、リベンジで答えた時も動かさない）。鬼は、苦手な段（stats）とリベンジにも入れない
 //     primes・kira・marks は、解き方を見せた時（shown）は数えない。marks は「その印を持つ生き物だったか」の真偽
 //     card   ことわざの見出し。正解した時（first・retry）だけ札に数える
 //   {type:'runEnd', eid:'<runId>:end', mode:'stage'|'trial'|'tower'|'review', land, stage, floor, cleared, stars, climb, xp, firstCount, comboMax, ms}
@@ -32,9 +33,13 @@
 //     stage・trial でクリアに届かなければ lands[land].fails を1つ増やし（ボスのほかの、どのステージでも）、その国で何かをクリアしたら 0 に戻す
 //     ボスに届かなければ lands[land].bossFails を1つ増やし、ボスをクリアしたら 0 に戻す（練習のクリアでは戻さない）。
 //     lands[land].practiced は、ボスに届かなかった後に、練習のステージ（ボスの1〜3つ手前）を1度でもクリアしたか（ボスをクリアしたら false に戻す）
+//   {type:'runEnd', …, mode:'ura'|'oni', land, stage}   ハード・鬼の終わり。tiers に残し、経験値・日の数・連続日数・クエストはふつうの回と同じに進める。
+//     lands・last・tower・rating・speed は動かさない（次の行き先の勧め・たからばこ・塔のはじめの階は、ふつうの回だけで決まる。経験値で塔が開いた時だけは、はじめの階を合わせる）
 //   {type:'speedEnd', eid, mode:'vs', rival:0..7, strength, shards, won, stars, ms} ／ {…, mode:'solo', level:1..8, shards, ms}
 //     経験値はここで決める（vs は勝った時だけ）。solo も1日の回数と連続日数に数える（クエストの「1回 かとう」は vs だけ）
 //     strength（'easy'|'normal'|'hard'）は、勝った中でいちばん強い物を speed.rivals[i].beat に残す（ADV_SPEED.suggestStrength が読む。省いてもよい）
+//     strength 'oni'（鬼）の勝ち負けは tiers.speedOni にだけ残し、speed.rivals（wins・losses・stars・beat）は動かさない。初勝利のおまけも、鬼の初勝利で決める。
+//       その相手に鬼で ONI_HALF_WINS（3）回勝った後の対戦は、経験値が半分（ふつうの強さの「★3の相手は半分」と同じ）
 //   {type:'chest', eid, land, stage, solved, xp}  ready のたからばこだけ開く。solved・xp は runSummary の cleared・xp（いっぱつの時だけ入り、クエストの「いっぱつ」も1つ進む）。chest では runEnd を送らない
 //   runEnd・speedEnd の後（塔が開いた出来事でも）、塔が開いていれば tower.floor を core の towerStartFloor(4つの国のちからの平均) まで引き上げる（下げない・rewards には出ない）
 //   経験値のうち、対戦・クエストの分には、相棒のちから（xpMul）をここで掛ける
@@ -51,13 +56,24 @@
 //     no は core の titleFor(level).no（1〜11・1始まり）、evolve の from・to は core の companionFormFor（1〜6・1始まり）
 //     rival は記録・出来事・rewards のどれも 0〜7（0始まり・ADV_SPEED.RIVALS と同じ）
 //   {type:'unlock',what:'speed'|'trial'|'tower'|'solo'|'rival'|'stage',land,stage,rival}
+//   ハード・鬼: {type:'stars',tier:'ura'|'oni',land,stage,stars,best}
+//     {type:'unlock',what:'ura',land}（ふつうのステージのクリアで、ハードが開いた時）{…,what:'uraStage'|'oniStage',land,stage}（つぎのステージ）{…,what:'oni',land:'pf'}（鬼が開いた時）{…,what:'speedOni',rival}（その相手への初勝利で）
+//     ちからだめしで飛びこしてハードが開いた時は、開いていても知らせは出さない
 //
 // summary(state, now, deps?) → ホームが描く値
 //   {day, xp, level, into, need, title, form, unlocks:{speed,trial,tower,solo}, rivalsOpen:[8], reviewDue:n, reviewXpLeft:n,
 //    quests:[{id,text,progress,goal,done}], questAll, streak:{count,best,tickets,today,broken},
-//    today:{xp,solved,first,plays,ms}, next, limitReached, rank, weak}
+//    today:{xp,solved,first,plays,ms}, next, limitReached, rank, weak, tiers}
+//   tiers は {ura:{pf,mul,dl,kj}, oni:{pf}, speedOni:[8]}。国ごとは {open（どのステージまで開いたか・0 は閉じている）, stars・starsMax（★の合計と満点）, cleared（クリアした所の数）, clears・plays（クリアと終えた回数の合計）}、
+//     speedOni は speedOniOf と同じ形
 //   title・form は core の titleFor・companionFormFor の答えのまま。streak.today は今日の分が済んだか、broken は切れて 0 に見える時
 //   reviewXpLeft は、今日あと何回リベンジで経験値が入るか
+// ハード・鬼の記録 state.tiers は {ura:{国:{stages:{1..8:{stars,clears,plays}}}}, oni:{pf:…}, speedOni:{相手:{wins,losses}}}。plays は終えた回数（やめた回は数えない）。
+//   最初のハード・鬼の出来事で作り、それまでは項目そのものが無い（newState にも無い）。画面は直に読まず、次の口か summary の tiers を使う
+// tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedOniOf(state, i) → {open, wins, losses}
+// tierOpen(state, tier, land) → どのステージまで開いているか（0 は閉じている）。記録に持たず、そのつど決める: クリアした最大の番号＋1。まだ無ければ、
+//   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先をクリアしていれば 1。スピードの鬼は、その相手に1度勝っていれば開く
+// keepTiers(incoming, mine) → 前の版の窓が tiers を捨てて保存した物（incoming）に、同じ記録で経験値が同じか多い時だけ mine の tiers を写して返す。ほかは incoming のまま
 // nextTarget(state, deps?) → {kind:'stage',land,stage} ／ {kind:'tower',floor}
 //   続けて2回クリアに届かなかった国では、いちばん先のステージを「やさしい回」で {…,assist:true}（startRun へそのまま渡す）。
 //   ボスに2回から届かなくて、まだ練習していない時は {kind:'stage',land,stage:5〜7,practice:true,reason:'boss'}（練習でも続けて2回届かなければ assist:true も付く）。
@@ -68,10 +84,12 @@
 //     reason 'stars'  無ければ、同じ国の1つ手前（★3なら、もっと手前の★3でない所）。塔に続けて STUCK_AT 回届かなかった時も、★のいちばん少ないステージ
 //   行ける所が無ければ、元の行き先のまま。deps.without に国の名前の配列を渡すと、その国を行き先に選ばない（データの読めない国）
 // 回り道の材料は state.last が持つ: {land: 次に勧める国, run: 直前に終えた回 {mode,land,stage,cleared} か null, back: 回り道から戻る国 か '', towerFails: 塔に続けて届かなかった回数}
+// ONI_HALF_WINS → 鬼の対戦の経験値が半分になる、その相手に勝った回数（speedOniOf(state, i).wins がこの数から）
 // secrets(state) → {horn,tail,spot,eyes}（各 {open,count,need}。eyes の count は開いた数で、need は3） ／ NAME_MAX ／ SECRET_AT
 // STUCK_AT（続けて届かない時に「やさしい回」・ボスの練習を勧める回数）／ BOSS_ASSIST_AT（ボスの「やさしい回」を勧める回数）
 // DETOUR_AT・BOSS_DETOUR_AT（やさしい回でも続けて届かない時に、回り道を勧める回数。ふつうのステージ・ボス）
 // reviewDue(state, now, deps?) → 期限の来たリベンジ [{id,land,d,q,due,step}]
+//   ハードでまちがえた物には tier:'ura' が付く（ほかには項目が無い）。森の問題は q にも付けて渡す（core が hints:false を付けるため）
 //   q は core の questionRef の形。startRun へは questions: 一覧.map(r => r.q) で渡す
 // cardRank(card) → 0 まだ・1 銅・2 銀・3 金     rankName(state) → 腕前の呼び名
 // weakList(state) → {levels:[{land,d,n,first,rate}], reviews:[…]}（苦手な段は、いっぱつの割合の低い順）
@@ -102,6 +120,9 @@
   const CHEST = ['none', 'ready', 'done'];
   const ANSWER_MODES = ['stage', 'trial', 'tower', 'review', 'chest'];
   const RUN_MODES = ['stage', 'trial', 'tower', 'review'];
+  const TIER_LANDS = { ura: LANDS, oni: ['pf'] };   // ハード・鬼ハードのある国
+  const URA_OPEN_AT = 3, ONI_OPEN_AT = 2;           // ハードは、その国のふつうがこのステージまで開いたら。鬼は、森のハードのこのステージをクリアしたら
+  const ONI_HALF_WINS = 3;   // 鬼でこの回数勝った相手は、次から経験値が半分（弱い相手をくり返して稼げないように）
   const newLast = () => ({ land: 'pf', run: null, back: '', towerFails: 0 });
   // 並びの先頭が既定ではない。既定は newState にある
   const SETTINGS = {
@@ -140,6 +161,7 @@
   const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  const isTier = (tier, land) => (own(TIER_LANDS, tier) || []).includes(land);
   // '__proto__' は代入すると項目でなく型の親が変わるので、名前として受けない
   const isKey = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max && v !== '__proto__';
   const clone = v => JSON.parse(JSON.stringify(v));
@@ -186,6 +208,17 @@
       settings: { sound: 'mid', motion: 'full', sky: 'auto', cpu: 'normal', dailyLimit: 0, breakMin: 20, furigana: true },
       applied: []
     };
+  }
+
+  // ハード・鬼の記録。newState には入れない: 最初のハード・鬼の出来事で作り、それまでは項目そのものが無い（読む時は tierStage などの口を通す）
+  function newTiers(stageCount) {
+    const out = { ura: {}, oni: {}, speedOni: {} };
+    for (const tier of Object.keys(TIER_LANDS)) for (const land of TIER_LANDS[tier]) {
+      const stages = {};
+      for (let s = 1; s <= stageCount; s++) stages[s] = { stars: 0, clears: 0, plays: 0 };
+      out[tier][land] = { stages };
+    }
+    return out;
   }
 
   function validateState(obj, deps) {
@@ -285,7 +318,7 @@
       const q = readQuestion(core, r.land, r.q);
       if (!q || q.id !== r.id || seenIds.has(q.id)) return null;
       seenIds.add(q.id);
-      return { id: q.id, land: r.land, d: q.q.d, q: q.q, due: r.due, step: r.step };
+      return { id: q.id, land: r.land, d: q.q.d, q: q.q, due: r.due, step: r.step, ...hardMark(own(r, 'tier') === 'ura') };   // 知らない印は、印なしと同じ
     }).slice(-REVIEW_MAX);
 
     s.days = table(obj, 'days', '', isDay, (d, w) => {
@@ -330,7 +363,34 @@
       s.settings[k] = k === 'furigana' ? added(settings, k, base.settings[k], read) : read();
     }
     s.applied = rows(obj, 'applied', '', x => (isKey(x, EID_MAX) ? x : null)).slice(-APPLIED_MAX);
+    // ある時だけ読む。中の足りない項目は、直した物に数えず既定で埋める
+    if (isObj(own(obj, 'tiers'))) {
+      s.tiers = newTiers(STAGES);
+      const inner = (o, key, where) => added(o, key, {}, () => child(o, key, where));
+      for (const tier of Object.keys(TIER_LANDS)) {
+        const lands = inner(obj.tiers, tier, 'tiers.');
+        for (const land of TIER_LANDS[tier]) {
+          const at = `tiers.${tier}.${land}.`, stages = inner(inner(lands, land, `tiers.${tier}.`), 'stages', at);
+          for (let i = 1; i <= STAGES; i++) {
+            const st = inner(stages, String(i), at), w = at + i + '.', num = (k, max) => added(st, k, 0, () => count(st, k, 0, w, max));
+            s.tiers[tier][land].stages[i] = { stars: num('stars', 3), clears: num('clears'), plays: num('plays') };
+          }
+        }
+      }
+      if (own(obj.tiers, 'speedOni') !== undefined) {
+        s.tiers.speedOni = table(obj.tiers, 'speedOni', 'tiers.', k => isIndexKey(k, 0, RIVAL_COUNT - 1), (r, w) => {
+          const num = k => added(r, k, 0, () => count(r, k, 0, w));
+          return { wins: num('wins'), losses: num('losses') };
+        });
+      }
+    } else if (own(obj, 'tiers') !== undefined) fixed.push('tiers');
     return { ok: true, state: s, fatal: false, newer: false, fixed };
+  }
+
+  // 前の版の窓は、知らない tiers を捨てて保存する。自分の持つ tiers を、同じ記録の続きにだけ戻す（混ぜない。やり直し・入れかえの後は saveId か経験値で外れる）
+  function keepTiers(incoming, mine) {
+    if (!isObj(incoming) || !isObj(mine) || own(incoming, 'tiers') !== undefined || !isObj(own(mine, 'tiers'))) return incoming;
+    return incoming.saveId === mine.saveId && incoming.xp >= mine.xp ? { ...incoming, tiers: clone(mine.tiers) } : incoming;
   }
 
   // 直前に終えた回。国とステージは、地図の上の遊びだけにある
@@ -358,9 +418,11 @@
   const isWhole = q => isKey(q.prompt, QUESTION_CHARS_MAX) && Number.isInteger(q.answer) && typeof q.hint === 'string'
     && Array.isArray(q.explain) && q.explain.every(x => typeof x === 'string');
 
-  function putReview(s, land, question, today) {
+  // ハードでまちがえた印。リベンジで答えても ちから を動かさない
+  const hardMark = on => (on ? { tier: 'ura' } : {});
+  function putReview(s, land, question, today, hard) {
     s.review = s.review.filter(r => r.id !== question.id);
-    s.review.push({ id: question.id, land, d: question.q.d, q: question.q, due: addDays(today, REVIEW_GAPS[0]), step: 0 });
+    s.review.push({ id: question.id, land, d: question.q.d, q: question.q, due: addDays(today, REVIEW_GAPS[0]), step: 0, ...hardMark(hard) });
     if (s.review.length > REVIEW_MAX) s.review = s.review.slice(-REVIEW_MAX);   // 前にある物ほど古い
   }
 
@@ -494,8 +556,9 @@
       ticketUsed: plan.ticketUsed, ticketGained, restart: plan.restart
     });
   }
-  function endPlay(c, ev) {
-    c.ended = true;
+  // ハード・鬼の回は、塔のはじめの階を動かさない（ended を立てない）
+  function endPlay(c, ev, tier) {
+    c.ended = !tier;
     c.day.plays += 1;
     c.day.ms += amount(ev.ms, RUN_MS_MAX);
     // 時計が大きく進んだ後に戻された時、リベンジが先の日付に縛られないようにする。直すのは遊びを終えた時だけ（countStreak と同じ理由）
@@ -513,19 +576,23 @@
     answer(c, ev) {
       const { s, day, rewards } = c;
       const land = ev.land, first = ev.solvedBy === 'first', shown = ev.solvedBy === 'shown', review = ev.mode === 'review';
-      if (!ANSWER_MODES.includes(ev.mode) || !LANDS.includes(land) || !isInt(ev.d, 1, c.core.RULES.D_MAX) || !SOLVED.includes(ev.solvedBy)) return false;
+      const tier = isTier(ev.mode, land), oni = ev.mode === 'oni';
+      if (!(tier || ANSWER_MODES.includes(ev.mode)) || !LANDS.includes(land) || !isInt(ev.d, 1, c.core.RULES.D_MAX) || !SOLVED.includes(ev.solvedBy)) return false;
       const question = readQuestion(c.core, land, ev.q);
       if (!question && (review || !first)) return false;
 
+      const hard = ev.mode === 'ura' || (review && s.review.some(r => r.id === question.id && r.tier === 'ura'));
       day.solved += 1;
       if (first) day.first += 1;
-      const stat = own(s.stats[land], ev.d) || (s.stats[land][ev.d] = { n: 0, first: 0 });
-      stat.n += 1;
-      if (first) stat.first += 1;
-      if (ev.mode !== 'chest') s.rating[land] = c.core.updateRating(s.rating[land], first, ev.d);
+      if (!oni) {   // 鬼の数は、いちばん上の段よりむずかしい。段の成績に混ぜない
+        const stat = own(s.stats[land], ev.d) || (s.stats[land][ev.d] = { n: 0, first: 0 });
+        stat.n += 1;
+        if (first) stat.first += 1;
+      }
+      if (ev.mode !== 'chest' && !tier && !hard) s.rating[land] = c.core.updateRating(s.rating[land], first, ev.d);
 
-      if (!first) putReview(s, land, question, c.today);
-      else if (review) stepReview(s, question.id, c.today, rewards);
+      if (!first && !oni) putReview(s, land, question, c.today, hard);
+      else if (first && review) stepReview(s, question.id, c.today, rewards);
       if (!shown) {   // 解き方を見せて次へ進んだ問題では、図鑑も印も進めない
         takePrimes(c, ev);
         const marks = isObj(ev.marks) ? ev.marks : {};
@@ -541,6 +608,7 @@
     runEnd(c, ev) {
       const { s, day, rewards } = c;
       const mode = ev.mode, onMap = mode === 'stage' || mode === 'trial', cleared = ev.cleared === true;
+      if (isTier(mode, ev.land)) return endTier(c, ev, cleared);
       if (!RUN_MODES.includes(mode)) return false;
       if (onMap && !(LANDS.includes(ev.land) && isInt(ev.stage, 1, c.core.RULES.STAGES))) return false;
       if (mode === 'tower' && !isInt(ev.floor, 1, FLOOR_MAX)) return false;
@@ -590,6 +658,7 @@
       }
       if (ev.mode !== 'vs' || !isInt(ev.rival, 0, RIVAL_COUNT - 1)) return false;
       const won = ev.won === true;
+      if (ev.strength === 'oni') return endSpeedOni(c, ev, won, xpOf);
       const rival = own(s.speed.rivals, ev.rival) || (s.speed.rivals[ev.rival] = { wins: 0, losses: 0, stars: 0 });
       const firstWin = won && rival.wins === 0;
       endPlay(c, ev);
@@ -600,6 +669,7 @@
         if (STRENGTHS.indexOf(ev.strength) > STRENGTHS.indexOf(rival.beat)) rival.beat = ev.strength;
       } else rival.losses += 1;
       if (firstWin && ev.rival + 1 < RIVAL_COUNT) rewards.push({ type: 'unlock', what: 'rival', rival: ev.rival + 1 });
+      if (firstWin) rewards.push({ type: 'unlock', what: 'speedOni', rival: ev.rival });
       countStreak(c);
       if (won) questAdd(c, 'speed1');
       return true;
@@ -700,9 +770,81 @@
       st.chest = 'ready';
       c.rewards.push({ type: 'chestReady', land, stage });
     }
+    const ura = tierOpen(c.s, 'ura', land);
     openStage(c, land, Math.min(stage + 1, c.core.RULES.STAGES));
+    if (!ura && tierOpen(c.s, 'ura', land)) c.rewards.push({ type: 'unlock', what: 'ura', land });   // ちからだめしで開いた時は、知らせを出さない（地図では開いている）
     questAdd(c, 'stage2');
     if (newThree) questAdd(c, 'star3');
+  }
+
+  /* ---------- ハード・鬼ハード（ふつうの進み・次の行き先・塔・ちから・相手の札には触らない） ---------- */
+  function tiersOf(c) {
+    return c.s.tiers || (c.s.tiers = newTiers(c.core.RULES.STAGES));
+  }
+  function endTier(c, ev, cleared) {
+    const { s, day, rewards } = c, { mode: tier, land, stage } = ev;
+    if (!isInt(stage, 1, c.core.RULES.STAGES)) return false;
+    endPlay(c, ev, true);
+    const st = tiersOf(c)[tier][land].stages[stage];
+    st.plays += 1;
+    if (cleared) {
+      giveXp(c, xpTotal(ev));
+      if (!day.lands.includes(land)) day.lands.push(land);
+      const stars = Math.max(1, amount(ev.stars, 3)), newThree = stars === 3 && st.stars < 3;
+      const open = tierOpen(s, tier, land), oni = tierOpen(s, 'oni', 'pf');
+      st.clears += 1;
+      st.stars = Math.max(st.stars, stars);
+      rewards.push({ type: 'stars', tier, land, stage, stars, best: st.stars });
+      const next = tierOpen(s, tier, land);
+      if (next > open) rewards.push({ type: 'unlock', what: `${tier}Stage`, land, stage: next });
+      if (!oni && tier === 'ura' && tierOpen(s, 'oni', 'pf')) rewards.push({ type: 'unlock', what: 'oni', land: 'pf' });
+      questAdd(c, 'stage2');
+      if (newThree) questAdd(c, 'star3');
+    }
+    countStreak(c);
+    if (cleared) {
+      quest(c, 'lands2', day.lands.length);
+      questRun(c, { first: amount(ev.firstCount, COUNT_MAX), comboMax: amount(ev.comboMax, COUNT_MAX) });
+    }
+    return true;
+  }
+  function endSpeedOni(c, ev, won, xpOf) {
+    const list = tiersOf(c).speedOni, rec = own(list, ev.rival) || (list[ev.rival] = { wins: 0, losses: 0 });
+    endPlay(c, ev, true);
+    giveXp(c, boosted(c, xpOf({ rival: ev.rival, won, firstWin: won && rec.wins === 0, replayHalf: rec.wins >= ONI_HALF_WINS, strength: 'oni' })));
+    if (won) rec.wins += 1; else rec.losses += 1;
+    countStreak(c);
+    if (won) questAdd(c, 'speed1');
+    return true;
+  }
+
+  // ハード・鬼の記録を読む口。tiers の無い記録では、まだ何もしていない値を返す
+  function tierStage(state, tier, land, stage) {
+    const st = isTier(tier, land) && state.tiers ? own(state.tiers[tier][land].stages, stage) : null;
+    return st ? { ...st } : { stars: 0, clears: 0, plays: 0 };
+  }
+  // クリアしたいちばん大きい番号（まだなら 0）
+  function tierTop(state, tier, land) {
+    if (!isTier(tier, land) || !state.tiers) return 0;
+    const { stages } = state.tiers[tier][land];
+    return Math.max(0, ...Object.keys(stages).filter(i => stages[i].clears > 0).map(Number));
+  }
+  // どのステージまで開いているか（0 は閉じている）。記録に持たず、いつもここで決める
+  function tierOpen(state, tier, land) {
+    if (!isTier(tier, land)) return 0;
+    const top = tierTop(state, tier, land), first = tier === 'ura' ? state.lands[land].open >= URA_OPEN_AT : tierTop(state, 'ura', 'pf') >= ONI_OPEN_AT;
+    return top > 0 ? Math.min(top + 1, Object.keys(state.lands[land].stages).length) : first ? 1 : 0;
+  }
+  function speedOniOf(state, i) {
+    const normal = own(state.speed.rivals, i), rec = state.tiers && own(state.tiers.speedOni, i);
+    return { open: Boolean(normal && normal.wins > 0), wins: rec ? rec.wins : 0, losses: rec ? rec.losses : 0 };
+  }
+  function tiersView(state) {
+    const view = tier => Object.fromEntries(TIER_LANDS[tier].map(land => {
+      const list = Object.keys(state.lands[land].stages).map(i => tierStage(state, tier, land, i)), sum = k => list.reduce((n, st) => n + st[k], 0);
+      return [land, { open: tierOpen(state, tier, land), stars: sum('stars'), starsMax: list.length * 3, cleared: list.filter(st => st.clears > 0).length, clears: sum('clears'), plays: sum('plays') }];
+    }));
+    return { ura: view('ura'), oni: view('oni'), speedOni: Array.from({ length: RIVAL_COUNT }, (_, i) => speedOniOf(state, i)) };
   }
 
   function applyEvent(state, ev, now, deps) {
@@ -732,7 +874,7 @@
   }
   function reviewDue(state, now, deps) {
     const { s, today } = rolled(state, now, deps);
-    return dueOn(s, today);
+    return dueOn(s, today).map(r => (r.tier && r.land === 'pf' ? { ...r, q: { ...r.q, tier: r.tier } } : r));
   }
 
   // その国の次の行き先。つまずいている時は、やさしい回か練習先になる
@@ -850,13 +992,13 @@
       today: { xp: day.xp, solved: day.solved, first: day.first, plays: day.plays, ms: day.ms },
       next: nextTarget(s, deps),
       limitReached: s.settings.dailyLimit > 0 && day.plays >= s.settings.dailyLimit,
-      rank: rankName(s), weak: weakList(s)
+      rank: rankName(s), weak: weakList(s), tiers: tiersView(s)
     };
   }
 
   const api = {
     newState, validateState, dayKey, addDays, dayDiff, applyEvent,
-    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT
+    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, tierStage, tierOpen, speedOniOf, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, ONI_HALF_WINS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_STATE = api;

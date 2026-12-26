@@ -604,4 +604,34 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     check('はじめの称号とたまごは NEW にしない', await empty.page.locator('.adv-new, .adv-tab-new').count() === 0);
     await empty.close();
   }
+
+  /* ハードと鬼ハードの記録と決まり。数は記録と決まりの部品から */
+  {
+    let s = record();
+    const put = (ev, i) => { s = STATE.applyEvent(s, { eid: 'hard:' + i, ...ev }, now).state; };
+    const end = (mode, stage, cleared, stars) => ({ type: 'runEnd', mode, land: 'pf', stage, cleared, stars, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 1000 });
+    [end('stage', 1, true, 1), end('stage', 2, true, 1), end('ura', 1, false, 0), end('ura', 1, true, 2), end('ura', 2, true, 3), end('oni', 1, false, 0), end('oni', 1, true, 3),
+      ...[true, false].map(won => ({ type: 'speedEnd', mode: 'vs', rival: 0, strength: 'oni', shards: 5, won, stars: 0, ms: 1000 }))].forEach(put);
+    const p = await start(s);
+    await go(p, 'parent');
+    const rows = await p.page.locator('.adv-parent .adv-tbl tbody tr').evaluateAll(list => list.map(tr => [...tr.children].map(c => c.textContent).join(' ')));
+    check('おうちの方へ: ハードの行', rows.includes('ハード 素因数の森 3回 2/8 5/24') && rows.includes('鬼ハード 素因数の森 2回 1/8 3/24') && rows.includes('ハード 分配の塔 — — —'), rows.filter(r => r.includes('ハード')));
+    const text = await p.page.locator('.adv-parent').textContent(), ura = CORE.stageRule({ mode: 'ura', land: 'pf', stage: 1 });
+    check('おうちの方へ: 対戦の鬼の記録', text.includes('「鬼」は、2回対戦して1回勝ちました（勝った相手 1人'), text.slice(0, 200));
+    check('おうちの方へ: ハードの決まりの数', text.includes(`素因数の森が${ura.total}問中${ura.needFirst}問`) && text.includes(`ステージ${STATE.URA_OPEN_AT - 1}をクリアすると開きます`) && !/undefined|NaN|null/.test(text));
+    await checkPage(p, 'おうちの方へ ハードの記録');
+    await p.close();
+  }
+  /* 対戦の鬼が開いただけで、まだ対戦していない時の文・表の見出しが途中で折れない */
+  for (const width of [320, 375]) {
+    const s = STATE.applyEvent(record(), { type: 'speedEnd', eid: 'won', mode: 'vs', rival: 0, strength: 'hard', shards: 10, won: true, stars: 1, ms: 1000 }, now).state;
+    const p = await start(s, { width });
+    await go(p, 'parent');
+    const text = await p.page.locator('.adv-parent').textContent();
+    check(`おうちの方へ ${width}: 鬼と まだ対戦していない時`, text.includes('「鬼」は、まだ対戦していません') && !text.includes('0回対戦'));
+    const tall = await p.page.locator('.adv-tbl--hard thead th').evaluateAll(l => l.map(e => { const r = document.createRange(); r.selectNodeContents(e); return [e.textContent, r.getClientRects().length]; }));
+    check(`おうちの方へ ${width}: 表の見出しは1行`, tall.length === 4 && tall.every(([, n]) => n === 1), tall);
+    await checkPage(p, `おうちの方へ ${width} 鬼の表`);
+    await p.close();
+  }
 });

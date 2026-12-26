@@ -609,6 +609,32 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     noErrors(p, name);
     await p.close();
   }
+  /* 鬼ハードの回の途中: ふつうの回と同じに、続きを取り込んでホームへ戻す。ハード・鬼の記録（tiers）は両方に残り、「おうちの方へ」には2つの欄が両方出る */
+  {
+    let s = played(3);
+    [['stage', 2], ['ura', 1], ['ura', 2], ['oni', 1]].forEach(([mode, stage], i) => { s = STATE.applyEvent(s, { eid: `tier:${i}`, type: 'runEnd', mode, land: 'pf', stage, cleared: true, stars: 2, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 1000 }, now - DAY).state; });
+    const cloud = makeCloud(), p = await device(cloud, linked(s, { advcfg_howto: JSON.stringify(CORE.LANDS), advcfg_tier: 'oni' }), { real: true }), text = JSON.stringify(s.tiers);
+    await untilTrue(() => cloud.state);
+    check('鬼の回の途中: クラウドに tiers が入る', JSON.stringify(cloud.state.tiers) === text);
+    await p.page.waitForFunction(() => window.ADV_SYNC.status().kind === 'ok', null, { timeout: 9000 });
+    await go(p, 'play', { mode: 'oni', land: 'pf', stage: 1 });
+    check('鬼の回の途中: やりかけがある', await p.page.evaluate(() => window.ADV_APP.session.get().mode) === 'oni');
+    const ahead = await elsewhere(p, cloud);
+    await p.page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await bandText(p, NEXT).waitFor({ timeout: 9000 });
+    await waitView(p, 'home');
+    const got = await stateOf(p), box = JSON.parse((await storageOf(p)).adv_tiers_v1 || 'null');
+    check('鬼の回の途中: 続きになり、やりかけを残さない', got.xp === ahead && await p.page.evaluate(() => window.ADV_APP.session.get()) === null, [got.xp, ahead]);
+    check('鬼の回の途中: tiers と その控えは、取り込んだ記録の物', JSON.stringify(got.tiers) === text && box && box.saveId === got.saveId && JSON.stringify(box.tiers) === text, box);
+    await go(p, 'map', { land: 'pf' });
+    check('鬼の回の途中: 地図の切り替えは、見ていた鬼ハードのまま', await p.page.locator('.adv-tier[aria-pressed="true"]').getAttribute('data-tier') === 'oni');
+    await go(p, 'parent');
+    await saysState(p, SAVED);
+    const rows = await p.page.locator('.adv-parent .adv-tbl--hard tbody tr').evaluateAll(list => list.map(tr => [...tr.children].map(c => c.textContent).join(' ')));
+    check('おうちの方へ: ハードの記録と クラウド保存の両方が出る', rows.includes('鬼ハード 素因数の森 1回 1/8 2/24') && await panel(p).isVisible() && await p.page.getByRole('heading', { name: 'ハードと鬼ハードの記録' }).isVisible() && await p.page.getByRole('heading', { name: 'クラウド保存' }).isVisible(), rows);
+    noErrors(p, '鬼の回の途中');
+    await p.close();
+  }
   /* 取り込む前の自動の控え: ふつうの控えが8つある端末でも押し出さずに並び、選ぶと戻る */
   {
     const full = Object.fromEntries([...Array(8)].map((_, i) => [`adv_state_v1_prev_${now - (i + 1) * 3600000}`, JSON.stringify(played(10 + i))]));
