@@ -32,8 +32,8 @@
 //   丸ごと置き換える（新しい saveId・やりかけは消す）。前の版と、今ある bak・day の控えを prev へ残してから置き換える（同じ記録が prev にあれば増やさない）。
 //   残せない時は置き換えない。prev は新しい方から8つまで（古い順に押し出す）
 //   storage が使えない間（open が 'unavailable'）は、メモリの中だけ置き換えて problem:'full'
-//   'sync' はクラウドの続きの自動の取り込み（adventure-sync.js）だけが使う。端末の記録がクラウドの昔の版か空の時だけなので、
-//   prev・day・bak を動かさない（毎日の取り込みで、前からある控えを押し出さない）。書けない時はメモリの中も置き換えない
+//   'sync' はクラウドの続きの自動の取り込み（adventure-sync.js）だけが使う。端末の記録がクラウドの昔の版・空の時と、
+//   途中までの進みを先に keepCopy(…, true) で残した時に使うので、prev・day・bak を動かさない（毎日の取り込みで、前からある控えを押し出さない）。書けない時はメモリの中も置き換えない
 // keepCopy(state, now, auto?) → {ok, problem:null|'invalid'|'full'}   今の記録は変えずに、渡した記録を prev に残す（数の上限と、同じ記録の扱いは replace と同じ）
 //   auto が true なら、自動の取り込みの前の版。prev の数に入れず1つだけ持ち、次の自動の控えと置きかえる（ほかの控えは押し出さない）
 // backups() → [{source, at, level, xp, name}]   読める控えの全部。同じ記録は1つだけ。新しい順。source はそのまま restoreFrom へ渡す（'bak'・'day'・'prev:<時刻>'）

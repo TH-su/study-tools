@@ -624,6 +624,7 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     const kept = await storageOf(p);
     check('自動の控え: ふつうの控え8つを押し出さない', Object.entries(full).every(([k, v]) => kept[k] === v) && (await prevs(p)).length === 9, (await prevs(p)).length);
     await go(p, 'parent');
+    check('自動の控え: 説明の数が、並ぶ数と合う', /控えは8つまで、.*取り込む前の控えは、別に1つ残ります。/.test(await p.page.locator('.adv-parent').textContent()));
     const row = p.page.locator('.adv-past .adv-copy', { hasText: '入れかえる前の記録' }).filter({ hasText: `経験値${mine.xp}` });
     check('自動の控え: 一覧に1つ並ぶ', await row.count() === 1, await row.count());
     await row.click();
@@ -653,6 +654,54 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     await waitView(p, 'home');
     check('遅い受け口の新しい端末: 続きになる', (await stateOf(p)).xp === X(3) && await bandText(p, APART).count() === 0);
     noErrors(p, '遅い受け口の新しい端末');
+    await p.close();
+  }
+  /* 控えから戻す・読み込む: ホームへ出なくても、その画面で食い違いの知らせと選ぶ所が出る */
+  for (const how of ['控えから戻す', '読み込む']) {
+    const cloud = makeCloud(), p = await device(cloud, linked(played(3)));
+    await untilTrue(() => cloud.state);
+    await earn(p);
+    await go(p, 'parent');
+    await button(p, '今すぐ保存').click();
+    await saysState(p, SAVED);
+    const rev = cloud.cur.rev;
+    if (how === '控えから戻す') {
+      await p.page.locator('.adv-past .adv-copy', { hasText: `経験値${X(3)}` }).first().click();
+      await inDialog(p, '戻す').click();
+    } else {
+      await button(p, '文字から読み込む').click();
+      await p.page.locator('#adv-in-text').fill(JSON.stringify(played(2)));
+      await button(p, 'この文字を読み込む').click();
+      await inDialog(p, 'つぎへ').click();
+      await inDialog(p, '少ない方に入れかえる').click();
+    }
+    await button(p, '選ぶ所へ').waitFor({ timeout: 9000 });
+    check(how + ': その画面のまま、選ぶ所が出る', await viewOf(p) === 'parent' && await button(p, 'この端末の記録で続ける').isVisible() && await button(p, 'クラウドの記録で続ける').isVisible() && !/送信待ち/.test(await panel(p).textContent()));
+    check(how + ': 選ぶまで、クラウドは変わらない', cloud.cur.rev === rev);
+    noErrors(p, how);
+    await p.close();
+  }
+  /* 案内で名前を打っている途中に届いた時: 打った字が名前になる。打っていなければ、名前は空のまま */
+  for (const typed of ['ミナト', '']) {
+    const name = `案内の途中の取り込み（${typed ? '名前あり' : '名前なし'}）`;
+    const cloud = makeCloud(), first = await device(cloud, linked(played(3)));
+    await untilTrue(() => cloud.state);
+    await first.close();
+    let release;
+    cloud.wait = new Promise(done => { release = done; });
+    const p = await device(cloud, {}, { hash: LINK });
+    await button(p, 'つぎへ').click();
+    await button(p, 'つぎへ').click();
+    await p.page.locator('#adv-name').pressSequentially(typed);
+    check(name + ': まだ案内の画面', await viewOf(p) === 'onboard' && (await stateOf(p))?.name !== 'ミナト');
+    release();
+    await bandText(p, NEXT).waitFor({ timeout: 9000 });
+    await waitView(p, 'home');
+    const s = await stateOf(p);
+    check(name + ': ホームで、その名前と続きになる', s.name === typed && s.xp === X(3) && s.onboarded === true, [s.name, s.xp]);
+    await p.page.waitForTimeout(3600);
+    check(name + ': 名前はクラウドへ送らず、食い違いにもならない', cloud.state.name === '' && await p.page.evaluate(() => window.ADV_SYNC.status().conflict) === null);
+    noErrors(p, name);
     await p.close();
   }
   /* 起動で取り込んだ時は、最後の画面が素数スピードでも、ホームから・帯が出る */

@@ -757,6 +757,7 @@
       root.scrollTo(0, y);
       return;
     }
+    if (keepTyped) keepTyped();   // ホームへ移り始めると、もう書けない
     toHomeSoon(true);
   }
   function cloudChanged() {
@@ -1309,7 +1310,9 @@
       ]
     };
   }
+  let keepTyped = null;   // はじめての案内で打ちかけの名前を、記録に入れる
   view('onboard', {
+    leave() { keepTyped = null; },
     enter(box) {
       const nameField = h('input', { id: 'adv-name', type: 'text', maxlength: NAME_MAX, autocomplete: 'off', placeholder: 'れい  ハル', value: state().name });
       const cards = [cardEgg, cardPrime, () => cardGrow(nameField)];
@@ -1320,9 +1323,10 @@
       const next = h('button', { class: 'adv-btn adv-btn--main', onclick: () => { sfx('tap'); if (at < cards.length - 1) turn(at + 1); else finish(); } });
       const back = h('button', { class: 'adv-btn', onclick: () => { sfx('tap'); turn(at - 1); } }, 'もどる');
       const skip = h('button', { class: 'adv-btn', onclick: () => finish() }, 'とばす');
+      const typedName = () => Array.from(nameField.value.trim()).slice(0, NAME_MAX).join('');
+      keepTyped = () => { if (typedName()) commit({ type: 'profile', name: typedName() }); };
       function finish() {
-        const name = Array.from(nameField.value.trim()).slice(0, NAME_MAX).join('');
-        commit({ type: 'profile', name, onboarded: true });
+        commit({ type: 'profile', name: typedName(), onboarded: true });
         sfx('go');
         go('home');
       }

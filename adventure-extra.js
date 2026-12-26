@@ -203,6 +203,7 @@
     if (fresh) A.startOver();
     A.go(A.state().onboarded ? 'parent' : 'onboard');
     A.toast(doneText);
+    if (A.cloud.configured()) A.cloud.syncNow();   // 食い違いになるなら、この画面に居る間に選ぶ所を出す
     return '';
   }
 
@@ -447,6 +448,7 @@
     const copyRow = c => h('li', {}, h('button', { class: 'adv-btn adv-copy', 'data-source': c.source, onclick: () => restore(c.source) },
       h('b', {}, copyWhen(c.at)), h('span', {}, copyDigest(c)), h('span', { class: 'adv-note' }, copyKind(c.source))));
     const past = STORE.backups(), PAST_FIRST = 4, morePast = past.slice(PAST_FIRST);
+    const autoCopy = A.cloud.configured() || past.filter(c => c.source.startsWith('prev:')).length > STORE.PREV_KEEP;   // クラウド保存をやめた後も、残っていれば書く
     async function startOver() {
       if (!await A.ask({
         title: 'さいしょから やり直しますか？', ok: 'つぎへ', cancel: 'やめる',
@@ -467,7 +469,7 @@
 
     return h('section', {},
       h('h2', {}, '記録の控え'),
-      h('p', {}, `記録を入れかえる前の控えは${STORE.PREV_KEEP}つまで、この端末に残ります。古い物から消えます。`),
+      h('p', {}, `記録を入れかえる前の控えは${STORE.PREV_KEEP}つまで、この端末に残ります。古い物から消えます。${autoCopy ? 'ほかの端末の続きを取り込む前の控えは、別に1つ残ります。' : ''}`),
       message,
       h('h3', {}, '書き出す'),
       h('p', {}, '記録を1つのファイルに保存します。端末を替える前と、月に1回くらいをおすすめします。'),

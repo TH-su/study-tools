@@ -35,7 +35,7 @@
 // boot() → Promise {adopted}   store.open の後、画面を始める前に1度。4秒までに必ず終わり、投げない
 // touch()   画面が変わった・記録を保存した時に何度呼んでもよい。3秒まとめてから判定する。書くのは静かな時（quiet() が true）だけ
 //   問題・対戦の途中は書かない（1問ごとに送らない）。静かな画面に変わった時の touch() で、まとめて送る
-//   前の読み取りに失敗している時は、途中でも先に読む（古い控えで「保存済み」と見せない・ほかの端末の続きを見落とさない）
+//   前の読み取りに失敗している時は、途中でも先に読む（古い控えで「保存済み」と見せない・ほかの端末の続きを見落とさない）。失敗が続く間は、30秒・60秒と間をあける
 // syncNow() → Promise status の答え   読み直してから判定する（今すぐ保存・画面が戻った時・online）。投げない
 // flush()   画面を隠す・閉じる時。送っていない進みがあれば、返事を待たずに送る
 // choose('device'|'cloud') → Promise {ok, problem}   食い違いを保護者が選ぶ。選ばなかった方は store の prev に残る
@@ -48,11 +48,12 @@
 //   payload(state) → 送る形（name は ''、settings は始めの値、saveId は決まった文字）
 //   fingerprint(state) → 進みの指紋の文字。名前・設定・applied・遊んでいない日は入れない
 //   isEmpty(state) → 経験値が 0 で、どの日も遊んでいない
-//   decide({cloud, local:{fp, xp, empty, saveId}, seen, sent, dev, shape, hold}) → {act, kind}
+//   decide({cloud, local:{fp, xp, runs, chests, solved, empty, saveId}, seen, sent, dev, shape, hold, run}) → {act, kind}
 //     cloud は受け口の答え {rev, fp, by, shape, hist, state} に、broken（保存済みが壊れている）か bad（importCheck を通らない）の印を足した物
-//     sent は、送ったが返事をまだ受け取っていない物 [{fp, xp, saveId}]（古い順）。クラウドの並びにあれば届いていたので、seen の fp・xp の代わりに基準にする
+//     sent は、送ったが返事をまだ受け取っていない物 [{fp, xp, runs, chests, solved, saveId}]（古い順）。クラウドの並びにあれば届いていたので、seen の saveId のほかの代わりに基準にする。seen が無い時は、「入れかえた」もこれで見分ける
 //     hold は localRepaired の印を付けた時の指紋（印が無ければ null）
-//     seen は {rev, fp, saveId, xp, dest}（最後にクラウドとそろった時の物。dest は保存先の URL のハッシュ）か null
+//     local・seen・sent の runs・chests・solved は、終えた回の控え（数えた文字）・開けた宝箱の数・答えた数。run は1回分の問題数のいちばん多い物
+//     seen は {rev, fp, saveId, xp, runs, chests, solved, dest}（最後にクラウドとそろった時の物。dest は保存先の URL のハッシュ）か null
 //     act は 'broken'|'newer'|'bad'|'idle'|'push'|'same'|'adopt'|'conflict'。kind は conflict の時だけ 'fork'|'swapped'|'lower'（ほかは null）
 //   SHAPE   記録の形の番号。newState の項目を足す・変える時に1つ上げる
 (function (root) {
@@ -88,6 +89,20 @@
   const played = d => d.solved > 0 || d.plays > 0;
   const isEmpty = s => s.xp === 0 && !Object.values(s.days).some(played);
 
+  // どこまで進んだかの目じるし。1問答える（answer）以外で進むのは、回の終わり（runEnd・speedEnd。days の plays が必ず増える）と、宝箱を開けた時（chest）だけ
+  function progress(state) {
+    const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
+    // 古い日は400日で片づくので、新しい200日だけを見る。遊び終えた日だけを並べるので、回が終わるまでは変わらない
+    const days = Object.keys(state.days).filter(k => state.days[k].plays > 0).sort().slice(-200);
+    return {
+      xp: state.xp,
+      runs: days.length ? twoHashes(days.map(k => k + ':' + state.days[k].plays).join(' ')).join('-') : '',
+      chests: sum(Object.values(state.lands), l => Object.values(l.stages).filter(s => s.chest === 'done').length),
+      solved: sum(Object.values(state.stats), land => sum(Object.values(land), c => c.n))   // days と違い、片づかない
+    };
+  }
+  const START = { xp: 0, runs: '', chests: 0, solved: 0 };   // 控えの無い端末の基準
+
   function hash32(text, seed) {
     let h = seed;
     for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
@@ -101,7 +116,7 @@
     return [...twoHashes(text), text.length].join('-');
   }
 
-  function decide({ cloud, local, seen, sent, dev, shape, hold }) {
+  function decide({ cloud, local, seen, sent, dev, shape, hold, run }) {
     const say = (act, kind) => ({ act, kind: kind || null });
     if (cloud.broken) return say('broken');
     if (cloud.shape > shape) return say('newer');
@@ -111,19 +126,26 @@
     if (local.empty && isEmpty(cloud.state)) return say('idle');
     if (cloud.fp === local.fp) return say('same');
     // 最後にそろった時の物。返事を失っていても、クラウドの並びにある物は届いている
-    const landed = (sent || []).filter(x => x.saveId === local.saveId && (x.fp === cloud.fp || cloud.hist.includes(x.fp))).pop();
+    const arrived = (sent || []).filter(x => x.fp === cloud.fp || cloud.hist.includes(x.fp)), newest = arrived[arrived.length - 1];
+    const landed = arrived.filter(x => x.saveId === local.saveId).pop();
     const base = landed || seen;
-    if (hold) return base && cloud.fp === base.fp && local.fp === hold ? say('adopt') : say('conflict', 'swapped');
-    if (seen && seen.saveId !== local.saveId) return say('conflict', 'swapped');
+    // 直された記録。クラウドがそろった時のままで1つも進んでいない時と、クラウドの昔の版に戻っただけの時は、クラウドの続きにする
+    if (hold) return (base && cloud.fp === base.fp && local.fp === hold) || cloud.hist.includes(local.fp) ? say('adopt') : say('conflict', 'swapped');
+    // 入れかえた。まだ一度もそろっていない（seen が無い）時は、最後に届いた物の番号で見分ける
+    const last = seen || newest;
+    if (last && last.saveId !== local.saveId) return say('conflict', 'swapped');
     if (local.empty) return say('adopt');
     // 最後にそろってから、この端末は進んでいない。長く開かず、指紋がクラウドの並び（hist）から押し出された後でも、続きになる
     // クラウドの方が経験値が少ない時は、壊れた後に古い記録で作り直された物かもしれない（この端末の分が最後の1つ）。ここでは決めず、下の行に任せる
+    // 下の「回の途中まで」とは別に要る: 最後に書いたのが自分で、端末の方が古い時（ほかの窓が進めたなど）に、次の行より先に効かせ、古い版で上書きしない
     if (base && local.fp === base.fp && local.xp <= cloud.state.xp) return say('adopt');
     // クラウドは、この端末が最後に見た時のまま（または、返事を受け取れなかった自分の書き込み）
     if ((base && cloud.fp === base.fp) || cloud.by === dev) return local.xp >= cloud.state.xp ? say('push') : say('conflict', 'lower');
-    // 最後にそろってから、この端末の経験値は増えていない。経験値は回の終わりに入るので、この端末にしか無い進みは回の途中まで（取り込む時に prev へ残す）
+    // 最後にそろってから、回も終えず宝箱も開けず、答えたのは1回分まで。この端末にしか無い進みは回の途中まで（取り込む時に prev へ残す）
     // クラウドの方が少ない時は、作り直された物かもしれないので、ここでは決めない
-    if (local.xp === (base ? base.xp : 0) && cloud.state.xp >= local.xp) return say('adopt');
+    const { xp, runs, chests, solved } = base || START;
+    const midRun = local.xp === xp && local.runs === runs && local.chests === chests && local.solved - solved <= run;
+    if (midRun && cloud.state.xp >= local.xp) return say('adopt');
     if (cloud.hist.includes(local.fp)) return say('adopt');
     return say('conflict', 'fork');
   }
@@ -162,13 +184,14 @@
     let at = null;
     let cloud = null;         // 最後に分かっているクラウドの記録
     let mustRead = false;     // 最後の読み取りに失敗した。cloud は古いかもしれないので、次のきっかけで先に読む
+    let misses = 0, readAfter = 0;   // 続けて読めなかった回数と、touch から次に読んでよい時刻
     let known = null;         // cloud を控えた時の SEEN の文字。変わっていれば、ほかの窓が先に同期している（cloud は古い）
     let place = '';           // cloud を読んだ保存先
     let conflict = null;      // {kind, rev, cloud}
     let generation = 0;       // 保存先を替える・やめるたびに増える。前の保存先への返事を捨てるため
-    let booting = false;      // boot が終わるまでは画面が無いので、quiet を見ずに取り込む
+    let booting = false;      // boot の間か（取り込んだ事を 'boot' と 'auto' のどちらで知らせるか）
     let onDecided = null;     // boot が待っている「最初の判定が済んだ」
-    let devInMemory = '', heldInMemory = null;
+    let devInMemory = '', heldInMemory = null, sentInMemory = null;
     let flushed = null;       // 閉じる時に送った物 {fp, saveId, at}。hidden と pagehide の両方から呼ばれても1度だけ送る
     let touchTimer = null;
     let queued = null;        // 順番を待っている自動の1回
@@ -222,9 +245,9 @@
       return isObj(s) && Number.isInteger(s.rev) && typeof s.fp === 'string' && typeof s.saveId === 'string' ? { ...s, xp: Number.isFinite(s.xp) ? s.xp : null } : null;
     }
     // 書けない時は消す。古い控えが残ると、次に「入れかえた」と取り違える
-    function remember({ rev, fp, saveId, xp }) {
+    function remember({ rev, fp, saveId, xp, runs, chests, solved }) {
       const conf = config();
-      const text = JSON.stringify({ rev, fp, saveId, xp, dest: conf ? placeMark(conf.u) : '' });
+      const text = JSON.stringify({ rev, fp, saveId, xp, runs, chests, solved, dest: conf ? placeMark(conf.u) : '' });
       if (read(SEEN) !== text && !write(SEEN, text)) forget(SEEN);
       known = read(SEEN);
       // これより前に送った物は、もう基準にならない（後に送って返事を待っている物は残す）
@@ -233,15 +256,17 @@
       release();   // そろった・取り込んだ・選んだ
     }
     function sentList() {
-      const list = readJson(SENT);
+      const list = sentInMemory || readJson(SENT);
       return Array.isArray(list) ? list.filter(x => isObj(x) && typeof x.fp === 'string' && Number.isFinite(x.xp) && typeof x.saveId === 'string') : [];
     }
-    // 書けなくても送る（返事を受け取れれば困らない）
+    // 書けない端末では、この起動の間だけ覚えておく
     function writeSent(list) {
-      if (list.length) write(SENT, JSON.stringify(list.slice(-SENT_KEEP)));
+      const kept = list.slice(-SENT_KEEP);
+      sentInMemory = null;
+      if (kept.length) sentInMemory = write(SENT, JSON.stringify(kept)) ? null : kept;
       else if (read(SENT) !== null) forget(SENT);
     }
-    const sending = ({ fp, xp, saveId }) => writeSent([...sentList().filter(x => x.fp !== fp || x.saveId !== saveId), { fp, xp, saveId }]);
+    const sending = ({ fp, saveId, xp, runs, chests, solved }) => writeSent([...sentList().filter(x => x.fp !== fp || x.saveId !== saveId), { fp, saveId, xp, runs, chests, solved }]);
     function release() {
       heldInMemory = null;
       if (read(HOLD) !== null) forget(HOLD);
@@ -253,6 +278,7 @@
       forget(SEEN);
       forget(DEV);
       forget(SENT);
+      sentInMemory = null;
       release();
       devInMemory = '';
       cloud = null;
@@ -260,7 +286,7 @@
 
     /* ---------- 端末の記録 ---------- */
     function measure(state) {
-      if (measured.state !== state) measured = { state, local: { fp: fingerprint(state, pure), xp: state.xp, empty: isEmpty(state), saveId: state.saveId } };
+      if (measured.state !== state) measured = { state, local: { fp: fingerprint(state, pure), ...progress(state), empty: isEmpty(state), saveId: state.saveId } };
       return measured.local;
     }
     // ほかの窓の書き込みも読み直した、今の記録。使えない時は null
@@ -309,8 +335,8 @@
     const bodyOf = (conf, more) => JSON.stringify({ t: conf.t, ...more });
     // 送る物。sent は、届いた時に控える分
     function letter(conf, own, base, more) {
-      const { fp, saveId, xp } = measure(own), by = device(), state = payload(own, pure);
-      return { sent: { fp, saveId, xp, by, state }, body: bodyOf(conf, { action: 'write', base, fp, by, shape: SHAPE, state, ...more }) };
+      const mine = measure(own), { fp } = mine, by = device(), state = payload(own, pure);
+      return { sent: { ...mine, by, state }, body: bodyOf(conf, { action: 'write', base, fp, by, shape: SHAPE, state, ...more }) };
     }
     const post = (conf, body, more) => send(conf.u, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body, redirect: 'follow', cache: 'no-store', ...more });
 
@@ -351,9 +377,13 @@
       return true;
     }
     // 送れた時。送った時の指紋と記録の番号を控える（待つ間に進んだ・やり直した分は、次の判定で分かる）
+    // 送った控えにもう無い物（その後に取り込んだ・続きを書いた）と、最後にそろった時より古い返事は捨てて false。控えを昔へ戻さない
     function delivered(sent, rev) {
+      const same = x => x.fp === sent.fp && x.saveId === sent.saveId, last = seen();
+      if ((last && rev < last.rev) || !(sentList().some(same) || (last && same(last)))) return false;
       remember({ ...sent, rev });
       if (!cloud || !(cloud.rev > rev)) cloud = { rev, fp: sent.fp, by: sent.by, shape: SHAPE, hist: [...((cloud && cloud.hist) || []), sent.fp].slice(-HIST_KEEP), state: sent.state, bad: false, broken: false };
+      return true;
     }
     // 断られた・つながらない。状態を変えて、その言葉を返す
     // つながらないだけなら、保護者が押す所（選ぶ・作り直す）を消さない。作り直しは、どの理由で失敗しても消さない
@@ -362,18 +392,17 @@
       set((next === 'err' || repairing) && unreadable() || (next === 'err' && conflict ? 'conflict' : next));
       return next;
     }
-    // 最後に分かっているクラウドの記録が、作り直すしかない形か
-    function unreadable() {
-      if (!cloud || (!cloud.broken && cloud.shape > SHAPE)) return null;
-      return cloud.broken ? 'broken' : cloud.bad ? 'bad' : null;
-    }
+    // 最後に分かっているクラウドの記録を使えない理由。使える時・まだ読んでいない時は null
+    const trouble = () => (!cloud ? null : cloud.broken ? 'broken' : cloud.shape > SHAPE ? 'newer' : cloud.bad ? 'bad' : null);
+    // そのうち、この端末の記録で作り直せる物
+    const unreadable = () => (trouble() === 'newer' ? null : trouble());
     // 返事を待つ間に、保存先が替わった・やめた（ほかの窓で替えた時も）
     function moved(born, conf) {
       const c = config();
       return born !== generation || !c || c.u !== conf.u || c.t !== conf.t;
     }
 
-    // 今の記録を送る。答えは null（送れた）・'gone'（保存先が替わった）・'again'（stale・lower。cloud は新しくなっている）・ほかは status の kind
+    // 今の記録を送る。答えは null（送れた）・'gone'（保存先が替わった）・'again'（stale・lower・返事が追いこされていた。判定からやり直す）・ほかは status の kind
     async function push(conf, own, more) {
       const { sent, body } = letter(conf, own, cloud.rev, more);
       const born = generation, before = read(SEEN), repairing = unreadable() !== null;
@@ -382,9 +411,12 @@
       const r = await ask(conf, body);
       if (moved(born, conf)) return 'gone';
       if (r.ok === true && Number.isInteger(r.rev)) {
-        delivered(sent, r.rev);
-        saved();
-        return null;
+        if (delivered(sent, r.rev)) {
+          saved();
+          return null;
+        }
+        mustRead = true;   // 待つ間に別の書き込みや取り込みが先に済んでいた。今のクラウドを読んでから決める
+        return 'again';
       }
       if ((r.error === 'stale' || r.error === 'lower') && keepCloud(r, before)) return 'again';
       if (r.error === 'broken') keepCloud(r, before);
@@ -396,7 +428,11 @@
       if (onDecided) onDecided(adopted);
       onDecided = null;
     }
-    const verdict = own => decide({ cloud, local: measure(own), seen: seen(), sent: sentList(), dev: device(), shape: SHAPE, hold: held(own) });
+    const verdict = own => decide({ cloud, local: measure(own), seen: seen(), sent: sentList(), dev: device(), shape: SHAPE, hold: held(own), run: longestRun() });
+    function longestRun() {
+      const { STAGE_QUESTIONS, BOSS_QUESTIONS, TRIAL_QUESTIONS, TOWER_QUESTIONS, REVIEW_QUESTIONS } = part(given.core, 'ADV_CORE', './adventure-core.js').RULES;
+      return Math.max(...Object.values(STAGE_QUESTIONS), BOSS_QUESTIONS, TRIAL_QUESTIONS, TOWER_QUESTIONS, REVIEW_QUESTIONS);
+    }
     // 今の記録に付いた印の指紋。無ければ null
     function held(own) {
       const mark = heldInMemory || readJson(HOLD);
@@ -408,7 +444,7 @@
       const { rev, fp, state } = cloud;
       const r = store().replace(withLocal(state, own), now(), why);
       if (!r.ok) return r.problem;
-      remember({ rev, fp, saveId: r.state.saveId, xp: r.state.xp });
+      remember({ ...measure(r.state), rev, fp });
       saved();
       if (given.onAdopt) given.onAdopt(how);
       return null;
@@ -417,7 +453,7 @@
     async function act(conf, justRead, auto) {
       for (let tries = 0; ; tries++) {
         // 返事を待つ間に、閉じる時の送信やほかの窓が先に済んでいた。付いてきた記録は古いかもしれない
-        if (!upToDate() && await fetchCloud(conf) !== null) return;
+        if (!fresh() && await fetchCloud(conf) !== null) return;
         const own = current();   // 待つ間に進んでいる事があるので、動く直前に毎回読み直す
         if (!own) return;
         const { act: todo, kind: why } = verdict(own);
@@ -451,7 +487,7 @@
           return tell();
         }
         // どちらも空。クラウドに空の記録がある時は、そこから始めたと控える（この後に進んだ分を、食い違いにしない）
-        if (todo === 'idle' && cloud.state) remember({ rev: cloud.rev, fp: cloud.fp, saveId: own.saveId, xp: cloud.state.xp });
+        if (todo === 'idle' && cloud.state) remember({ ...measure(own), rev: cloud.rev, fp: cloud.fp });
         return set(todo);   // idle・newer・bad・broken
       }
     }
@@ -467,11 +503,19 @@
         if (read(SEEN) !== before) continue;
         if ((r.ok === true || r.error === 'broken') && keepCloud(r, before)) {
           mustRead = false;
+          misses = 0;
           return null;
         }
-        return failed(r);
+        return missed(r);
       }
-      return failed({ error: 'busy' });   // 2度とも重なった。次のきっかけで読む
+      return missed({ error: 'busy' });   // 2度とも重なった。次のきっかけで読む
+    }
+
+    // 読めなかった。続けて失敗したら、touch から次に読むまでの間をあける
+    function missed(r) {
+      misses++;
+      readAfter = now() + (misses < 2 ? 0 : misses === 2 ? 30000 : 60000);
+      return failed(r);
     }
 
     async function work(mode) {
@@ -483,6 +527,7 @@
         conflict = null;
       }
       if (mode === 'judge' && STOPPED.includes(kind)) return;
+      if (mode === 'judge' && !fresh() && now() < readAfter) return;
       const reading = mode === 'read' || !fresh();
       if (reading && await fetchCloud(conf) !== null) return;
       await act(conf, reading, mode === 'judge');
@@ -599,7 +644,7 @@
       (async () => post(conf, body, { keepalive: small }))().then(r => r.json()).then(r => {
         unmark();
         if (moved(born, conf) || !isObj(r) || r.ok !== true || !Number.isInteger(r.rev)) return;
-        delivered(sent, r.rev);
+        if (!delivered(sent, r.rev)) return;
         if (kind === 'busy') at = now();
         else saved();
       }).catch(() => {
@@ -655,10 +700,9 @@
           set('idle');
           return 'none';
         }
-        const trouble = cloud.broken ? 'broken' : cloud.shape > SHAPE ? 'newer' : cloud.bad ? 'bad' : null;
-        if (trouble || !cloud.state) {
-          set(trouble || 'idle');
-          return trouble || 'none';
+        if (trouble() || !cloud.state) {
+          set(trouble() || 'idle');
+          return trouble() || 'none';
         }
         const failure = take(null, 'import', 'restore');
         if (failure) set(failure === 'full' || failure === 'newer' ? failure : 'bad');
