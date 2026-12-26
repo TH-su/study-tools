@@ -1114,3 +1114,12 @@ test('実物の core（21節）: ひとりタイムアタックで、数を見�
   }
   assert.deepEqual(over, []);
 });
+
+test('おてつきで動くこ数は、口（MISS_GIFT）から読めて、実際に動く数と同じ', () => {
+  const tb = new Table(VS, fixed(12)).begin();
+  tb.tap(2, 'me');
+  tb.wait(1000);
+  const { me, cpu } = tb.state.points;
+  tb.tap(7, 'me');
+  assert.deepEqual(tb.state.points, { me: me - S.MISS_GIFT, cpu: cpu + S.MISS_GIFT });
+});

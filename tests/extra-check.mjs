@@ -214,7 +214,7 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     check(name + ': 今の階に番人がいるのは、番人の階だけ', await p.page.locator('.adv-floor[data-now] .adv-floor-guard svg').count() === (guard === floor ? 1 : 0));
     check(name + ': 明かりは のぼった階だけ', await p.page.locator('.adv-floor[data-done]').count() === Array.from({ length: 9 }, (_, i) => floor + 5 - i).filter(n => n >= 1 && n <= best).length);
     const rules = await p.page.locator('.adv-tower-rules').textContent();
-    check(name + ': のぼりかた', [`${R.TOWER_QUESTIONS}問とも いっぱつなら ${skip}かい のぼれる`, '番人の 階は とびこせない', `${R.TOWER_GUARD_EVERY}階ごと`].every(t => rules.includes(t)) && rules.includes('大ジャンプ') === (skip === 3), rules);
+    check(name + ': のぼりかた', [`${R.TOWER_QUESTIONS}問とも いっぱつなら ${skip}階 のぼれる`, '番人の 階は とびこせない', `${R.TOWER_GUARD_EVERY}階ごと`].every(t => rules.includes(t)) && rules.includes('大ジャンプ') === (skip === 3), rules);
     check(name + ': エラー0', p.log.errors.length === 0, p.log.errors);
     await p.close();
   }

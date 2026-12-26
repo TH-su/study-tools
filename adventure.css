@@ -5,7 +5,7 @@
 :root {
   color-scheme: light;
   --adv-ink: #1b2440;        /* 本文の字 */
-  --adv-sub: #4a5474;        /* 補助の字 */
+  --adv-sub: #404968;        /* 補助の字 */
   --adv-paper: #fffdf7;      /* 地 */
   --adv-face: #ffffff;       /* 窓・ボタンの面 */
   --adv-soft: #f3efdf;       /* うすい面（紙・帯の溝） */
@@ -19,10 +19,12 @@
   --adv-flame: orangered;    /* コンボの炎のふち */
   --adv-focus: #2b4a9b;
   --adv-shade: rgba(20, 27, 52, .5);
+  --adv-gold-sub: #6e4200;   /* クリーム色の札の補助の字。昼も夜も同じ */
   --adv-night: #101830;      /* ごほうびの空。昼も夜も同じ */
   --adv-night-ink: #fff6df;
   --adv-land: #2b4a9b;       /* 国の色（塗り。白い字を載せる） */
   --adv-land-ink: #2b4a9b;   /* 国の色（字） */
+  --adv-land-deep: #2b4a9b;  /* 国の色で塗った小さい丸（白い字を載せる）。昼も夜も同じ */
   --adv-on-land: #ffffff;
   --adv-ground: #e3ecff;     /* 地図の地面 */
   --adv-font: "Hiragino Maru Gothic ProN", "Hiragino Kaku Gothic ProN", "BIZ UDPGothic", "Yu Gothic", sans-serif;
@@ -35,10 +37,10 @@
   --adv-pop: cubic-bezier(.2, 1.5, .4, 1);
   --adv-out: cubic-bezier(.2, .8, .2, 1);
 }
-[data-land="pf"] { --adv-land: #1f7a4d; --adv-land-ink: #1f7a4d; --adv-ground: #dcefc9; }
-[data-land="mul"] { --adv-land: #c2452d; --adv-land-ink: #c2452d; --adv-ground: #fbe3d2; }
-[data-land="dl"] { --adv-land: #2b4a9b; --adv-land-ink: #2b4a9b; --adv-ground: #dfe8fb; }
-[data-land="kj"] { --adv-land: #9a6a00; --adv-land-ink: #8a5f00; --adv-ground: #f8ebc4; }
+[data-land="pf"] { --adv-land: #1f7a4d; --adv-land-ink: #13563a; --adv-land-deep: #17613c; --adv-ground: #dcefc9; }
+[data-land="mul"] { --adv-land: #c2452d; --adv-land-ink: #862918; --adv-land-deep: #9c3220; --adv-ground: #fbe3d2; }
+[data-land="dl"] { --adv-land: #2b4a9b; --adv-land-ink: #2b4a9b; --adv-land-deep: #2b4a9b; --adv-ground: #dfe8fb; }
+[data-land="kj"] { --adv-land: #9a6a00; --adv-land-ink: #664600; --adv-land-deep: #735000; --adv-ground: #f8ebc4; }
 html[data-theme="night"] {
   color-scheme: dark;
   --adv-ink: #f2f4ff;
@@ -380,7 +382,7 @@ html[data-theme="night"] .adv-land-view { filter: brightness(.74) saturate(.9); 
   display: grid; place-items: center; width: 66px; height: 66px; border: 4px solid var(--adv-land); border-radius: 50%; background: #ffffff; color: #1b2440;
   font-size: 1.75rem; font-weight: 700; line-height: 1;
 }
-[data-state="done"] .adv-disc { background: var(--adv-land); color: var(--adv-on-land); border-color: #fff6df; box-shadow: 0 0 0 3px var(--adv-land); }
+[data-state="done"] .adv-disc { background: var(--adv-land-deep); color: var(--adv-on-land); border-color: #fff6df; box-shadow: 0 0 0 3px var(--adv-land-deep); }
 [data-state="locked"] .adv-disc { width: 58px; height: 58px; border-color: #8f9ab6; background: #dfe3ee; }
 .adv-disc .adv-art { width: 32px; }
 /* 次に押すマス。地図の中でいちばん目立つ1つ */
@@ -564,7 +566,7 @@ html[data-theme="night"] .adv-star-off path { fill: none; stroke: #7f8bb8; strok
 .adv-cel-tail > .adv-cel-line { font-size: min(var(--adv-fs-l), 5.4vw); }
 .adv-cel-tail > .adv-milestone { font-size: min(var(--adv-fs), 4.8vw); color: #ffe9a0; text-align: left; }
 .adv-perk { max-width: 420px; padding: 8px 18px 10px; border: 3px solid #ffd95e; border-radius: 18px; background: #fff6df; color: #1b2440; }
-.adv-perk h3 { font-size: min(var(--adv-fs-s), 4.6vw); color: #7a4a00; line-height: 1.4; }
+.adv-perk h3 { font-size: min(var(--adv-fs-s), 4.6vw); color: var(--adv-gold-sub); line-height: 1.4; }
 .adv-perk h3, .adv-perk p { margin: 0; }
 .adv-perk b, .adv-perk span { display: block; }
 .adv-perk b { font-size: min(var(--adv-fs-xl), 7vw); line-height: 1.3; }

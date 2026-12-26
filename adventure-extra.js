@@ -206,13 +206,6 @@
     return '';
   }
 
-  // 入れかえる前の記録を残す数。端末に触らない仮の置き場で実際に入れかえて数える
-  function copiesKept() {
-    const { create, memoryStorage } = root.ADV_STORE, store = create();
-    store.open({ storage: memoryStorage(), now: 0 });
-    for (let i = 1; i <= 20; i++) store.replace({ ...root.ADV_STATE.newState(i, 'count'), xp: i }, i, 'import');
-    return store.backups().length;
-  }
   function backupPanel(box) {
     const STORE = root.ADV_STORE;
     const message = h('p', { class: 'adv-msg', 'data-land': 'mul', role: 'alert', hidden: true });
@@ -327,7 +320,7 @@
 
     return h('section', {},
       h('h2', {}, '記録の控え'),
-      h('p', {}, `記録を入れかえる前の控えは、新しい方から${copiesKept()}つまでこの端末に残ります。それより古い物は消えます。`),
+      h('p', {}, `記録を入れかえる前の控えは、新しい方から${STORE.PREV_KEEP}つまでこの端末に残ります。それより古い物は消えます。`),
       message,
       h('h3', {}, '書き出す'),
       h('p', {}, '記録を1つのファイルに保存します。端末を替える前と、月に1回くらいをおすすめします。'),
@@ -364,14 +357,10 @@
       h('p', {}, `ボスは、はじめに${RULES.BOSS_SHIELDS}枚のまもりがあり、解き方を見ると1枚減ります。1枚でも残っていることも、クリアの条件です。`)];
   }
   function stuckRules() {
-    const { newState, nextTarget } = root.ADV_STATE, { BOSS_STAGE } = root.ADV_CORE.RULES, base = newState(1, 'rule'), { land } = base.last;
-    const next = patch => nextTarget({ ...base, lands: { ...base.lands, [land]: { ...base.lands[land], ...patch } } });
-    const boss = { open: BOSS_STAGE };
-    const hint = firstNumber(n => next({ fails: n }).assist), practice = firstNumber(n => next({ ...boss, bossFails: n }).practice);
-    const bossHint = firstNumber(n => next({ ...boss, bossFails: n, practiced: true }).assist);
+    const { STUCK_AT, BOSS_ASSIST_AT } = root.ADV_STATE;
     return [
-      h('p', {}, `同じ国で${hint}回続けて届かないと、初めからヒントが出る「ヒントつき」をすすめます。要る数と経験値は同じで、★は1つまでです。`),
-      h('p', {}, `ボスは、${practice}回続けて届かないと手前のステージの練習を、${bossHint}回からは「ヒントつき」をすすめます。`)];
+      h('p', {}, `同じ国で${STUCK_AT}回続けて届かないと、初めからヒントが出る「ヒントつき」をすすめます。要る数と経験値は同じで、★は1つまでです。`),
+      h('p', {}, `ボスは、${STUCK_AT}回続けて届かないと手前のステージの練習を、${BOSS_ASSIST_AT}回からは「ヒントつき」をすすめます。`)];
   }
   function towerRules() {
     const { RULES, towerPass, isGuardFloor } = root.ADV_CORE, last = lastStretchFrom();
@@ -387,7 +376,7 @@
   }
   const speedRules = SPEED => [
     h('p', {}, '相手は、後に出てくるほど強くなります。対戦の前に「やさしめ・ふつう・つよめ」から強さを選べます。経験値は、勝った時だけ入ります。'),
-    h('p', {}, `押しまちがえると（おてつき）、${SPEED.FREEZE_MS / 1000}秒休みになり、自分のかけら1こが相手にわたります。「とめる」は${SPEED.PAUSE_FREE}回までは何も動かず、その後は止めるたびに相手に${SPEED.PAUSE_COST}こ入ります。`),
+    h('p', {}, `押しまちがえると（おてつき）、${SPEED.FREEZE_MS / 1000}秒休みになり、自分のかけら${SPEED.MISS_GIFT}こが相手にわたります。「とめる」は${SPEED.PAUSE_FREE}回までは何も動かず、その後は止めるたびに相手に${SPEED.PAUSE_COST}こ入ります。`),
     h('p', {}, 'ひとりで遊ぶ時は、取った数に応じて経験値が入ります。おてつきと「とめる」では、取った数が同じだけ減ります。')];
 
   function rulesForParents() {
@@ -774,11 +763,6 @@
     while (!CORE.isGuardFloor(guard)) guard += 1;
     return { step: run.q.d, total: CORE.RULES.TOWER_QUESTIONS, need: CORE.towerPass(floor), guard };
   }
-  // 番人の絵。後の番人ほど りっぱにする（問題の段が半分をこえたら2・全部いっぱつが要る階からは3）
-  function guardArt(floor) {
-    const { towerPass, towerD, RULES } = root.ADV_CORE;
-    return art(root.ADV_ART.guard({ size: towerPass(floor) === RULES.TOWER_QUESTIONS ? 3 : towerD(floor) > topStep() / 2 ? 2 : 1, mood: 'idle' }), 'adv-floor-guard');
-  }
   function towerPicture(floor, best, form) {
     const top = floor + 5, bottom = Math.max(1, floor - 3), ART = root.ADV_ART, { isGuardFloor } = root.ADV_CORE;
     // 窓の明かりは、のぼった階だけ（ちからで上の階から始めた時、下の階はまだ）
@@ -786,7 +770,7 @@
       h('span', { class: 'adv-floor-no' }, `${n}階`),
       h('span', { class: 'adv-floor-wall' },
         n === floor ? h('span', { class: 'adv-floor-me' }, art(ART.companion(form, 'happy'))) : null,
-        n >= floor && isGuardFloor(n) ? guardArt(n) : n === floor ? null : [h('i'), h('i'), h('i')]),
+        n >= floor && isGuardFloor(n) ? art(ART.guard({ size: A.guardSize(n), mood: 'idle' }), 'adv-floor-guard') : n === floor ? null : [h('i'), h('i'), h('i')]),
       h('span', { class: 'adv-floor-side' }, h('span', { class: 'adv-floor-tag' }, n === floor ? 'いま ここ' : n === best ? 'さいこう' : isGuardFloor(n) ? '番人' : '')));
     return h('div', { class: 'adv-sky', 'data-land': 'dl', 'data-sky': doc.documentElement.dataset.theme === 'night' ? 'yoru' : 'hiru', role: 'img', 'aria-label': `塔の ${floor}階に いるよ。${isGuardFloor(floor) ? '番人が まっているよ。' : ''}${best ? `いちばん 高く のぼったのは ${best}階` : 'まだ のぼっていないよ'}` },
       h('ol', { class: 'adv-floors', 'aria-hidden': 'true' }, Array.from({ length: top - bottom + 1 }, (_, i) => level(top - i))),
@@ -828,7 +812,7 @@
               h('li', {}, `1つの 階は ${total}問。${lands.length}つの 国の 問題が まざるよ。`),
               h('li', {}, '上の 階ほど、むずかしく なるよ。'),
               h('li', {}, 'きまった 数だけ いっぱつで とけたら、つぎの 階へ。たりない時は、同じ 階に なんどでも。'),
-              h('li', {}, rt(`${jump}${total}問とも いっぱつなら ${towerSkip}かい のぼれるよ。番人の 階は とびこせないよ。`)),
+              h('li', {}, rt(`${jump}${total}問とも いっぱつなら ${towerSkip}階 のぼれるよ。番人の 階は とびこせないよ。`)),
               h('li', {}, rt(`${RULES.TOWER_GUARD_EVERY}階ごとに 番人が いて、すこし むずかしいよ。`)))),
           h('section', {},
             h('h2', {}, 'きみの ちから'),

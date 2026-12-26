@@ -631,7 +631,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
     const from = (await session(p)).run.floor;
     await finish(p);
     const words = await text(p), to = (await record(p)).tower.floor;
-    check(`20節 とびのぼり ${size.width}: 2かい とびこえた`, words.includes('2かい とびこえた！') && to === from + 2 && await p.page.locator('.adv-play-stair').count() === 3, { words, from, to });
+    check(`20節 とびのぼり ${size.width}: 2階 とびこえた`, words.includes('2階 とびこえた！') && to === from + 2 && await p.page.locator('.adv-play-stair').count() === 3, { words, from, to });
     if (shotDir) { await p.page.waitForTimeout(1000); await shot(p, path.join(shotDir, `climb-${size.width}-mid.png`)); }
     await settled(p.page, { in: '.adv-play-stairs' });   // とびのぼって、着くまで
     const box = await p.page.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(), a = r('.adv-play-stairs .adv-play-hero'), b = r('.adv-play-stair:nth-child(3)'), c = r('.adv-play-scene'); return { side: Math.abs(a.left + a.width / 2 - b.left - b.width / 2), foot: a.bottom - b.top, head: a.top - c.top }; });
@@ -1095,7 +1095,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
     await place(p, { params: { mode: 'tower', floor: 1 }, answers: [F, F, F, F] });
     await solve(p); await onward(p); await waitPhase(p, 'result');
     const words = await text(p);
-    check('21節 大ジャンプ: 3階ぶん とぶ', words.includes('3かい とびこえた！') && words.includes('大ジャンプ') && await p.page.locator('.adv-play-stair').count() === 4 && (await record(p)).tower.floor === 4, words);
+    check('21節 大ジャンプ: 3階ぶん とぶ', words.includes('3階 とびこえた！') && words.includes('大ジャンプ') && await p.page.locator('.adv-play-stair').count() === 4 && (await record(p)).tower.floor === 4, words);
     await settled(p.page, { in: '.adv-play-stairs' });
     if (shotDir) await shot(p, path.join(shotDir, 'climb3.png'));
     noError(p, '大ジャンプ');

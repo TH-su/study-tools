@@ -16,7 +16,7 @@
   const HURRY_SECONDS = 5;
   const ROPE_FULL = 6;             // 綱の結び目が はしまで届く点差
   const KEY_NAMES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'Q', 'W', 'E', 'R', 'T'];
-  const MISS_RULE = 'おてつきすると かけらが 1こ あいてに わたる';
+  const MISS_RULE = `おてつきすると かけらが ${S.MISS_GIFT}こ あいてに わたる`;
   const STRENGTH = { easy: 'やさしめ', normal: 'ふつう', hard: 'つよめ' };
   const RIVALS = ART.RIVALS;
   const openLevel = () => root.ADV_CORE.UNLOCK_LEVEL.speed, soloLevel = () => root.ADV_CORE.UNLOCK_LEVEL.solo;
@@ -101,7 +101,7 @@
     A.sfx('tap');
     const rows = [
       ['かちかた', `われる 素数を 先に おして、かけらを ${S.GOAL}こ あつめる。もう われなければ「素数だ！」`],
-      ['おてつき', `${S.FREEZE_MS / 1000}びょう お休み。かけらも 1こ あいてへ（ひとりなら 1こ くだける）`],
+      ['おてつき', `${S.FREEZE_MS / 1000}びょう お休み。かけらも ${S.MISS_GIFT}こ あいてへ（ひとりなら ${S.MISS_GIFT}こ くだける）`],
       ['とめる', `${S.PAUSE_FREE}回までは ただ。つぎからは ${S.PAUSE_COST}こ あいてへ（ひとりなら ${S.PAUSE_COST}こ へる）`],
       ['けいけんち', 'たいけつは、かった時だけ もらえるよ']
     ];
@@ -361,17 +361,17 @@
       slotPop(goal, 0);
       if (taken) lost.animate([{ transform: 'scale(1.9)' }, { transform: 'scale(.5)', offset: 0.5 }, { transform: 'none' }], { duration: 320 });
     }
-    // ひとりの時。かけらが1こ ふるえて、2つに われて落ちる
-    function shatter({ x, y }, delay) {
+    // ひとりの時。かけらが1こ ふるえて、2つに われて落ちる。fall は落ちる深さ、grains は粒の種類
+    function shatter({ x, y }, delay, fall = 64, grains = 'shards') {
       const gem = lootAt({ x, y }, { 'data-who': 'me' }), up = 'translateY(-20px) scale(1.3)';
       gem.animate([{ transform: 'scale(.4)' }, { transform: up, offset: 0.4 }, { transform: `${up} translateX(-5px) rotate(-7deg)`, offset: 0.6 }, { transform: `${up} translateX(5px) rotate(7deg)`, offset: 0.8 }, { transform: up }],
         { duration: 460, delay, fill: 'both' }).onfinish = () => {
         gem.remove();
         if (!box.isConnected) return;
-        A.fx.burst('shards', x, y - 20, { count: 10, power: 0.6 });
+        A.fx.burst(grains, x, y - 20, { count: 10, power: 0.6 });
         for (const dir of [-1, 1]) {
           const half = lootAt({ x, y }, { 'data-who': 'me', 'data-half': dir < 0 ? 'left' : 'right' });
-          half.animate([{ transform: up, opacity: 1 }, { transform: `translate(${dir * 22}px,-26px) scale(1.2) rotate(${dir * 24}deg)`, opacity: 1, offset: 0.35 }, { transform: `translate(${dir * 40}px,64px) scale(.8) rotate(${dir * 110}deg)`, opacity: 0 }],
+          half.animate([{ transform: up, opacity: 1 }, { transform: `translate(${dir * 22}px,-26px) scale(1.2) rotate(${dir * 24}deg)`, opacity: 1, offset: 0.35 }, { transform: `translate(${dir * 40}px,${fall}px) scale(.8) rotate(${dir * 110}deg)`, opacity: 0 }],
             { duration: 560, easing: 'ease-in', fill: 'forwards' }).onfinish = () => half.remove();
         }
       };
@@ -382,8 +382,9 @@
       for (let i = 0; i < paid; i++) {
         const delay = i * STAGGER_MS;
         if (!vs) {
-          const { x, y } = spotOf(sleeper);
-          shatter({ x: x + (i - (paid - 1) / 2) * 64, y }, delay);
+          // すぐ下の見出しと文にかぶらないよう、相棒の絵の中で落ちきらせ、粒も下へ落ちない物にする
+          const { x, y } = spotOf(sleeper), fall = Math.max(0, sleeper.getBoundingClientRect().height / 2 - 28);
+          shatter({ x: x + (i - (paid - 1) / 2) * 64, y }, delay, fall, 'sparkle');
           continue;
         }
         const goal = over ? sides.cpu.slots.children[state.points.cpu - paid + i] : taker;
@@ -470,7 +471,7 @@
         if (who === 'cpu') {
           A.sfx('star');
           burst('frost', sides.cpu.face);
-          tell(gift ? `${name}が おてつき！ 1こ もらった！` : `${name}が おてつき！ いまの うち！`, 'me');
+          tell(gift ? `${name}が おてつき！ ${S.MISS_GIFT}こ もらった！` : `${name}が おてつき！ いまの うち！`, 'me');
           return;
         }
         A.sfx('miss');
@@ -479,7 +480,7 @@
         for (const [x, y] of [[r.left, r.top], [r.right, r.top], [r.left, r.bottom], [r.right, r.bottom]]) A.fx.burst('frost', x, y, { count: 6, power: 0.45 });
         move(pad, [0, -7, 6, -4, 2, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 320 });
         move(sides.me.face, [0, -9, 8, -6, 3, 0].map(x => ({ transform: `translateX(${x}%) rotate(${x / 2}deg)` })), { duration: 420 });
-        iceSub.textContent = !gift ? '' : gift.to !== 'none' ? `1こ ${name}へ` : gift.taken ? '1こ くだけた' : '';
+        iceSub.textContent = !gift ? '' : gift.to !== 'none' ? `${S.MISS_GIFT}こ ${name}へ` : gift.taken ? `${S.MISS_GIFT}こ くだけた` : '';
         tell(by === 'declare' ? `${rem}は まだ われるよ` : `${rem}は ${p}で われないよ`, 'cpu');
         if (!gift) A.say(`おてつき。${words.value}`);
       },
@@ -487,18 +488,18 @@
         if (to === 'none') {
           if (taken) {
             if (moving()) shatter(spotOf(sides.me.score), 0);
-            showChange('me', '−1');
+            showChange('me', `−${S.MISS_GIFT}`);
           }
-          A.say(`おてつき。${words.value}${taken ? `。かけらが 1こ くだけた。${state.points.me}こ` : ''}`);
+          A.say(`おてつき。${words.value}${taken ? `。かけらが ${S.MISS_GIFT}こ くだけた。${state.points.me}こ` : ''}`);
           return;
         }
         const gets = to === 'you' ? 'me' : 'cpu', gives = gets === 'me' ? 'cpu' : 'me', { me, cpu } = state.points;
         flyLoot(gives, gets, taken);
-        showChange(gets, '＋1');
-        if (taken) showChange(gives, '−1');
+        showChange(gets, `＋${S.MISS_GIFT}`);
+        if (taken) showChange(gives, `−${S.MISS_GIFT}`);
         feel(gets, 'happy', FACE_MS + 300);
         if (gives === 'cpu') feel('cpu', 'sad', S.FREEZE_MS + FACE_MS);   // 氷がとけた後の顔
-        A.say(gives === 'me' ? `おてつき。${words.value}。かけらが 1こ ${name}に わたった。${me}たい${cpu}` : `${words.value} ${me}たい${cpu}`);
+        A.say(gives === 'me' ? `おてつき。${words.value}。かけらが ${S.MISS_GIFT}こ ${name}に わたった。${me}たい${cpu}` : `${words.value} ${me}たい${cpu}`);
       },
       overtime() { A.sfx('boss'); A.say('えんちょう。つぎの 1こで きまる'); },
       // ふつうは、すぐ後に pause が来て、止めた画面で見せる。来ない時は、これで決着（done が来る）

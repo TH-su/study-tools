@@ -74,6 +74,7 @@
 //     mark は ADV_STATE.secrets の名前（horn・tail・spot・eyes）、p は印が表す素数（目の数だけ null）、n は見本に出す生き物の数。
 //     line は1文で、終わりの「。」は付けていない。開いているかどうかは ADV_STATE.secrets(state()) が答える
 // whenText(at, {week, unknown}) → '12月25日 9時05分'   控えの日時の文。week:true なら「12月25日（金） 9時05分」。日時が無い時は unknown の文
+// guardSize(floor) → 1|2|3                    塔の番人の絵の大きさ（ART.guard の size）。全問いっぱつが要る階からは3・段が上限の半分をこえたら2・ほかは1
 // onStartOver(fn)                              記録を最初からにした時に呼ぶ物の登録（画面のファイルが読まれた時に1回だけ）。画面が変わっても外れない。
 //     記録の外に置いた「もう見た」の印（あそびかた など）を、持ち主が自分で消すために使う
 // startOver()                                  登録した物を全部呼ぶ。記録を最初からにできた後に呼ぶ（見本では何もしない）
@@ -797,6 +798,8 @@
   const nextText = next => (next.practice
     ? [h('span', {}, rt(`${LANDS[next.land].name}の ボスに そなえて`)), ' ', h('span', {}, next.how)]
     : next.assist ? [h('span', {}, rt(next.text)), ' ', h('span', {}, next.how)] : [h('span', {}, rt(`${next.text}へ`))]);
+
+  const guardSize = floor => (CORE.towerPass(floor) === CORE.RULES.TOWER_QUESTIONS ? 3 : CORE.towerD(floor) > CORE.RULES.TOWER_D_MAX / 2 ? 2 : 1);
 
   /* 道しるべ。印は、開く遊び・進化・称号で変わる */
   const MILE_ICON = { unlock: m => UNLOCKS[m.what](m).picture, evolve: m => ART.companion(m.form, 'idle'), title: m => ART.titleBadge(m.no) };
@@ -1844,7 +1847,7 @@
 
   root.ADV_APP = {
     view, go, state, summary, hasKotowaza, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, onCover, covered,
-    nextStop, milestone, milestoneText, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, clock, demo, demoScene, demoState, motion, celebrate
+    nextStop, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, clock, demo, demoScene, demoState, motion, celebrate
   };
   // ほかの画面のファイルが全部読まれてから始める
   if (doc.readyState === 'complete') boot();

@@ -601,3 +601,10 @@ test('実物の通し: 答え → ステージ終わり → たからばこ → 
   assert.equal(store.get().xp, total.xp);
   assert.equal(store.get().days[T0].xp + store.get().days['2026-12-26'].xp, total.xp);
 });
+
+test('置き換える前の版を残す数は、口（PREV_KEEP）から読めて、実際に残る数と同じ', () => {
+  const store = STORE.create(), storage = STORE.memoryStorage();
+  store.open({ storage, now: NOW });
+  for (let i = 1; i <= 20; i++) store.replace({ ...S.newState(NOW + i, 'keep'), xp: i }, NOW + i, 'import');
+  assert.equal(store.backups().length, STORE.PREV_KEEP);
+});

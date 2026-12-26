@@ -62,6 +62,7 @@
 //   ボスに2回から届かなくて、まだ練習していない時は {kind:'stage',land,stage:5〜7,practice:true,reason:'boss'}（練習でも続けて2回届かなければ assist:true も付く）。
 //   練習を1度クリアしたら、その後はずっとボスで、4回から {…,stage:8,assist:true}。ふだんは practice・reason・assist の項目が無い
 // secrets(state) → {horn,tail,spot,eyes}（各 {open,count,need}。eyes の count は開いた数で、need は3） ／ NAME_MAX ／ SECRET_AT
+// STUCK_AT（続けて届かない時に「やさしい回」・ボスの練習を勧める回数）／ BOSS_ASSIST_AT（ボスの「やさしい回」を勧める回数）
 // reviewDue(state, now, deps?) → 期限の来たリベンジ [{id,land,d,q,due,step}]
 //   q は core の questionRef の形。startRun へは questions: 一覧.map(r => r.q) で渡す
 // cardRank(card) → 0 まだ・1 銅・2 銀・3 金     rankName(state) → 腕前の呼び名
@@ -793,7 +794,7 @@
 
   const api = {
     newState, validateState, dayKey, addDays, dayDiff, applyEvent,
-    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, QUESTS, NAME_MAX, SECRET_AT
+    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_STATE = api;

@@ -3,7 +3,7 @@
 
 .adv-view[data-view="play"] { display: flex; flex-direction: column; }
 /* 番人の色（塔の石と盾の紫）。4つの国の色は adventure.css が持つ */
-[data-land="guard"] { --adv-land: #5b4f8c; --adv-land-ink: #5b4f8c; --adv-ground: #e5e0f4; }
+[data-land="guard"] { --adv-land: #5b4f8c; --adv-land-ink: #4a4078; --adv-land-deep: #5b4f8c; --adv-ground: #e5e0f4; }
 html[data-theme="night"] [data-land="guard"] { --adv-land-ink: #cabff5; --adv-ground: #2d2750; }
 .adv-play-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: min(100% - 24px, 1160px); margin-inline: auto; padding-block: 10px; }
 .adv-play-head h1 { flex: 1 1 5.2em; min-width: min-content; font-size: var(--adv-fs-l); }
@@ -155,7 +155,7 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-play-yomi { text-wrap: balance; display: block; color: var(--adv-sub); font-size: .8125rem; font-weight: 400; line-height: 1.35; letter-spacing: .02em; word-break: normal; -webkit-text-stroke: 0; }
 .adv-play-yomi::before { content: attr(data-yomi); }
 .adv-play-word .adv-play-yomi { text-align: inherit; }
-.adv-play-choice-no { display: grid; place-items: center; min-height: 34px; border-radius: 50%; background: var(--adv-land); color: var(--adv-on-land); font-weight: 700; }
+.adv-play-choice-no { display: grid; place-items: center; min-height: 34px; border-radius: 50%; background: var(--adv-land-deep); color: var(--adv-on-land); font-weight: 700; }
 .adv-play-choice[aria-disabled="true"] { border-style: dashed; color: var(--adv-sub); cursor: default; }
 .adv-play-choice[aria-disabled="true"] > span:last-child { text-decoration: line-through; }
 

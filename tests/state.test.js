@@ -1372,3 +1372,12 @@ test('21節: 前の版で始めた回の続きを終えても、経験値は二�
     assert.equal(S.applyEvent(s, end, at(T0), REAL).applied, false, '同じ番号の終わりは2度入らない');
   }
 });
+
+test('つまずきの回数は口（STUCK_AT・BOSS_ASSIST_AT）から読めて、nextTarget の変わり目と同じ', () => {
+  const base = S.newState(at(T0), 'stuck', REAL), { land } = base.last;
+  const next = patch => S.nextTarget({ ...base, lands: { ...base.lands, [land]: { ...base.lands[land], ...patch } } }, REAL);
+  const first = hit => Array.from({ length: 20 }, (_, i) => i + 1).find(hit), boss = { open: CORE.RULES.BOSS_STAGE };
+  assert.equal(first(n => next({ fails: n }).assist), S.STUCK_AT);
+  assert.equal(first(n => next({ ...boss, bossFails: n }).practice), S.STUCK_AT);
+  assert.equal(first(n => next({ ...boss, bossFails: n, practiced: true }).assist), S.BOSS_ASSIST_AT);
+});

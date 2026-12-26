@@ -130,8 +130,6 @@
   const perkMark = id => h('span', { class: 'adv-play-perk', role: 'img', 'aria-label': perkName(id) }, art(PERK_MARK[id]));
 
   /* ---------- 塔 ---------- */
-  // 番人の絵の大きさ。塔の入口（adventure-extra.js）と同じ決め方
-  const guardSize = floor => (C.towerPass(floor) === C.RULES.TOWER_QUESTIONS ? 3 : C.towerD(floor) > C.RULES.TOWER_D_MAX / 2 ? 2 : 1);
   // 番人でない階でも全問いっぱつが要る高さは「さいごの うでだめし」
   const isLastTower = floor => C.towerPass(C.isGuardFloor(floor) ? floor + 1 : floor) === C.RULES.TOWER_QUESTIONS;
   const formula = q => `${q.n}＝${q.factors.join('×')}`;
@@ -296,7 +294,7 @@
     // 道をふさぐ相手（ボス・塔の番人）。番人は、どの国の物でもない専用の絵と色
     const stands = () => isBoss(run) || guard;
     const chiefName = () => (guard ? '番人' : LANDS[run.land].boss);
-    const chiefArt = (mood, label) => art(guard ? ART.guard({ size: guardSize(params.floor), mood, label }) : ART.boss(run.land, mood, label));
+    const chiefArt = (mood, label) => art(guard ? ART.guard({ size: A.guardSize(params.floor), mood, label }) : ART.boss(run.land, mood, label));
     // 今の問題が同じ段のまま続いている時だけ動く。早く「つぎへ」を押しても、前の問題の札が次の問題に出ない
     function later(ms, fn) {
       const mine = ui, was = phase;
@@ -885,7 +883,7 @@
         : [params.stage === BOSS_STAGE ? `${LANDS[params.land].boss}に かった！` : `${name} クリア！`,
           params.assist ? 'ヒントつきで クリア！ つぎは ヒントなしで ★を ふやそう' : sum.stars === 3 ? 'ぜんぶ いっぱつ！ かんぺきだね' : 'さいごまで ときぬいたね']),
       trial: () => (sum.cleared ? ['ちからだめし ごうかく！', `${name}へ とびこせるように なったよ`] : ['もうすこしで とびこせるよ', `${sum.total}問とも いっぱつで とけると、${name}が ひらくよ`]),
-      tower: () => (sum.climb > 1 ? [`${sum.climb}かい とびこえた！`, sum.climb > C.perks(1).towerSkip ? `相棒の 大ジャンプ！ いっきに ${params.floor + sum.climb}階へ` : `ぜんぶ いっぱつ！ いっきに ${params.floor + sum.climb}階へ`]
+      tower: () => (sum.climb > 1 ? [`${sum.climb}階 とびこえた！`, sum.climb > C.perks(1).towerSkip ? `相棒の 大ジャンプ！ いっきに ${params.floor + sum.climb}階へ` : `ぜんぶ いっぱつ！ いっきに ${params.floor + sum.climb}階へ`]
         : sum.cleared ? [C.isGuardFloor(params.floor) ? '番人に かった！' : `${params.floor}階 クリア！`, 'つぎの 階へ のぼれるよ']
         : ['この階に もういちど のぼろう', `いっぱつ あと ${lack}問で、つぎの 階へ 行けるよ`]),
       review: () => [drill ? 'れんしゅう おわり！' : sum.cleared ? 'リベンジ せいこう！' : 'リベンジ おわり！',

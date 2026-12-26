@@ -5,12 +5,13 @@
 //
 // ■ 公開する物
 // RIVALS[0..7]  {base, jitter, miss, dMin, dMax, hints}  反応の基準ms・ばらつき・おてつきの率・出る数の段の幅・体の印（つの・しっぽ・星）を出す相手か
-// GOAL / LIMIT_MS{vs,solo} / COUNT_MS / RESUME_COUNT_MS / GAP_MS / FREEZE_MS / GRACE_MS / MIN_REACTION_MS / MISS_GIFT_EVERY / DOUBLE_TAP_MS / PAUSE_FREE / PAUSE_COST   決まりの値
+// GOAL / LIMIT_MS{vs,solo} / COUNT_MS / RESUME_COUNT_MS / GAP_MS / FREEZE_MS / GRACE_MS / MIN_REACTION_MS / MISS_GIFT_EVERY / MISS_GIFT / DOUBLE_TAP_MS / PAUSE_FREE / PAUSE_COST   決まりの値
 //   PAUSE_FREE       「とめる」が、ただで使える回数（1）。次からは、止めるたびに相手に PAUSE_COST こ（2）入る（ひとりの時は、自分の分が減る。0より下がらない）。
 //                    数を見て止め、かんたんな数が出るまで引き直すのを防ぐため。はじめの秒読み（まだ数を見ていない）で止めた分は数えない
 //   RESUME_COUNT_MS  「とめる」から戻った後の秒読み。止めた時の数は捨て、秒読みの後に新しい数を出す（止めている間に考えた答えは使えない）
 //   MISS_GIFT_EVERY  いつも 1。おてつき1回ごとに、おてつきした側のかけら1こが相手にわたる（自分−1・相手＋1。コンピュータも同じ）。
 //                    自分が0この時は、0のまま相手だけ＋1。ひとりの時は、自分の1こが減るだけ（0より下がらない）
+//   MISS_GIFT        おてつき1回で動くこ数（いつも 1）。画面の説明の文が読む。絵は1こずつ動く前提
 //   GRACE_MS         相手が取って数が変わってからこの間は、「前の数なら正しかった手」を見のがす。自分で取った直後は見のがさない
 //   DOUBLE_TAP_MS    自分で取ってからこの間（ちょうどを含む）の同じキーは、今の数で正しくても、点にも罰にもしない（指のふるえ・二重の反応よけ）
 // 出る数には、同じ素数で3回以上続けて割れる数（8・24・54 など）は無い。ひとりの時は、左のキーから順に押すだけで得をする数（6・20・30 など）も無い
@@ -77,6 +78,7 @@
   const MIN_REACTION_MS = 350;
   const DOUBLE_TAP_MS = 80;
   const MISS_GIFT_EVERY = 1;   // おてつき何回ごとに罰のかけらが動くか（画面の説明が読む。中身は1回ごとだけ）
+  const MISS_GIFT = 1;         // その時に動くこ数
   const PAUSE_FREE = 1, PAUSE_COST = 2;
   const SOLO_XP_MAX = 60;
 
@@ -254,13 +256,13 @@
   function giveShard(s, fx, from) {
     if (s.overtime) return;
     const taken = s.points[from] > 0;
-    if (taken) s.points[from]--;
+    if (taken) s.points[from] -= MISS_GIFT;
     if (s.mode === 'solo') {
       fx.push({ type: 'gift', to: 'none', taken });
       return;
     }
     const to = from === 'me' ? 'cpu' : 'me';
-    s.points[to]++;
+    s.points[to] += MISS_GIFT;
     fx.push({ type: 'gift', to: to === 'me' ? 'you' : 'cpu', taken });
     if (s.points[to] >= GOAL) finish(s, fx);
   }
@@ -441,7 +443,7 @@
   }
 
   const api = {
-    RIVALS, GOAL, LIMIT_MS, COUNT_MS, RESUME_COUNT_MS, GAP_MS, FREEZE_MS, GRACE_MS, MIN_REACTION_MS, MISS_GIFT_EVERY, DOUBLE_TAP_MS, PAUSE_FREE, PAUSE_COST,
+    RIVALS, GOAL, LIMIT_MS, COUNT_MS, RESUME_COUNT_MS, GAP_MS, FREEZE_MS, GRACE_MS, MIN_REACTION_MS, MISS_GIFT_EVERY, MISS_GIFT, DOUBLE_TAP_MS, PAUSE_FREE, PAUSE_COST,
     speedInit, speedStep, speedCpuPlan, speedView, speedResult, suggestStrength, speedXp,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

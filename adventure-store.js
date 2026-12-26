@@ -42,6 +42,7 @@
 // viewName.get() → 画面の名前（無い・知らない時は 'home'） ／ viewName.set(name) → {ok, problem}
 // externalChange(key) → {changed, state, problem:null|'conflict'|'gone'|'newer'}
 //   window の storage の出来事の key（全部消された時は null）を渡す。problem の意味は commit と同じ
+// PREV_KEEP → 置き換える前の版（prev）を残す数。いま 8
 // memoryStorage() → 外へ何も書かない storage（見本・試験用）
 (function (root) {
   'use strict';
@@ -414,7 +415,7 @@
     return { open, get: () => state, commit, pending: () => queue.length, replace, backups, restoreFrom, exportText, importCheck, session, viewName, externalChange };
   }
 
-  const api = { ...create(), create, memoryStorage };
+  const api = { ...create(), create, memoryStorage, PREV_KEEP };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_STORE = api;
 })(typeof window !== 'undefined' ? window : null);

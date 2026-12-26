@@ -66,6 +66,11 @@
 .adv-sp-level[aria-pressed="true"]::before { content: "✓ "; }
 .adv-sp-level:active { transform: scale(.96); }
 
+/* 幅の狭い画面: 3つ並べたまま、えらんだ印「✓」の付いた字の左右に余白を残す */
+@media (max-width: 359px) {
+  .adv-sp-level { font-size: var(--adv-fs-s); letter-spacing: -.04em; }
+  .adv-sp-level[aria-pressed="true"]::before { content: "✓"; margin-right: .15em; }
+}
 /* 背の低い画面: 「たいけつ」まで1画面に入れる */
 @media (max-height: 700px) and (max-width: 599px) {
   [data-view="speed"] .adv-head { padding-block: 6px; row-gap: 4px; }
