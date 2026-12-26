@@ -2,6 +2,7 @@
 // 画面・保存・時計・タイマー・Math.random には触らない。時刻 t（ms・進むだけの時計）は出来事に付いて来る。
 // 状態は JSON にできる値だけで、渡された状態は書き換えない。同じ種と同じ出来事の列なら必ず同じ結果になる。
 // 最後の引数 deps は試験で core を差し替えるための口。ふだんは省く（window.ADV_CORE か ./adventure-core.js を使う）。
+// deps に ownNumbers: true を付けると、どの相手でも deps の genQuestion の数が出る（試験で数を決め打ちにする時）。
 //
 // ■ 公開する物
 // RIVALS[0..7]  {base, jitter, miss, dMin, dMax, hints}  反応の基準ms・ばらつき・おてつきの率・出る数の段の幅・体の印（つの・しっぽ・星）を出す相手か
@@ -14,7 +15,8 @@
 //   MISS_GIFT        おてつき1回で動くこ数（いつも 1）。画面の説明の文が読む。絵は1こずつ動く前提
 //   GRACE_MS         相手が取って数が変わってからこの間は、「前の数なら正しかった手」を見のがす。自分で取った直後は見のがさない
 //   DOUBLE_TAP_MS    自分で取ってからこの間（ちょうどを含む）の同じキーは、今の数で正しくても、点にも罰にもしない（指のふるえ・二重の反応よけ）
-// 出る数には、同じ素数で3回以上続けて割れる数（8・24・54 など）は無い。ひとりの時は、左のキーから順に押すだけで得をする数（6・20・30 など）も無い
+// 出る数には、同じ素数で3回以上続けて割れる数（8・24・54 など）は無い。7・8人目（ひとりの段7・8）は core の問題から、左のキーから順に押すだけで得をする数（36・60 など）も除いて出す
+// 1〜6人目（ひとりの段1〜6）は、EVEN_MIX の割合で出す（キーと「素数だ！」を決まった順に押すだけでは勝てない）
 //
 // speedInit({mode:'vs', rival:0..7, strength:'easy'|'normal'|'hard', seed}, deps?) → state
 // speedInit({mode:'solo', level:1..8, seed}, deps?) → state      phase は count（start が来るまで時間は進まない）
@@ -99,6 +101,12 @@
   const EASY_PRIME_MAX = 7;  // ここまでの素数は、残りがその数だけになっても見てすぐ分かる
   // 手かげん。コンピュータのリードがこの数以上なら、考える時間をのばす（大きいリードから見る・つよめでは使わない）
   const MERCY = Object.freeze([[5, 1.3], [3, 1.15]]);
+  // 1〜6人目（ひとりの段1〜6）に出す数。素数 27%・同じ素数2つの積 48%・3つの積 18%・ちがう素数2つの積 7% で、それぞれの中はどの数も同じ割合。
+  // キーが少ない相手に 6・10・30 のような数が多いと、数を見ずに「2→3→5→素数だ！」と順に押すだけで取り切れて勝てる。
+  // どのキーも「素数だ！」も同じくらい外れやすくして、決まった順に押すと おてつきで負けるようにする。割合は、短い並びの総当たりで測って決めた
+  // cap は数の上限、use は積に使ういちばん大きい素数。素数の生き物は、キーより大きく cap の半分まで（キーで割れるか試せば素数と分かる大きさ）
+  const EVEN_MIX = Object.freeze({ prime: 0.27, square: 0.48, triple: 0.18, pair: 0.07 });
+  const EVEN_BANDS = Object.freeze([{ cap: 100, use: 7 }, { cap: 200, use: 7 }, { cap: 400, use: 11 }, { cap: 400, use: 13 }, { cap: 700, use: 13 }, { cap: 1000, use: 17 }].map(Object.freeze));
   const REDRAW_MAX = 200;    // 出さない数に当たった時の引き直しの上限
 
   // 読み込む順番に縛られないよう、core は呼ばれた時に探す
@@ -190,16 +198,43 @@
     }
     return gain;
   }
-  // 連打で取れてしまう数。ひとりの時は相手に渡らない分だけ罰が軽いので、連打で得が残る数も出さない
-  const mashable = (s, n, C) => hasTriple(n, C) || (s.mode === 'solo' && blindGain(n, s.keys) > 0);
-  function nextNumber(s, fx, C) {
+  // 連打で取れてしまう数（7・8人目の数のふるい）
+  const mashable = (s, n, C) => hasTriple(n, C) || (s.rival >= EVEN_BANDS.length && blindGain(n, s.keys) > 0);
+  // 1〜6人目に出す数を、種類ごとに並べた表。中身は相手とキーだけで決まるので、1度作ったら使い回す
+  const evenPools = {};
+  function evenPool(rival, keys, C) {
+    const id = `${rival}:${keys.join()}`;
+    if (evenPools[id]) return evenPools[id];
+    const { cap, use } = EVEN_BANDS[rival], pool = { prime: [], square: [], triple: [], pair: [] };
+    for (let n = 2; n <= cap; n++) {
+      const factors = [];
+      for (let rem = n; rem > 1; rem /= factors[factors.length - 1]) factors.push(C.smallestFactor(rem));
+      const count = factors.length, big = factors[count - 1];
+      if (count === 1) { if (n > keys[keys.length - 1] && n <= cap / 2) pool.prime.push(n); }
+      else if (big > use || count > 3 || hasTriple(n, C)) continue;
+      else if (count === 3) pool.triple.push(n);
+      else pool[factors[0] === big ? 'square' : 'pair'].push(n);
+    }
+    return (evenPools[id] = pool);
+  }
+  function evenNumber(s, rng, C) {
+    const pool = evenPool(s.rival, s.keys, C), kinds = Object.keys(EVEN_MIX);
+    let x = rng(), i = 0;
+    while (i < kinds.length - 1 && x >= EVEN_MIX[kinds[i]]) x -= EVEN_MIX[kinds[i++]];
+    return pick(pool[kinds[i]], rng);
+  }
+  function bandNumber(s, rng, C) {
     const { dMin, dMax } = RIVALS[s.rival];
+    return C.genQuestion('pf', dMin + Math.floor(rng() * (dMax - dMin + 1)), rng, {}).n;
+  }
+  function nextNumber(s, fx, C) {
+    const even = s.rival < EVEN_BANDS.length && !C.ownNumbers;
     const rng = rngFor(s.seed, QUESTION, ++s.questionNo, C);
     let n;
     // 同じ数が続くと、数が変わったことに気づけない
     for (let i = 0; i < REDRAW_MAX; i++) {
-      n = C.genQuestion('pf', dMin + Math.floor(rng() * (dMax - dMin + 1)), rng, {}).n;
-      if (n !== s.n && !mashable(s, n, C)) break;
+      n = even ? evenNumber(s, rng, C) : bandNumber(s, rng, C);
+      if (n !== s.n && (even || !mashable(s, n, C))) break;
     }
     s.n = s.rem = n;
     s.lastTake = null;

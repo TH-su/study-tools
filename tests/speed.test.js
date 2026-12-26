@@ -26,7 +26,7 @@ const smallestFactor = n => { for (let p = 2; p * p <= n; p++) if (n % p === 0) 
 const isPrime = n => n > 1 && smallestFactor(n) === n;
 const pfKeysFor = d => PRIMES.slice(0, KEY_COUNT[d]);
 const FAKE = {
-  makeRng, isPrime, smallestFactor, pfKeysFor,
+  makeRng, isPrime, smallestFactor, pfKeysFor, ownNumbers: true,
   genQuestion(land, d, rng) {
     assert.equal(land, 'pf');
     if (d >= 3 && rng() < 0.15) return { n: 97 };   // どのキーでも割れない素数の生き物
@@ -646,34 +646,28 @@ test('21節: 残りわずかで止めて戻り、秒読みの終わりの tick �
   }
 });
 
-test('21節: ひとりの時は、左のキーから順に押すだけで得をする数を出さない（対戦では今までどおり出る）', () => {
-  const C = realCore(), numbers = (opts, n) => {
-    const seen = new Set();
-    for (let seed = 1; seed <= 150; seed++) {
-      let s = S.speedInit({ ...opts, seed }, C), t = 0;
-      s = S.speedStep(s, { type: 'start', t }, C).state;
-      for (let i = 0; i < n; i++) {
-        t = s.phaseEndsAt; s = S.speedStep(s, { type: 'tick', t }, C).state;
-        seen.add(s.n);
-        while (s.phase === 'play') { t += 100; const p = smallestFactor(s.rem); s = S.speedStep(s, { ...(s.keys.includes(p) ? { type: 'tap', p } : { type: 'declare' }), t, who: 'me', step: s.step }, C).state; }
-        if (s.phase === 'done') break;
+// 6波目a: 1〜6人目（段1〜6）は1つずつの数でなく出る割合で見る（9 のような数も出すが、ほかの数で取り返せない）。7・8人目は今までどおり1つずつ
+test('左のキーから順に押すだけで得をしない: 1〜6人目は平均で減り、7・8人目は得をする数が1つも出ない。数の種類は10より多い', t => {
+  const C = realCore(), kinds = [];
+  for (let rival = 0; rival < 8; rival++) {
+    const numbers = numbersOf({ mode: 'vs', rival }, C, 1500), { keys } = S.speedInit({ mode: 'vs', rival, seed: 1 }, C);
+    const gains = numbers.map(n => {   // 当たったら同じキーを続け、外れたら1こ減って次のキーへ
+      let rem = n, got = 0;
+      for (const p of keys) {
+        for (; rem % p === 0; rem /= p) got++;
+        if (rem === 1) break;
+        got--;
       }
-    }
-    return seen;
-  };
-  for (let level = 1; level <= 8; level++) for (const n of numbers({ mode: 'solo', level }, 10)) {
-    // 当たったら同じキーを続け、外れたら1こ減って次のキーへ
-    let rem = n, got = 0;
-    for (const p of S.speedInit({ mode: 'solo', level, seed: 1 }, C).keys) {
-      for (; rem % p === 0; rem /= p) got++;
-      if (rem === 1) break;
-      got--;
-    }
-    assert.ok(got <= 0, `段${level} ${n}`);
+      return got;
+    });
+    const mean = gains.reduce((a, b) => a + b, 0) / gains.length;
+    assert.ok(rival < 6 ? mean < 0 : Math.max(...gains) <= 0, `${rival + 1}人目 平均${mean.toFixed(2)} 最大${Math.max(...gains)}`);
+    kinds.push(new Set(numbers).size);
+    for (const n of numbers) if (isPrime(n) && rival < 6) assert.ok(n > keys[keys.length - 1], `素数の生き物 ${n} はキーより大きい`);
+    assert.deepEqual(numbersOf({ mode: 'solo', level: rival + 1 }, C, 60), numbers.slice(0, 60), 'ひとりの段も同じ出し方');
   }
-  const solo = numbers({ mode: 'solo', level: 1 }, 10), vs = numbers({ mode: 'vs', rival: 0 }, 4);
-  assert.deepEqual([6, 20, 30].map(n => [solo.has(n), vs.has(n)]), Array(3).fill([false, true]));
-  assert.ok(solo.size >= 12, `段1の数が${solo.size}種`);
+  t.diagnostic(`出る数の種類（1500こ中）: ${kinds.join(' ')}`);
+  assert.ok(kinds.every(n => n > 10), kinds.join());
 });
 
 test('21節: はじめの秒読みの途中・戻った後の秒読みの途中・次の数までの間で止めた時', () => {
@@ -1113,6 +1107,153 @@ test('実物の core（21節）: ひとりタイムアタックで、数を見�
     got.forEach((v, i) => { if (v > child[i] * 0.5) over.push(`${name} 段${i + 1} ${v.toFixed(1)}（はじめての子 ${child[i].toFixed(1)}）`); });
   }
   assert.deepEqual(over, []);
+});
+
+/* ---------- 6波目a: 数を見ない役の総当たり ---------- */
+// 合図は「数が変わった」と「当たり・外れ」だけ。役は {list: 押す順（0 は「素数だ！」）, hit, max: この回数外れたら次の数まで休む, loop: 終わったら頭から, back: 外れたら頭に戻る}
+//   hit は当たった後: 'next' 並びの次へ・'same' 同じキーを続ける・'prime' 1度だけ「素数だ！」をはさむ
+const DECLARE = 0;
+const BLIND_FORMS = [];
+for (const hit of ['next', 'same', 'prime']) for (const max of [1, 2, 3, Infinity]) BLIND_FORMS.push({ hit, max });
+for (const hit of ['next', 'same']) for (const back of [false, true]) BLIND_FORMS.push({ hit, max: Infinity, loop: true, back });
+function numbersOf(opts, C, count) {
+  const out = [];
+  for (let seed = 1; out.length < count; seed++) {
+    let s = { ...S.speedInit({ ...opts, seed }, C), t: 0, deadline: 1e9 };
+    for (let i = 0; i < 12 && out.length < count; i++) {
+      s = S.speedStep({ ...s, phase: 'gap', phaseEndsAt: 0 }, { type: 'tick', t: 0 }, C).state;
+      out.push(s.n);
+    }
+  }
+  return out;
+}
+// 並びの中を進む部品。hand() は次の手（休む時は null）
+function blindHand({ list, hit, max, loop, back }) {
+  let i = 0, missed = 0, extra = false;
+  return {
+    hand() {
+      if (missed >= max) return null;
+      if (extra) return DECLARE;
+      if (loop && i >= list.length) i = 0;
+      return i < list.length ? list[i] : null;
+    },
+    tell(ok) {
+      if (!ok) missed++;
+      if (extra) { extra = false; return; }
+      if (hit === 'prime') { extra = ok; i++; } else if (ok) i += hit === 'same' ? 0 : 1;
+      else i = back ? 0 : i + 1;
+    },
+  };
+}
+function blindGame(opts, role, C, gap = 120) {
+  let s = S.speedInit(opts, C), t = 0, cpu = null, no = 0, at = 0, me = null;
+  const send = ev => {
+    const r = S.speedStep(s, { t, ...ev }, C);
+    s = r.state;
+    if (r.cpu === 'replan') { const plan = S.speedCpuPlan(s, C); cpu = plan && { ...plan, at: t + plan.delay }; }
+    return r.fx;
+  };
+  send({ type: 'start' });
+  while (s.phase !== 'done') {
+    if (s.questionNo !== no) { no = s.questionNo; me = blindHand(role); at = t + gap; }
+    const key = s.phase === 'play' ? me.hand() : null, mineAt = key === null ? Infinity : Math.max(t, at, s.freeAt.me);
+    const tickAt = Math.min(s.phaseEndsAt === null ? Infinity : s.phaseEndsAt, s.overtime || s.deadline === null ? Infinity : s.deadline), cpuAt = cpu ? cpu.at : Infinity;
+    t = Math.max(t, Math.min(tickAt, cpuAt, mineAt));
+    if (tickAt <= Math.min(cpuAt, mineAt)) send({ type: 'tick' });
+    else if (cpuAt <= mineAt) { const { action, step } = cpu; cpu = null; send({ ...action, who: 'cpu', step }); }
+    else {
+      const fx = send({ ...(key === DECLARE ? { type: 'declare' } : { type: 'tap', p: key }), who: 'me', step: s.step });
+      at = t + gap;
+      me.tell(fx.some(f => f.type === 'take'));
+    }
+  }
+  return S.speedResult(s);
+}
+// 並びを全部作り、1つの数あたりの差し引きで上から top 個にしぼる（本物の対戦を全部の役で回すと長すぎるため。1・2人目はしぼらない総当たりでも測り、いちばん強い役の勝率は同じくらいだった）
+function bestBlind(opts, C, { top = 40, longest = 4 } = {}) {
+  const counts = new Map(), COUNT = 400, solo = opts.mode === 'solo';
+  for (const n of numbersOf(opts, C, COUNT)) counts.set(n, (counts.get(n) || 0) + 1);
+  const { keys } = S.speedInit({ ...opts, seed: 1 }, C), symbols = [...keys.slice(0, 5), DECLARE], rows = [[...keys, DECLARE], [DECLARE, ...keys]];
+  const grow = list => { if (list.length) rows.push(list); if (list.length < longest) for (const k of symbols) grow([...list, k]); };
+  grow([]);
+  const best = [], seen = new Set();
+  for (const list of rows) for (const form of BLIND_FORMS) {
+    const role = { ...form, list };
+    let sum = 0, square = 0;
+    for (const [n, times] of counts) {
+      const me = blindHand(role);
+      let rem = n, d = 0;
+      for (let i = 0; i < 14 && rem > 1; i++) {
+        const key = me.hand();
+        if (key === null) break;
+        const ok = key === DECLARE ? isPrime(rem) : rem % key === 0;
+        if (ok) rem = key === DECLARE ? 1 : rem / key;
+        d += ok ? 1 : solo ? -1 : -2;
+        me.tell(ok);
+      }
+      for (; !solo && rem > 1; rem /= smallestFactor(rem)) d--;   // 残りは相手が取る
+      sum += times * d;
+      square += times * d * d;
+    }
+    const mean = sum / COUNT, score = solo ? mean : mean / Math.max(0.3, Math.sqrt(square / COUNT - mean * mean)), id = `${sum}/${square}`;
+    if (!seen.has(id)) { seen.add(id); best.push({ role, score, mean }); }
+  }
+  const play = (role, games, seed) => { let n = 0; for (let i = 0; i < games; i++) { const r = blindGame({ ...opts, seed: seed + i }, role, C); n += solo ? r.shards : r.won ? 1 : 0; } return n / games; };
+  const again = (list, games, seed) => list.map(role => ({ role, got: play(role, games, seed) })).sort((a, b) => b.got - a.got);
+  // 上がった役は別の種で測り直す（同じ種のままだと、たまたま勝った役の数字になる）
+  const topOf = key => best.sort((a, b) => b[key] - a[key]).slice(0, top).map(x => x.role);   // 差し引きが大きい役と、広がりのわりに大きい役の両方
+  const few = again([...new Set([...topOf('score'), ...topOf('mean')])], solo ? 15 : 300, 100000).slice(0, 8);
+  return again(few.map(x => x.role), solo ? 100 : 2000, 200000);
+}
+const roleName = ({ list, hit, max, loop, back }) => `${list.map(k => k || '素数だ！').join('→')}${{ next: '', same: '（当たれば同じキー）', prime: '（当たれば素数だ！）' }[hit]}${max < Infinity ? `（外れ${max}回で休む）` : ''}${loop ? '（くり返す）' : ''}${back ? '（外れたら頭へ）' : ''}`;
+
+let firstRival = null;
+test('6波目a: 短い並びの総当たりで、いちばん強い見ない役でも、1〜2人目に35%・3人目から10%をこえず、「はじめての子」より低い', real, t => {
+  const C = realCore(), child = peopleTable['はじめての子'], over = [];
+  // 前の数の出し方（core の数のまま）なら、この総当たりが穴を見つけられる
+  const [old] = bestBlind({ mode: 'vs', rival: 0, strength: 'normal' }, { ...C, ownNumbers: true });
+  t.diagnostic(`前の出し方の1人目: ${percent(old.got)} ${roleName(old.role)}`);
+  assert.ok(old.got > 0.45, '総当たりが、前にあった穴を見つけられない');
+  // 見ない役の勝率に強さはほとんど効かない（相手8人×強さ3つを測って、同じ相手の差は0.3ポイントまで）ので、ふつうは全員・ほかの2つは1人目と5人目だけ
+  for (const strength of STRENGTHS) for (const rival of strength === 'normal' ? ALL_RIVALS : [0, 4]) {
+    const list = bestBlind({ mode: 'vs', rival, strength }, C, { longest: rival < 2 ? 5 : 3 }), { got, role } = list[0], c = child[strength][rival];
+    if (rival === 0 && strength === 'normal') firstRival = list;
+    t.diagnostic(`${rival + 1}人目 ${strength}: ${percent(got)} ${roleName(role)}（はじめての子 ${percent(c)}）`);
+    // 7・8人目には、はじめての子もほぼ勝てない（3万戦で 0.01%・0%）。そこは 0.5% までを「どちらも勝てない」とみなす（20節の線2も300戦で測り、目盛は0.33%）
+    if (got > (rival < 2 ? 0.35 : 0.10) || !(c > 0.30 ? got <= c - 0.20 : got < c || (c <= 0.001 && got <= 0.005))) over.push(`${rival + 1}人目 ${strength} ${percent(got)}`);
+  }
+  assert.deepEqual(over, []);
+});
+test('6波目a: ひとりで、いちばん強い見ない役が取る数は「はじめての子」の半分以下（段ごと）', real, t => {
+  const C = realCore(), over = [];
+  for (let level = 1; level <= 8; level++) {
+    const [{ got, role }] = bestBlind({ mode: 'solo', level }, C, { longest: level < 3 ? 5 : 3 });
+    let child = 0;
+    for (let i = 0; i < 100; i++) child += playOut({ mode: 'solo', level, seed: 60000 + i }, BEGINNER, C).result().shards / 100;
+    t.diagnostic(`段${level}: ${got.toFixed(1)} ${roleName(role)}（はじめての子 ${child.toFixed(1)}）`);
+    if (got > child * 0.5) over.push(`段${level} ${got}`);
+  }
+  assert.deepEqual(over, []);
+});
+test('6波目a: 1人目とだけ1日3戦を30日。いちばん強い見ない役の経験値は、上手な人の5%以下', real, t => {
+  const C = realCore(), STATE = require('../adventure-state.js'), T0 = Date.UTC(2026, 11, 25, 3), deps = { tz: 540, core: C, speed: S };
+  const start = STATE.applyEvent(STATE.newState(T0, 'x'), { type: 'runEnd', eid: 'a', mode: 'stage', land: 'pf', stage: 1, cleared: true, stars: 1, xp: { total: 150 }, firstCount: 5, comboMax: 3, ms: 1 }, T0, deps).state;
+  const month = (play, months) => {
+    let gained = 0;
+    for (let m = 0; m < months; m++) {
+      let s = start;
+      for (let i = 0; i < 90; i++) {
+        const strength = S.suggestStrength(s.speed.rivals[0]), r = play({ mode: 'vs', rival: 0, strength, seed: 400000 + m * 100 + i });
+        s = STATE.applyEvent(s, { type: 'speedEnd', eid: `s${i}`, mode: 'vs', rival: 0, strength, shards: r.me, won: r.won, stars: r.stars, ms: r.ms }, T0 + Math.floor(i / 3) * 86400000, deps).state;
+      }
+      gained += (s.xp - start.xp) / months;
+    }
+    return gained;
+  };
+  const skilled = month(opts => playOut(opts, SKILLED, C).result(), 5);
+  const got = firstRival.slice(0, 4).map(({ role }) => ({ role, xp: month(opts => blindGame(opts, role, C), 200) }));
+  for (const { role, xp } of got) t.diagnostic(`${roleName(role)}: ${xp.toFixed(0)}（上手な人 ${skilled.toFixed(0)} の ${percent(xp / skilled)}）`);
+  assert.ok(Math.max(...got.map(x => x.xp)) <= skilled * 0.05);
 });
 
 test('おてつきで動くこ数は、口（MISS_GIFT）から読めて、実際に動く数と同じ', () => {
