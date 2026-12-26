@@ -36,7 +36,7 @@ node tests/e2e.mjs
 | `lib.mjs` | 共通の道具（Chrome の始めと片づけ・横のはみ出しと押す所の大きさの測り・合否の数え・動きが終わるのを待つ `settled`）。使い方はファイルの頭 |
 | `serve.mjs` | 試験用の配信。127.0.0.1 の空いている番号で配る。`node tests/serve.mjs` で URL を1行出し、Ctrl-C で止まる |
 
-- 要る物: Google Chrome、`~/Claude/Repos/care-tools/check` に入っている playwright（借りるだけ。ここには入れない）、`~/.claude/scripts/lib/chrome-temp.mjs`。
+- 要る物: Google Chrome、`~/Claude/Repos/care-tools/check` に入っている playwright（借りるだけ。ここには入れない）、`~/.claude/scripts/lib/chrome-temp.mjs`。置き場がちがう時は、環境変数 `ADV_PLAYWRIGHT_HOME`・`ADV_TEMP_PROFILE` で渡す。
 - 使う記録は、使い捨ての Chrome に入れる架空の物だけ。本物の記録は読まない・書かない。
 - 終了コード: 全部合格で 0、1つでも落ちたら 1。`e2e.mjs` に知らない名前を渡した時は 2。落ちた物は `✖` の行に出る。
 - `entry-check.mjs` は直す前の版を git の HEAD から取って比べる。リンクを足した変更をコミットした後は、差分の行の数の確かめは行わない（比べる差分が無くなるため）。

@@ -45,8 +45,9 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { startServer } from './serve.mjs';
 
-const PLAYWRIGHT_HOME = path.join(os.homedir(), 'Claude/Repos/care-tools/check/node_modules');
-const TEMP_PROFILE = path.join(os.homedir(), '.claude/scripts/lib/chrome-temp.mjs');
+// 置き場がちがう時は、環境変数 ADV_PLAYWRIGHT_HOME（node_modules の場所）・ADV_TEMP_PROFILE（chrome-temp.mjs の場所）で渡す
+const PLAYWRIGHT_HOME = process.env.ADV_PLAYWRIGHT_HOME || path.join(os.homedir(), 'Claude/Repos/care-tools/check/node_modules');
+const TEMP_PROFILE = process.env.ADV_TEMP_PROFILE || path.join(os.homedir(), '.claude/scripts/lib/chrome-temp.mjs');
 
 export const SIZES = [375, 320, 1280];
 export const SHORT = [{ width: 375, height: 667 }, { width: 320, height: 568 }];
