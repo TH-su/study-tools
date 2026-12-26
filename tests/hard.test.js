@@ -343,12 +343,12 @@ test('speed 鬼: おてつき0・手かげんなし・ばらつき半分・350ms
   assert.ok(SPEED.ONI_BASE.every((ms, i) => ms < SPEED.RIVALS[i].base * 0.8 && (i === 0 || ms < SPEED.ONI_BASE[i - 1])), 'つよめより速く、1人目から8人目へ速くなる');
 });
 
-test('speed 鬼: 勝率の線（1人目・8人目）と、つよめより低い事・見ない連打では勝てない事', async () => {
-  const { winRate } = await import('./hard-rates.mjs');
-  const first = winRate(0, 'oni', 1000), eighth = [650, 800, 1000].map(h => winRate(7, 'oni', h));
-  assert.ok(first >= 0.30 && first <= 0.60, String(first));
-  assert.ok(eighth[0] >= 0.60 && eighth[1] >= 0.20 && eighth[1] <= 0.40 && eighth[2] <= 0.10, eighth.join());
-  for (let rival = 0; rival < 8; rival++) assert.ok(winRate(rival, 'oni', 1000, 300) < winRate(rival, 'hard', 1000, 300), String(rival));
+test('speed 鬼: 勝率の線（どの相手も、相手の基準との比で見る）と、つよめより低い事・見ない連打では勝てない事', async () => {
+  const { winRate, SPEED_LINES } = await import('./hard-rates.mjs');
+  SPEED.ONI_BASE.forEach((base, rival) => {
+    for (const [k, low, high] of SPEED_LINES) { const v = winRate(rival, 'oni', base * k); assert.ok(v >= low && v <= high, `${rival} H×${k} ${v}`); }
+    assert.ok(winRate(rival, 'oni', base) < winRate(rival, 'hard', base), String(rival));
+  });
   const mash = (s, missed) => { const i = missed % (s.keys.length + 1); return [200, i < s.keys.length ? { type: 'tap', p: s.keys[i] } : { type: 'declare' }]; };
   for (let rival = 0; rival < 8; rival++) assert.ok(winRate(rival, 'oni', mash, 200) <= 0.10, `連打 ${rival}`);
 });

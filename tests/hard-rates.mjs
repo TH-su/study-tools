@@ -166,19 +166,20 @@ export function winRate(rival, strength, base, duels = DUELS) {
   for (let i = 0; i < duels; i++) if (duel(rival, strength, hand, 1 + i)) won++;
   return won / duels;
 }
+// 鬼の線。相手の反応の基準（ONI_BASE）の何倍の速さの人か → 勝率の [下, 上]
+export const SPEED_LINES = [[0.85, 0.85, 1], [1, 0.25, 0.60], [1.15, 0, 0.08]];
 function speed() {
-  const bases = [650, 800, 1000], strengths = [['easy', 'やさしめ'], ['normal', 'ふつう'], ['hard', 'つよめ'], ['oni', '鬼']];
-  const before = {};
-  const rows = SPEED.RIVALS.map((_, i) => [`${i + 1}人目`, ...bases.flatMap(base => {
-    const rate = Object.fromEntries(strengths.map(([id]) => [id, winRate(i, id, base)])), v = rate.oni;
-    let ok = v < rate.hard;
-    if (i === 0 && base === 1000) ok = ok && v >= 0.30 && v <= 0.60;
-    if (i === 7) ok = ok && { 1000: v <= 0.10, 800: v >= 0.20 && v <= 0.40, 650: v >= 0.60 }[base];
-    if (i > 0) ok = ok && v <= before[base];   // 1人目から8人目へ、なめらかに下がる
-    before[base] = v;
-    return strengths.map(([id]) => pct(rate[id]) + (id === 'oni' ? check(ok, `素数スピード ${i + 1}人目 H=${base} 鬼 ${pct(v)}・つよめ ${pct(rate.hard)}`) : ''));
-  })]);
-  table(`素数スピードの勝率（1ます ${DUELS}戦・H は人の反応の基準 ms）`, ['相手', ...bases.flatMap(base => strengths.map(([, label]) => `H${base} ${label}`))], rows);
+  const who = i => `${i + 1}人目`;
+  table(`素数スピード「鬼」の勝率（1ます ${DUELS}戦・H は人の反応の基準 ms・倍率は相手の基準との比）`,
+    ['相手', '相手の基準', ...SPEED_LINES.map(([k]) => `H×${k.toFixed(2)} 鬼`), 'H×1.00 つよめ'],
+    SPEED.ONI_BASE.map((base, i) => {
+      const rates = SPEED_LINES.map(([k]) => winRate(i, 'oni', base * k)), hard = winRate(i, 'hard', base);
+      const cells = SPEED_LINES.map(([k, low, high], n) => pct(rates[n]) + check(rates[n] >= low && rates[n] <= high, `素数スピード ${who(i)} H×${k} 鬼 ${pct(rates[n])}`));
+      return [who(i), String(base), ...cells, pct(hard) + check(rates[1] < hard, `素数スピード ${who(i)} 鬼 ${pct(rates[1])} が つよめ ${pct(hard)} より低くない`)];
+    }));
+  const bases = [1000, 1300, 1600];
+  table('参考: 同じ速さの人の勝率（線は無い）', ['相手', ...bases.flatMap(h => [`H${h} つよめ`, `H${h} 鬼`])],
+    SPEED.ONI_BASE.map((_, i) => [who(i), ...bases.flatMap(h => [pct(winRate(i, 'hard', h)), pct(winRate(i, 'oni', h))])]));
 }
 
 /* ---------- 入口 ---------- */
