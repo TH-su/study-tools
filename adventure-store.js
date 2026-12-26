@@ -42,6 +42,8 @@
 // viewName.get() → 画面の名前（無い・知らない時は 'home'） ／ viewName.set(name) → {ok, problem}
 // externalChange(key) → {changed, state, problem:null|'conflict'|'gone'|'newer'}
 //   window の storage の出来事の key（全部消された時は null）を渡す。problem の意味は commit と同じ
+// 前の版の窓は tiers（ハード・鬼の記録）を知らず、保存すると本体から消す。open は控え（bak・day）から、externalChange と commit は
+//   この窓が持つ分から戻す（state の keepTiers。同じ saveId の続きにだけ。本体へは次の commit で入る）
 // PREV_KEEP → 置き換える前の版（prev）を残す数。いま 8
 // memoryStorage() → 外へ何も書かない storage（見本・試験用）
 (function (root) {
@@ -198,7 +200,7 @@
         return result('unavailable', fresh());
       }
       const cur = parse(main.text);
-      if (cur.kind === 'ok') return result('ok', cur.state, cur.fixed);
+      if (cur.kind === 'ok') return result('ok', withTiers(cur.state, [bak.text, () => read(DAY).text]), cur.fixed);
       if (cur.kind === 'newer') return result('newer', null);
 
       const old = parse(bak.text);
@@ -217,6 +219,19 @@
       // 壊れた中身を退避できた時だけ上書きする。書けない時もメモリで遊べ、commit が 'gone' を返して知らせる
       if (kept) write(MAIN, JSON.stringify(old.state));
       return result('restored', old.state, old.fixed);
+    }
+
+    // 前の版の窓が保存すると、本体から tiers（ハード・鬼の記録）が消える。控え（1つ前・その日の始め）に残っていれば戻す
+    function withTiers(s, texts) {
+      if (s.tiers) return s;
+      for (const text of texts) {
+        const copy = parse(typeof text === 'function' ? text() : text);
+        if (copy.kind === 'ok' && copy.state.tiers) {
+          const kept = stateOf(deps).keepTiers(s, copy.state);
+          if (kept.tiers) return kept;
+        }
+      }
+      return s;
     }
 
     /* ---------- 出来事を当てる ---------- */
@@ -294,7 +309,7 @@
       // まだ一度も書けていない時だけは、貯めた分も当て済みのメモリの state がそのまま元になる。
       let next = state;
       if (cur.kind === 'ok') {
-        next = cur.state;
+        next = stateOf(deps).keepTiers(cur.state, state);   // ここでも戻さないと、読み直した時に戻した分が、この保存でまた消える
         for (const waiting of queue) next = applyTo(next, waiting).state;
       }
       const r = applyTo(next, item);
@@ -380,7 +395,7 @@
       if (cur.kind === 'newer') return out(false, 'newer');
       if (cur.kind !== 'ok') return out(false, neverSaved && cur.kind === 'none' ? null : 'gone');
       if (state && !neverSaved && cur.state.saveId === saveId) {
-        state = queue.reduce((s, item) => applyTo(s, item).state, cur.state);
+        state = queue.reduce((s, item) => applyTo(s, item).state, stateOf(deps).keepTiers(cur.state, state));
         return out(true, null);
       }
       if (neverSaved) return out(false, null);   // まだ一度も書けていない分は、次の commit が続きとして足す
