@@ -334,6 +334,7 @@ html[data-theme="night"] .adv-land-view { filter: brightness(.74) saturate(.9); 
   .adv-shelf { width: 440px; margin-inline: auto; }
 }
 @media (max-width: 760px) and (max-height: 600px) { .adv-world { height: 222px; } }
+@media (max-width: 359px) and (max-height: 600px) { .adv-world { height: 206px; } }   /* 2行の行き先（回り道）まで1画面に入れる */
 /* とても低い画面（拡大表示の小さいスマホなど）: 景色を縮めて「ぼうけんに出る」まで1画面に入れる */
 @media (max-height: 500px) {
   .adv-world { height: clamp(116px, calc(100vh - 338px), 210px); }

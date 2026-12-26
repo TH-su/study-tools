@@ -189,6 +189,7 @@ html[data-keys] .adv-play-key::after { display: block; }
 @media (min-width: 560px) { .adv-play-finish .adv-play-scene[data-ribbon] { padding-top: 76px; } }
 .adv-play-hero { flex: none; width: min(46vw, 20vh, 260px); margin: auto 0 5px; transform-origin: 50% 94%; }
 .adv-play-hero--chest { width: min(56vw, 25vh, 300px); }
+@media (max-width: 899px) { .adv-play-scene[data-ribbon] .adv-play-stars + .adv-play-hero { width: min(34vw, 13vh); } }   /* 最初のクリアの たからばこの札が、下のボタンに半分かくれない高さ */
 .adv-play-stars { display: flex; justify-content: center; gap: 6px; }
 .adv-play-stars .adv-art { width: clamp(60px, 18vw, 92px); }
 .adv-play-stars .adv-art:nth-child(odd) { margin-top: 14px; }
@@ -375,11 +376,10 @@ html[data-keys] .adv-play-key::after { display: block; }
   [data-kind="kj"] .adv-play-choice { line-height: 1.3; }
   [data-kind="kj"] .adv-play-body .adv-play-scene[data-bar] { min-height: 7.25rem; }
   [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-chips { position: absolute; top: 9px; right: 12px; margin: 0; }
-  [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-combo, [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-chip > span:not(.adv-play-pips),
-  [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-boss-name, [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-need + span { display: none; }
-  [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-boss { margin-right: 76px; }
+  [data-kind="kj"] .adv-play-scene[data-bar] :is(.adv-play-combo, .adv-play-boss-name, .adv-play-more) { display: none; }
+  [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-boss { margin-right: 90px; }
   [data-kind="kj"] .adv-play-scene .adv-play-boss-line { flex: none; }
-  [data-kind="kj"] .adv-play-scene :is(.adv-play-hp, .adv-play-boss-goal > span:last-child) { display: none; }
+  [data-kind="kj"] .adv-play-scene .adv-play-hp { display: none; }
   [data-kind="kj"] .adv-play-scene .adv-play-boss-goal { flex: 1 1 auto; justify-content: flex-start; }
   [data-kind="kj"] .adv-play-scene[data-bar="boss"] .adv-play-boss { flex-wrap: nowrap; flex-direction: row-reverse; gap: 8px; min-height: 32px; padding-block: 4px; }
   [data-kind="kj"] .adv-play-scene[data-bar="boss"] .adv-play-need { gap: 3px; }
@@ -410,11 +410,11 @@ html[data-keys] .adv-play-key::after { display: block; }
   [data-tight^="fold"] .adv-play-body .adv-play-scene[class] { --adv-bar: 3.25rem; min-height: min-content; padding-block: 4px; }
   [data-tight^="fold"] .adv-play-chips > .adv-play-chip:not(.adv-play-combo):not(:last-child) { display: none; }
   [data-tight^="fold"] .adv-play-scene[data-bar] .adv-play-chips { position: absolute; top: 9px; right: 12px; margin: 0; }
-  [data-tight^="fold"] .adv-play-scene[data-bar] :is(.adv-play-combo, .adv-play-chip > span:not(.adv-play-pips), .adv-play-boss-name, .adv-play-need + span) { display: none; }
+  [data-tight^="fold"] .adv-play-scene[data-bar] :is(.adv-play-combo, .adv-play-boss-name, .adv-play-more) { display: none; }
   [data-tight^="fold"] .adv-play-scene[data-bar] .adv-play-boss { margin-right: 94px; }
   /* ボスの札は1段に: 要る いっぱつの丸と、まもり。残りの問題の数は見出しにある */
   [data-tight^="fold"] .adv-play-scene .adv-play-boss-line { flex: none; }
-  [data-tight^="fold"] .adv-play-scene :is(.adv-play-hp, .adv-play-boss-goal > span:last-child) { display: none; }
+  [data-tight^="fold"] .adv-play-scene .adv-play-hp { display: none; }
   [data-tight^="fold"] .adv-play-scene .adv-play-boss-goal { flex: 1 1 auto; justify-content: flex-start; }
   [data-tight^="fold"] .adv-play-scene[data-bar="boss"] .adv-play-boss { flex-wrap: nowrap; flex-direction: row-reverse; gap: 8px; min-height: 32px; padding-block: 4px; }
   [data-tight^="fold"] .adv-play-scene[data-bar="boss"] .adv-play-need { gap: 3px; }
@@ -450,6 +450,46 @@ html[data-keys] .adv-play-key::after { display: block; }
   /* もう ちがうと分かった答えは、1行だけ残す */
   [data-tight="fold-none"][data-kind="kj"] .adv-play-choice[aria-disabled="true"] > span:last-child { max-height: 1.2em; overflow: hidden; }
   [data-tight="fold-none"][data-kind="kj"] :is(.adv-play-words, .adv-play-choice, .adv-play-choice-no) { font-size: .875rem; }
+}
+/* ボスの札とチャンスを1段に並べる時は、横に字の入る所が無いので、「いっぱつ」「チャンス」を丸の上に小さくのせる */
+@media (max-width: 899px) {
+  [data-tight^="fold"] .adv-play-scene[data-bar] :is(.adv-play-boss-goal, .adv-play-chip:last-child),
+  [data-tight^="fold"] .adv-play-scene[data-bar="guard"] .adv-play-boss-line { flex-flow: column nowrap; align-items: flex-start; justify-content: center; gap: 3px; font-size: .75rem; line-height: 1; }
+  [data-tight^="fold"] .adv-play-scene[data-bar] .adv-play-need { order: 1; }
+  [data-tight^="fold"] .adv-play-scene[data-bar] .adv-play-chip:last-child { min-height: 38px; padding-block: 4px; border-radius: 16px; }
+  [data-tight^="fold"] .adv-play-scene[data-bar] .adv-play-boss[class] { min-height: 38px; padding-block: 4px; }
+  [data-tight^="fold"]:not([data-tight="fold-none"]) .adv-play-scene[data-bar] .adv-play-chips { top: 4px; }
+}
+@media (max-height: 44rem) and (max-width: 359px) {
+  [data-kind="kj"] .adv-play-scene[data-bar] :is(.adv-play-boss-goal, .adv-play-chip:last-child),
+  [data-kind="kj"] .adv-play-scene[data-bar="guard"] .adv-play-boss-line { flex-flow: column nowrap; align-items: flex-start; justify-content: center; gap: 3px; font-size: .75rem; line-height: 1; }
+  [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-need { order: 1; }
+  [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-chip:last-child { min-height: 38px; padding-block: 4px; border-radius: 16px; }
+  [data-kind="kj"] .adv-play-scene[data-bar] .adv-play-boss[class] { min-height: 38px; padding-block: 4px; }
+  [data-kind="kj"]:not([data-tight]) .adv-play-scene[data-bar] .adv-play-chips { top: 6px; }
+}
+/* 背の低い画面の結果: 上の帯・★・相棒を1つの低い段にまとめ、経験値の行を「つぎへ」の上に入れる */
+@media (max-height: 600px) and (max-width: 899px) {
+  .adv-play-finish .adv-play-scene[class] { min-height: 0; }
+  .adv-play-finish .adv-play-scene[class]:not([data-ribbon]):not([data-cheer]) { min-height: 158px; }   /* たからばこ・リベンジ・にげたボスは、上の帯の下に絵が出る高さ */
+  .adv-play-finish .adv-play-scene[data-ribbon] { flex-flow: row nowrap; align-items: flex-end; justify-content: center; gap: 12px; padding-top: 80px; }
+  .adv-play-stars { gap: 4px; }
+  .adv-play-stars .adv-art { width: clamp(44px, 10vh, 58px); }
+  .adv-play-stars .adv-art:nth-child(odd) { margin-top: 8px; }
+  .adv-play-finish .adv-play-scene[data-ribbon] .adv-play-stars + .adv-play-hero { width: clamp(58px, 14vh, 80px); margin: 0 0 4px; }
+  [data-view="play"] .adv-chip { padding: 3px 14px 3px 8px; font-size: .9375rem; line-height: 1.3; }   /* 上の帯は3段でも80pxまで */
+  .adv-play-finish .adv-play-stairs { --adv-step: 2.6vh; --adv-tall: 12.5vh; }
+  .adv-play-report { display: flex; flex-direction: column; padding-top: 6px; }
+  .adv-play-report h1 { font-size: min(1.5rem, 8vw); line-height: 1.3; }
+  .adv-play-report:has(> .adv-play-xp) > .adv-play-first, .adv-play-xp ~ :not(.adv-play-chest) { order: 1; }   /* いっぱつの数は、内わけにもある */
+  .adv-play-xp { margin-top: 6px; }
+  .adv-play-sum { margin-bottom: 4px; }
+  .adv-play-sum li { padding-inline: 8px; font-size: .875rem; line-height: 1.5; }
+  .adv-play-sum b { font-size: .9375rem; }
+  .adv-play-xp p > b, .adv-play-xp .adv-play-lv b { font-size: 1.375rem; }
+  .adv-play-chest { margin-top: 8px; }
+  .adv-play-go { margin-top: 8px; padding-block: 4px; }
+  .adv-play-go .adv-btn--main { min-height: 52px; }
 }
 /* 初代 iPhone SE で Safari の帯が出ている時（320×454）: 数字は電話の並びのまま、けす・0・こたえる を右の列へ */
 @media (max-height: 31rem) and (max-width: 899px) {

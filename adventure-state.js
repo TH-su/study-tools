@@ -60,9 +60,16 @@
 // nextTarget(state, deps?) → {kind:'stage',land,stage} ／ {kind:'tower',floor}
 //   続けて2回クリアに届かなかった国では、いちばん先のステージを「やさしい回」で {…,assist:true}（startRun へそのまま渡す）。
 //   ボスに2回から届かなくて、まだ練習していない時は {kind:'stage',land,stage:5〜7,practice:true,reason:'boss'}（練習でも続けて2回届かなければ assist:true も付く）。
-//   練習を1度クリアしたら、その後はずっとボスで、4回から {…,stage:8,assist:true}。ふだんは practice・reason・assist の項目が無い
+//   練習を1度クリアしたら、その後はずっとボスで、4回から {…,stage:8,assist:true}。ふだんは practice・reason・assist・detour の項目が無い
+//   ヒントつきでも続けて届かず（その国の fails が DETOUR_AT、ボスは bossFails が BOSS_DETOUR_AT から）、直前に終えた回もそのステージの届かなかった回なら、
+//   回り道 {kind:'stage',land,stage,detour:true,reason}（ふつうの回なので assist・practice は付かない）。回り道をクリアしたら元の行き先へ戻り、また届かなければ回り道（交互）。
+//     reason 'detour' まだ全部クリアしていない別の国の今のステージ（いちばん進んでいない国。その国も行き止まりなら選ばない）
+//     reason 'stars'  無ければ、同じ国の1つ手前（★3なら、もっと手前の★3でない所）。塔に続けて STUCK_AT 回届かなかった時も、★のいちばん少ないステージ
+//   行ける所が無ければ、元の行き先のまま。deps.without に国の名前の配列を渡すと、その国を行き先に選ばない（データの読めない国）
+// 回り道の材料は state.last が持つ: {land: 次に勧める国, run: 直前に終えた回 {mode,land,stage,cleared} か null, back: 回り道から戻る国 か '', towerFails: 塔に続けて届かなかった回数}
 // secrets(state) → {horn,tail,spot,eyes}（各 {open,count,need}。eyes の count は開いた数で、need は3） ／ NAME_MAX ／ SECRET_AT
 // STUCK_AT（続けて届かない時に「やさしい回」・ボスの練習を勧める回数）／ BOSS_ASSIST_AT（ボスの「やさしい回」を勧める回数）
+// DETOUR_AT・BOSS_DETOUR_AT（やさしい回でも続けて届かない時に、回り道を勧める回数。ふつうのステージ・ボス）
 // reviewDue(state, now, deps?) → 期限の来たリベンジ [{id,land,d,q,due,step}]
 //   q は core の questionRef の形。startRun へは questions: 一覧.map(r => r.q) で渡す
 // cardRank(card) → 0 まだ・1 銅・2 銀・3 金     rankName(state) → 腕前の呼び名
@@ -89,10 +96,12 @@
   const SOLVED = ['first', 'retry', 'shown'];
   const STRENGTHS = ['easy', 'normal', 'hard'];   // 弱い順
   const STUCK_AT = 2, BOSS_ASSIST_AT = 4;   // 続けてこの回数クリアできなかったら、やさしい回（ボスは練習を1度はさみ、BOSS_ASSIST_AT からやさしい回）を勧める
+  const DETOUR_AT = 4, BOSS_DETOUR_AT = 6;  // やさしい回を2回しても届かない回数。ここから回り道と交互に勧める
   const PRACTICE_BACK = [1, 2, 3];          // ボスの練習先は、ボスの1〜3つ手前。★が同じなら近い方
   const CHEST = ['none', 'ready', 'done'];
   const ANSWER_MODES = ['stage', 'trial', 'tower', 'review', 'chest'];
   const RUN_MODES = ['stage', 'trial', 'tower', 'review'];
+  const newLast = () => ({ land: 'pf', run: null, back: '', towerFails: 0 });
   // 並びの先頭が既定ではない。既定は newState にある
   const SETTINGS = {
     sound: ['off', 'low', 'mid'], motion: ['full', 'reduced'], sky: ['auto', 'day', 'night'],
@@ -164,7 +173,7 @@
     return {
       v: 1, saveId, createdAt: now, name: '', onboarded: false, xp: 0,
       lands,
-      last: { land: 'pf' },
+      last: newLast(),
       tower: { floor: 1, best: 0 },
       rating: { pf: 1, mul: 1, dl: 1, kj: 1 },
       primes: {}, cards: {},
@@ -247,7 +256,12 @@
       for (const k of ['fails', 'bossFails']) s.lands[land][k] = added(l, k, 0, () => count(l, k, 0, at));
       s.lands[land].practiced = added(l, 'practiced', false, () => flag(l, 'practiced', false, at));
     }
-    s.last.land = oneOf(child(obj, 'last', ''), 'land', LANDS, 'pf', 'last.');
+    const last = child(obj, 'last', '');
+    s.last.land = oneOf(last, 'land', LANDS, 'pf', 'last.');
+    s.last.run = added(last, 'run', null, () => pick(last, 'run', x => x === null || isLastRun(x, STAGES), null, 'last.'));
+    if (s.last.run) s.last.run = lastRun(s.last.run);
+    s.last.back = added(last, 'back', '', () => oneOf(last, 'back', ['', ...LANDS], '', 'last.'));
+    s.last.towerFails = added(last, 'towerFails', 0, () => count(last, 'towerFails', 0, 'last.'));
     const tower = child(obj, 'tower', '');
     s.tower = { floor: pick(tower, 'floor', x => isInt(x, 1, FLOOR_MAX), 1, 'tower.'), best: count(tower, 'best', 0, 'tower.', FLOOR_MAX) };
     s.tower.floor = Math.max(s.tower.floor, Math.min(s.tower.best + 1, FLOOR_MAX));
@@ -317,6 +331,11 @@
     s.applied = rows(obj, 'applied', '', x => (isKey(x, EID_MAX) ? x : null)).slice(-APPLIED_MAX);
     return { ok: true, state: s, fatal: false, newer: false, fixed };
   }
+
+  // 直前に終えた回。国とステージは、地図の上の遊びだけにある
+  const lastRun = ({ mode, land, stage, cleared }) => (['stage', 'trial'].includes(mode) ? { mode, land, stage, cleared } : { mode, cleared });
+  const isLastRun = (r, stages) => isObj(r) && RUN_MODES.includes(r.mode) && typeof r.cleared === 'boolean'
+    && (!['stage', 'trial'].includes(r.mode) || (LANDS.includes(r.land) && isInt(r.stage, 1, stages)));
 
   const isIndexKey = (k, lo, hi) => /^\d{1,2}$/.test(k) && String(Number(k)) === k && isInt(Number(k), lo, hi);
   const isPrimeKey = (k, isPrime) => /^[1-9]\d{0,2}$/.test(k) && Number(k) <= PRIME_MAX && isPrime(Number(k));
@@ -535,8 +554,11 @@
         s.last.land = ev.land;
         // 全部まちがえても経験値が入らないよう、クリアした国だけを数える
         if (cleared && !day.lands.includes(ev.land)) day.lands.push(ev.land);
-        countFails(s.lands[ev.land], mode === 'stage' ? BOSS_STAGE - ev.stage : null, cleared);
+        countFails(s.lands[ev.land], mode === 'stage' ? BOSS_STAGE - ev.stage : null, cleared, isStepBack(s, ev, c.core.RULES));
       }
+      if (mode === 'tower') s.last.towerFails = cleared ? 0 : Math.min(s.last.towerFails + 1, COUNT_MAX);
+      s.last.run = lastRun({ mode, land: ev.land, stage: ev.stage, cleared });
+      if (onMap) keepBack(s, ev.land, cleared, c.core.RULES);
       if (mode === 'stage' && cleared) clearStage(c, ev);
       if (mode === 'trial' && cleared) openStage(c, ev.land, ev.stage);
       if (mode === 'tower' && cleared) {
@@ -639,10 +661,19 @@
       card.lastDay = today;
     }
   }
+  // 同じ国の手前のステージへの回り道か。クリアしても、行き止まりのステージに届いた事にはならないので、つまずきの数を残す
+  const isStepBack = (s, { mode, land, stage }, rules) => mode === 'stage' && s.last.back === land && stage < targetIn(s.lands[land], land, rules).stage;
+  // 行き止まりになった国を覚え、どこかを1つクリアしたら、そこへ戻る
+  function keepBack(s, land, cleared, rules) {
+    if (isDeadEnd(s, land, rules) && missedLast(s, targetIn(s.lands[land], land, rules))) s.last.back = land;
+    if (!cleared || !s.last.back) return;
+    s.last.land = s.last.back;
+    s.last.back = '';
+  }
   // back はボスの何手前か（ボスは 0・ちからだめしは null）
-  function countFails(l, back, cleared) {
+  function countFails(l, back, cleared, stepBack) {
     if (cleared) {
-      l.fails = 0;
+      if (!stepBack) l.fails = 0;
       if (back === 0) Object.assign(l, { bossFails: 0, practiced: false });
       else if (l.bossFails > 0 && PRACTICE_BACK.includes(back)) l.practiced = true;
       return;
@@ -712,13 +743,43 @@
     const stage = PRACTICE_BACK.map(back => BOSS_STAGE - back).reduce((a, b) => (stages[b].stars < stages[a].stars ? b : a));
     return easy({ ...target, stage, practice: true, reason: 'boss' }, stuck);   // 練習でもつまずいた子が、ここから出られなくならないように
   }
+  // やさしい回でも続けて届かない国か
+  function isDeadEnd(state, land, rules) {
+    const l = state.lands[land];
+    return targetIn(l, land, rules).stage === rules.BOSS_STAGE ? l.bossFails >= BOSS_DETOUR_AT : l.fails >= DETOUR_AT;
+  }
+  // 直前に終えた回が、その行き先の届かなかった回か
+  function missedLast({ last: { run } }, { kind, land, stage }) {
+    return Boolean(run) && !run.cleared && run.mode === kind && (kind === 'tower' || (run.land === land && run.stage === stage));
+  }
+  const detourTo = (land, stage, reason) => ({ kind: 'stage', land, stage, detour: true, reason });
+  // ★3でないステージの中で、★のいちばん少ない所（同じなら番号の大きい所）。いま続けて届いていない所は後まわし
+  function starsToWin(state, lands, { BOSS_STAGE }) {
+    const spots = lands.flatMap(land => Object.entries(state.lands[land].stages).map(([i, { stars }]) => {
+      const stage = Number(i), l = state.lands[land];
+      return { land, stage, stars, stuck: (stage === BOSS_STAGE ? l.bossFails : l.fails) >= STUCK_AT ? 1 : 0 };
+    })).filter(x => x.stars < 3);
+    const [best] = spots.sort((a, b) => a.stuck - b.stuck || a.stars - b.stars || b.stage - a.stage);
+    return best ? detourTo(best.land, best.stage, 'stars') : null;
+  }
+  // 行き止まりの国からの回り道。無ければ null
+  function detourFrom(state, target, rest, rules) {
+    const other = rest.find(land => land !== target.land && !isDeadEnd(state, land, rules));
+    if (other) return detourTo(other, targetIn(state.lands[other], other, rules).stage, 'detour');
+    const { stages } = state.lands[target.land];
+    for (let stage = target.stage - 1; stage >= 1; stage--) if (stages[stage].stars < 3) return detourTo(target.land, stage, 'stars');
+    return null;
+  }
   function nextTarget(state, deps) {
-    const { RULES } = coreOf(deps);
-    const left = land => state.lands[land].stages[state.lands[land].open].clears === 0;
-    const go = land => targetIn(state.lands[land], land, RULES);
-    if (left(state.last.land)) return go(state.last.land);
-    const rest = LANDS.filter(left).sort((a, b) => state.lands[a].open - state.lands[b].open);   // 同じなら LANDS の順のまま
-    return rest.length ? go(rest[0]) : { kind: 'tower', floor: state.tower.floor };
+    const { RULES } = coreOf(deps), without = (deps && deps.without) || [], lands = LANDS.filter(land => !without.includes(land));
+    const left = land => lands.includes(land) && state.lands[land].stages[state.lands[land].open].clears === 0;
+    const rest = lands.filter(left).sort((a, b) => state.lands[a].open - state.lands[b].open);   // 同じなら LANDS の順のまま
+    if (!rest.length) {
+      const tower = { kind: 'tower', floor: state.tower.floor };
+      return (state.last.towerFails >= STUCK_AT && missedLast(state, tower) && starsToWin(state, lands, RULES)) || tower;
+    }
+    const land = left(state.last.land) ? state.last.land : rest[0], target = targetIn(state.lands[land], land, RULES);
+    return (isDeadEnd(state, land, RULES) && missedLast(state, target) && detourFrom(state, target, rest, RULES)) || target;
   }
 
   // 「数の体のひみつ」の開き具合。目のひみつは、ほかの3つが開いたら開く
@@ -794,7 +855,7 @@
 
   const api = {
     newState, validateState, dayKey, addDays, dayDiff, applyEvent,
-    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT
+    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_STATE = api;

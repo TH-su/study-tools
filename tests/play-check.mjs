@@ -1342,6 +1342,187 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
     await p.close();
   }
 
+  /* ---------- 3巡目の直し ---------- */
+  const endFail = (land, stage) => ({ type: 'runEnd', mode: 'stage', land, stage, cleared: false, stars: 0, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 });
+  const clearAs = (land, stage, stars) => ({ ...endFail(land, stage), cleared: true, stars });
+  const dialogs = p => p.page.locator('dialog[open]').count();
+
+  // S-1 最後の答えの後の「戻る」と「やめる」: 結果を見せてから。もう1度の「戻る」で離れる
+  for (const how of ['戻る', 'やめる']) {
+    const p = await open('', { storage: withXp(CORE.totalForLevel(4) - 1) }), name = `最後の答えの後に ${how}`;
+    await place(p, { params: stageOf('mul', 1), answers: Array(5).fill(F) });
+    await solve(p);
+    if (how === 'やめる') await press(p, 'やめる'); else await p.page.goBack();
+    await waitPhase(p, 'result').catch(() => {});
+    const seen = await text(p);
+    check(`${name}: 結果が出る・「けいけんちは 入らないよ」と聞かない`, await phase(p) === 'result' && seen.includes('ステージ1 クリア！') && await dialogs(p) === 0 && !seen.includes('入らないよ'), seen);
+    check(`${name}: 結果は1つだけ`, await p.page.locator('.adv-play-finish').count() === 1);
+    await p.page.locator('.adv-cel--big').first().waitFor({ timeout: 12000 }).catch(() => {});
+    check(`${name}: レベルアップの演出が出る`, await p.page.locator('.adv-cel--big').count() === 1);
+    await party(p);
+    await p.page.goBack();
+    await waitView(p, 'home').catch(() => {});
+    check(`${name}: 結果からは聞かずに戻れる・記録は1回分`, await viewOf(p) === 'home' && await dialogs(p) === 0 && (await record(p)).lands.mul.stages[1].clears === 1, await viewOf(p));
+    noError(p, name);
+    await p.close();
+  }
+
+  // 間をあけずに2回「戻る」を押しても、聞かれない・結果は二重に出ない・記録は1回分
+  {
+    const p = await calm(saved());
+    await place(p, { params: stageOf('mul', 1), answers: Array(5).fill(F) });
+    await solve(p);
+    await p.page.evaluate(() => { history.back(); setTimeout(() => history.back(), 150); });
+    await p.page.waitForTimeout(600);
+    check('最後の答えの後に 続けて2回 戻る', await dialogs(p) === 0 && await p.page.locator('.adv-play-finish').count() <= 1 && (await viewOf(p) === 'home' || await phase(p) === 'result') && (await record(p)).lands.mul.stages[1].clears === 1, [await viewOf(p), await phase(p)]);
+    noError(p, '続けて2回 戻る');
+    await p.close();
+  }
+
+  // S-2 保存できない端末でも、途中でやめる前に聞く
+  {
+    const p = await calm(saved());
+    await p.page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('いっぱい', 'QuotaExceededError'); }; });
+    await go(p, stageOf('mul', 1));
+    await waitPhase(p, 'ask');
+    await press(p, 'やめる');
+    await p.page.locator('dialog[open]').waitFor({ timeout: 3000 }).catch(() => {});
+    check('保存できない端末の やめる: 確かめてから', await dialogs(p) === 1 && await viewOf(p) === 'play');
+    await press(p, 'つづける');
+    await p.page.goBack();
+    await p.page.locator('dialog[open]').waitFor({ timeout: 3000 }).catch(() => {});
+    check('保存できない端末の 戻る: 確かめてから', await dialogs(p) === 1 && await viewOf(p) === 'play');
+    await p.page.locator('dialog[open]').getByRole('button', { name: 'やめる' }).click();
+    await waitView(p, 'home').catch(() => {});
+    check('保存できない端末: やめると離れる', await viewOf(p) !== 'play', await viewOf(p));
+    noError(p, '保存できない端末の やめる');
+    await p.close();
+  }
+
+  // S-4 2つのまどで同じ たからばこ: 後の方は「ひらいた」と言わない
+  {
+    const b = await calm(saved(clearAs('mul', 1, 3))), chest = { mode: 'chest', land: 'mul', stage: 1 };
+    await go(b, chest);
+    await skipIntro(b);
+    const { answer } = (await session(b)).run.q;
+    const page = await b.page.context().newPage(), a = { page };
+    await page.goto(b.page.url());
+    await go(a, stageOf('mul', 1));   // 別の ぼうけんを はさむと、後の まどの やりかけは引きつがれず、別の回になる
+    await go(a, chest);
+    await finish(a);
+    check('2つのまどの たからばこ: 先の まどは ひらく', (await text(a)).includes('たからばこが ひらいた！') && (await record(a)).lands.mul.stages[1].chest === 'done', await text(a));
+    const { xp } = await record(a);
+    for (const d of String(answer)) await press(b, d);
+    await press(b, 'こたえる');
+    await waitPhase(b, 'after');
+    await onward(b);
+    await b.page.getByRole('heading', { name: 'この たからばこは もう あけたよ' }).waitFor({ timeout: 4000 }).catch(() => {});
+    const words = await text(b);
+    check('2つのまどの たからばこ: 後の まどは「もう あけたよ」・経験値も1回分', words.includes('この たからばこは もう あけたよ') && !words.includes('ひらいた！') && (await record(b)).xp === xp && await session(b) === null, words);
+    await press(b, 'ホームへ');
+    check('2つのまどの たからばこ: ホームへ戻れる', await viewOf(b) === 'home');
+    noError(b, '2つのまどの たからばこ');
+    await page.close();
+    await b.close();
+  }
+
+  // S-5 前の版で終わったやりかけは、続きから始めない。今の決まりで終わった物は、結果を見せる
+  for (const [what, n, want] of [['6問で終わった古い物', 6, 'ask'], ['今の決まりで終わった物', 10, 'result']]) {
+    const p = await calm(saved());
+    await p.page.evaluate(k => {
+      const A = window.ADV_APP, C = window.ADV_CORE, rng = C.makeRng(3);
+      let run = C.startRun({ mode: 'stage', land: 'pf', stage: 1, level: 1 });
+      for (let i = 0; i < k; i++) run = C.runAnswer(C.runNextQuestion(run, rng, { recent: [] }), { solvedBy: 'first' });
+      A.session.set({ runId: 'old', mode: 'stage', params: { mode: 'stage', land: 'pf', stage: 1 }, run, seq: k, tally: { held: [], xp: 0, gain: 0, quest: 0, quests: [], ms: 0, ended: true } });
+      A.go('play', { mode: 'stage', land: 'pf', stage: 1, resume: true });
+    }, n);
+    await skipIntro(p);
+    await waitPhase(p, want).catch(() => {});
+    const now = await session(p);
+    check(`終わったやりかけ ${what}`, await phase(p) === want && (want === 'ask' ? now.runId !== 'old' && now.run.results.length === 0 : now === null), [await phase(p), now && now.run.results.length]);
+    noError(p, '終わったやりかけ');
+    await p.close();
+  }
+
+  // C-2・C-3 届かなかった結果の、回り道の主ボタン
+  const allClear = CORE.LANDS.flatMap(land => [opened(land, 8), ...[1, 2, 3, 4, 5, 6, 7, 8].map(stage => clearAs(land, stage, land === 'dl' && stage === 4 ? 1 : 2))]);
+  for (const [what, events, params, sub, to, button] of [
+    ['別の国', Array(3).fill(endFail('mul', 1)), stageOf('mul', 1), 'さきに 素因数の森 ステージ1で ちからを ためよう', { land: 'pf', stage: 1 }, '素因数の森へ'],
+    ['塔', [...allClear, { ...endFail(), mode: 'tower', floor: 1 }], { mode: 'tower', floor: 1 }, '分配の塔 ステージ4で ★を ふやそう', { land: 'dl', stage: 4 }, '分配の塔へ']
+  ]) for (const size of [{ width: 375, height: 812 }, { width: 320, height: 568 }, TINY]) {
+    const p = await calm(saved(...events), size), name = `回り道の結果 ${what} ${size.width}×${size.height}`;
+    await go(p, params);
+    await finish(p, () => 'fail');
+    await party(p);
+    const m = await p.page.evaluate(() => {
+      const plain = e => { const c = e.cloneNode(true); c.querySelectorAll('rt').forEach(r => r.remove()); return c.textContent; };
+      return { main: plain(document.querySelector('.adv-play-go .adv-btn--main')), sub: plain(document.querySelector('.adv-play-next')), rest: [...document.querySelectorAll('.adv-play-exits .adv-btn')].map(plain), h1: document.querySelector('.adv-play-report h1').textContent, how: window.ADV_APP.nextStop().how, bold: document.querySelectorAll('.adv-play-finish .adv-btn--main').length };
+    });
+    check(`${name}: 主ボタンと文（殻の how と同じ）`, m.h1 === 'もうすこし！' && m.main === button && m.sub === sub && m.how === sub && m.bold === 1, m);
+    check(`${name}: もういちどは副に`, m.rest.some(t => t.startsWith('もういちど')), m.rest);
+    check(`${name}: 失敗に見せない`, !SCOLD.test(await text(p)));
+    await fits(p, `${name}: 主ボタンが画面の中`, EXIT);
+    await checkPage(p, name, { noTap: true });   // 流せる行の上に「つぎへ」の帯が重なるので、行との間は測らない（押せる事は「届かない結果」で見ている）
+    if (shotDir) await shot(p, path.join(shotDir, `detour-${what}-${size.width}x${size.height}.png`));
+    await p.page.locator('.adv-play-go .adv-btn--main').click();
+    await skipIntro(p);
+    await waitPhase(p, 'ask').catch(() => {});
+    const { run, params: started } = await session(p);
+    check(`${name}: 押すとそのステージ（ふつうの回）`, run.land === to.land && run.stage === to.stage && !run.assist && started.assist !== true, started);
+    noError(p, name);
+    await p.close();
+  }
+
+  // D-1 結果の経験値の行（数え上げと帯）が「つぎへ」の帯より上に全部見える。最初のクリアの たからばこの札は半分で切れない
+  for (const size of [{ width: 375, height: 812 }, { width: 320, height: 568 }, TINY]) for (const [what, params, answers] of [['全部いっぱつ', stageOf('mul', 1), Array(5).fill(F)], ['2回目もある', stageOf('mul', 1), [F, F, 'retry', F, F]], ['塔', { mode: 'tower', floor: 1 }, Array(4).fill(F)]]) {
+    const p = await calm(saved(), size), name = `結果の経験値の行 ${what} ${size.width}×${size.height}`;
+    await place(p, { params, answers });
+    await solve(p); await onward(p); await waitPhase(p, 'result');
+    await party(p);
+    const m = await p.page.evaluate(() => {
+      const r = s => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom) }; };
+      return { y: scrollY, sum: r('.adv-play-sum'), total: r('.adv-play-xp > p'), bar: r('.adv-play-xp .adv-xp'), chest: r('.adv-play-chest'), go: r('.adv-play-go') };
+    });
+    check(`${name}: 帯より上に全部見える`, m.y === 0 && m.sum.top >= 0 && m.total.top >= m.sum.bottom && m.total.bottom <= m.go.top && m.bar.bottom <= m.go.top, m);
+    if (what === '全部いっぱつ') check(`${name}: たからばこの札`, m.chest && (size === TINY || m.chest.bottom <= m.go.top), m);
+    if (shotDir) await shot(p, path.join(shotDir, `xp-line-${what}-${size.width}x${size.height}.png`));
+    await checkPage(p, name, { noTap: size === TINY });   // いちばん低い画面では、たからばこの札は流して見る
+    noError(p, name);
+    await p.close();
+  }
+
+  // D-2 せまい画面のボス・番人にも「いっぱつ」「チャンス」の字が残り、2つの札が重ならない
+  for (const size of [{ width: 320, height: 568 }, TINY]) for (const [what, params, ref] of [...CORE.LANDS.map(land => [land, stageOf(land, 8), land === 'pf' ? { land, d: 8, n: 2310 } : null]), ['番人', { mode: 'tower', floor: 45 }, { land: 'pf', d: 4, n: 97 }]]) {
+    const p = await calm(atLevel(30), size), name = `ボスの札の字 ${what} ${size.width}×${size.height}`;
+    await place(p, { params, ref, answers: params.floor ? [F] : [F, 'shown', F, F] });
+    const m = await p.page.evaluate(() => {
+      const card = document.querySelector('.adv-play-boss'), chip = document.querySelector('.adv-play-chip:last-child'), a = card.getBoundingClientRect(), b = chip.getBoundingClientRect();
+      const out = [card, chip].flatMap(c => { const o = c.getBoundingClientRect(); return [...c.querySelectorAll('*')].filter(e => e.checkVisibility()).filter(e => { const r = e.getBoundingClientRect(); return r.left < o.left - 1 || r.right > o.right + 1 || r.top < o.top - 1 || r.bottom > o.bottom + 1; }).map(e => e.className || e.textContent); });
+      return { card: card.innerText, chip: chip.innerText, over: Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0, out };
+    });
+    check(`${name}: 「いっぱつ」と「チャンス」がある・重ならない・はみ出さない`, m.card.includes('いっぱつ') && m.chip.includes('チャンス') && !m.over && m.out.length === 0, m);
+    if (shotDir) await shot(p, path.join(shotDir, `boss-words-${what}-${size.width}x${size.height}.png`));
+    noError(p, name);
+    await p.close();
+  }
+
+  // いちばん強いたたみ（絵の枠ごと外す時）では、「チャンス」の札が見出しの所へ移る。上のボタンと数にかからない
+  {
+    const p = await calm(atLevel(30), TINY), boss = proverbs.filter(q => q.d >= 6 && q.d <= 8).sort((a, b) => tallness(b) - tallness(a)).slice(0, 6), seen = [];
+    for (const q of boss) for (const bad of [null, [0, 1, 2, 3].find(i => i !== q.answerIndex)]) {
+      await place(p, { params: stageOf('kj', 8), q, answers: [F] });
+      if (bad !== null) await p.page.locator('.adv-play-choice').nth(bad).click();
+      seen.push(await p.page.evaluate(() => {
+        const r = document.querySelector('.adv-play-chip:last-child').getBoundingClientRect(), others = [...document.querySelectorAll('.adv-play-head button, .adv-play-head > :last-child, .adv-play-words')].map(e => e.getBoundingClientRect());
+        return { how: document.querySelector('.adv-view').dataset.tight, clear: r.top >= 0 && others.every(o => o.right <= r.left || o.left >= r.right || o.bottom <= r.top || o.top >= r.bottom), text: document.querySelector('.adv-play-chip:last-child').innerText };
+      }));
+      if (shotDir && seen[seen.length - 1].how === 'fold-none') await shot(p, path.join(shotDir, 'boss-words-fold-none.png'));
+    }
+    check('ボスの札の字 絵の枠を外す時: 「チャンス」が ほかの物にかからない', seen.some(x => x.how === 'fold-none') && seen.every(x => x.clear && x.text.includes('チャンス')), seen);
+    noError(p, '絵の枠を外す時');
+    await p.close();
+  }
+
   /* 動きの途中の絵 */
   if (shotDir) {
     const film = async (p, name, times) => {

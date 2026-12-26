@@ -320,7 +320,7 @@
 
     return h('section', {},
       h('h2', {}, '記録の控え'),
-      h('p', {}, `記録を入れかえる前の控えは、新しい方から${STORE.PREV_KEEP}つまでこの端末に残ります。それより古い物は消えます。`),
+      h('p', {}, `記録を入れかえる前の控えは${STORE.PREV_KEEP}つまで、この端末に残ります。古い物から消えます。`),
       message,
       h('h3', {}, '書き出す'),
       h('p', {}, '記録を1つのファイルに保存します。端末を替える前と、月に1回くらいをおすすめします。'),
@@ -357,10 +357,11 @@
       h('p', {}, `ボスは、はじめに${RULES.BOSS_SHIELDS}枚のまもりがあり、解き方を見ると1枚減ります。1枚でも残っていることも、クリアの条件です。`)];
   }
   function stuckRules() {
-    const { STUCK_AT, BOSS_ASSIST_AT } = root.ADV_STATE;
+    const { STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT } = root.ADV_STATE;
     return [
       h('p', {}, `同じ国で${STUCK_AT}回続けて届かないと、初めからヒントが出る「ヒントつき」をすすめます。要る数と経験値は同じで、★は1つまでです。`),
-      h('p', {}, `ボスは、${STUCK_AT}回続けて届かないと手前のステージの練習を、${BOSS_ASSIST_AT}回からは「ヒントつき」をすすめます。`)];
+      h('p', {}, `ボスは、${STUCK_AT}回続けて届かないと手前のステージの練習を、${BOSS_ASSIST_AT}回からは「ヒントつき」をすすめます。`),
+      h('p', {}, `「ヒントつき」でも届かない時（${DETOUR_AT}回から。ボスは${BOSS_DETOUR_AT}回から）と、全部の国を終えて塔に${STUCK_AT}回続けて届かない時は、ほかのステージで力をつける「まわりみち」を間にはさみます。`)];
   }
   function towerRules() {
     const { RULES, towerPass, isGuardFloor } = root.ADV_CORE, last = lastStretchFrom();

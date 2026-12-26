@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { runChecks, SIZES, SHORT, TINY } from './lib.mjs';
 
-const SCENES = ['home-new', 'home-rich', 'map', 'onboard', 'levelup', 'evolve', 'save-error', 'corrupt', 'assist', 'milestone', 'perk'];
+const SCENES = ['home-new', 'home-rich', 'map', 'onboard', 'levelup', 'evolve', 'save-error', 'corrupt', 'assist', 'detour', 'milestone', 'perk'];
 const OTHER_APPS = { pf_history: '[1,2]', mul_best: '9', dl_x: '{"a":1}', kj_seen: 'はい' };
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 
@@ -609,6 +609,49 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     check('21節 練習をクリアしたら、ボスへ', back.stage === 8 && !back.practice && !back.assist && back.how === '' && !('assist' in back.params) && !('practice' in back.params), back);
     check('21節 行き先: エラー0', p.log.errors.length === 0, p.log.errors);
     await p.close();
+  }
+  /* 3巡目 C-2・C-3: 回り道の文は、ホーム・地図の札・地図の窓で同じ。回り道をクリアしたら元のステージへ */
+  for (const size of [{ width: 375, height: 812 }, ...SHORT, TINY]) {
+    const p = await open('#demo=detour&still=1', size), name = `回り道 ${size.width}×${size.height}`, HOW = 'さきに 分配の塔 ステージ3で ちからを ためよう';
+    const plain = css => p.page.locator(css).first().evaluate(e => { const c = e.cloneNode(true); c.querySelectorAll('rt').forEach(r => r.remove()); return c.textContent; });
+    const to = await p.page.evaluate(() => window.ADV_APP.nextStop());
+    check(`${name}: 行き先`, to.detour === true && to.reason === 'detour' && to.land === 'dl' && to.stage === 3 && !to.assist && to.how === HOW && JSON.stringify(to.params) === JSON.stringify({ mode: 'stage', land: 'dl', stage: 3 }), to);
+    check(`${name}: ホームの主ボタンの下`, await plain('#adv-next') === HOW, await plain('#adv-next'));
+    const seen = await inView(p.page, ['.adv-btn--start', '#adv-next']);
+    check(`${name}: ホームで主ボタンと文が全部見える`, seen.length === 0, seen);
+    await p.page.evaluate(() => window.ADV_APP.go('map', { land: 'dl' }));
+    const label = await p.page.locator('[data-next]').getAttribute('aria-label');
+    check(`${name}: 地図の次のマス`, label.startsWith(HOW) && await wordsOf(p, '.adv-here-text') === 'まわりみち' && await p.page.locator('[data-next]').count() === 1, label);
+    await p.page.evaluate(() => document.querySelector('[data-next]').click());
+    check(`${name}: 地図の窓`, (await plain('dialog[open]')).includes(HOW) && (await inView(p.page, ['dialog[open] .adv-btn--main'])).length === 0 && await wordsOf(p, 'dialog[open] .adv-btn--main') === 'はじめる', await plain('dialog[open]'));
+    await p.page.locator('dialog[open]').getByRole('button', { name: 'とじる' }).click();
+    const back = await p.page.evaluate(() => {
+      const A = window.ADV_APP, run = (land, stage, cleared) => A.commit({ type: 'runEnd', mode: 'stage', land, stage, cleared, stars: cleared ? 1 : 0, comboMax: 0, ms: 1000 });
+      run('dl', 3, true);
+      const first = A.nextStop();
+      run('mul', 6, false);
+      return [first, A.nextStop()];
+    });
+    check(`${name}: クリアしたら元のステージへ（ヒントつき）→ また届かなければ回り道`, back[0].land === 'mul' && back[0].stage === 6 && back[0].assist && !back[0].detour && back[1].detour === true, back);
+    check(`${name}: エラー0`, p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  // やめる時の文は、殻と戦いの画面で同じ（経験値は入らない・見つけた物は残る）
+  {
+    const p = await open('#demo=home-rich');
+    const words = await p.page.evaluate(() => window.ADV_APP.quitText);
+    check('やめる時の文', words.body === 'この回の けいけんちは 入らないよ。見つけた 物は ずかんに のこるよ。' && words.ok === 'やめる' && words.cancel === 'つづける', words);
+    await p.close();
+    const q = await open('', { init: STUB_PLAY });
+    await throughOnboard(q, 'ハル');
+    await q.page.locator('.adv-btn--start').click();
+    await q.page.waitForFunction(() => window.played.length);
+    await q.page.evaluate(() => window.ADV_APP.session.set({ runId: 'x', mode: 'stage' }));
+    await q.page.goBack();
+    await q.page.locator('dialog[open]').waitFor({ timeout: 3000 }).catch(() => {});
+    const shown = await q.page.locator('dialog[open]').count() ? await wordsOf(q, 'dialog[open]') : '';
+    check('殻の やめる確かめも同じ文', shown.includes(words.body) && !shown.includes('ここまでの'), shown);
+    await q.close();
   }
   for (const theme of ['day', 'night']) {
     const p = await open(`#demo=map${theme === 'night' ? '&theme=night' : ''}`, { dark: theme === 'night' });

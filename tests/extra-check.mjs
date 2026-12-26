@@ -76,6 +76,8 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     const p = await start(record());
     await go(p, 'zukan');
     check('素数: 数', /168こ中 4こ/.test(await p.page.locator('.adv-tally').textContent()));
+    const near = await p.page.evaluate(() => [...document.querySelectorAll('.adv-gems h2')].flatMap(t => [...t.parentElement.querySelectorAll('.adv-new')].map(n => Math.round(n.getBoundingClientRect().top - t.getBoundingClientRect().bottom))));
+    check('素数: NEW の札が見出しと数にかからない', near.length === 4 && near.every(d => d >= 0), near);
     check('素数: NEW が4つ', await p.page.locator('.adv-gem .adv-new').count() === 4);
     check('素数: まだの分は164こ', await p.page.locator('.adv-gem-none').count() === 164);
     const hidden = await p.page.locator('#adv-zukan-panel').evaluate(e => e.innerHTML.includes('素数 11') || e.innerHTML.includes('>11<'));
@@ -277,7 +279,7 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     const says = ['問題の段（難しさ）が上がるほど、1問の経験値も多く', '番号が大きいほど難しく', '上の階ほど難しく', '後に出てくるほど強く', '対戦の前に「やさしめ・ふつう・つよめ」から強さを選べ',
       'まぐれではほとんど進めない', 'クリアした回の終わりにまとめて', `${R.BOSS_SHIELDS}枚のまもり`, '6問なら2問、10問なら3問まで', '2回続けて届かないと、初めからヒントが出る', '2回続けて届かないと手前のステージの練習を、4回からは',
       '「いっぱつ」は3問、46階からは4問', '番人の階は4問、45階からは5問', '65階から上は', `${SPEED.FREEZE_MS / 1000}秒休み`, '自分のかけら1こが相手に', '勝った時だけ', `「とめる」は${SPEED.PAUSE_FREE}回まで`, `止めるたびに相手に${SPEED.PAUSE_COST}こ`,
-      `${R.REVIEW_QUESTIONS}問とも「いっぱつ」の時だけ`, `1日${R.REVIEW_XP_RUNS_PER_DAY}回まで`, '新しい方から8つまで', ...CORE.PERKS.map(k => `レベル${k.level} ${k.name}${k.text}`)];
+      `${R.REVIEW_QUESTIONS}問とも「いっぱつ」の時だけ`, `1日${R.REVIEW_XP_RUNS_PER_DAY}回まで`, '控えは8つまで', '古い物から消えます', ...CORE.PERKS.map(k => `レベル${k.level} ${k.name}${k.text}`)];
     check('21節 おうちの方へ: 決まりの説明がそろっている', SPEED.MISS_GIFT_EVERY === 1 && says.every(t => text.includes(t)), says.filter(t => !text.includes(t)));
     const rows = await p.page.locator('.adv-rule .adv-tbl tbody tr').evaluateAll(list => list.map(tr => [...tr.children].map(c => c.textContent)));
     const want = ['pf', 'mul', 'dl', 'kj'].map(l => [CORE.LAND_NAMES[l], ...[1, R.BOSS_STAGE].map(n => `${line(l, n).total}問中 ${line(l, n).needFirst}問`)]);
@@ -290,7 +292,7 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     const p = await start(record());
     const kept = await p.page.evaluate(() => { for (let i = 1; i <= 12; i++) window.ADV_STORE.replace({ ...window.ADV_STATE.newState(Date.now(), 'k'), onboarded: true, xp: i }, Date.now() + i, 'import'); return window.ADV_STORE.backups().length; });
     await go(p, 'parent');
-    check('21節 おうちの方へ: 控えの数が本当の数と同じ', (await p.page.locator('.adv-parent').textContent()).includes(`新しい方から${kept}つまで`) && await p.page.locator('.adv-past .adv-copy').count() === kept, kept);
+    check('21節 おうちの方へ: 控えの数が本当の数と同じ', (await p.page.locator('.adv-parent').textContent()).includes(`控えは${kept}つまで`) && await p.page.locator('.adv-past .adv-copy').count() === kept, kept);
     await p.close();
   }
 

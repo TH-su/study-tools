@@ -689,6 +689,122 @@ test('21節: ボスにつまずいた時の案内（bossFails・practiced）', (
   assert.equal(run(s, [runEnd({ stage: 7 })]).lands.pf.practiced, false, 'ボスでつまずいていない時の印は付けない');
 });
 
+/* ---------- 回り道（3巡目 C-2・C-3） ---------- */
+const lost = o => runEnd({ cleared: false, stars: 0, ...o }), nextOf = (s, more) => S.nextTarget(s, { ...D, ...more });
+const lostTower = () => runEnd({ mode: 'tower', land: undefined, stage: undefined, floor: 1, cleared: false, stars: 0 });
+const detour = (land, stage, reason) => ({ kind: 'stage', land, stage, detour: true, reason });
+// 森のステージ stage が先頭。手前は★1でクリア済み
+function atStage(stage, stars = 1) {
+  const s = quiet(fresh());
+  s.lands.pf.open = stage;
+  for (let i = 1; i < stage; i++) s.lands.pf.stages[i] = { stars, clears: 1, chest: 'none' };
+  return s;
+}
+const lose4 = (s, stage) => run(s, [1, 2, 3, 4].map(() => lost({ stage })));
+
+test('回り道: ヒントつきでも届かない → 別の国 → クリアしたら元へ（ヒントつき）→ 届かなければ また回り道', () => {
+  const hinted = { kind: 'stage', land: 'pf', stage: 6, assist: true };
+  let s = run(atStage(6), [lost({ stage: 6 }), lost({ stage: 6 }), lost({ stage: 6 })]);
+  assert.deepEqual([s.lands.pf.fails, nextOf(s)], [3, hinted], '4回までは、ヒントつきのまま');
+  s = run(s, [lost({ stage: 6 })]);
+  assert.deepEqual(nextOf(s), detour('mul', 1, 'detour'));
+  assert.deepEqual(S.summary(s, at(T0), D).next, nextOf(s));
+  for (let round = 1; round <= 3; round++) {
+    s = run(s, [runEnd({ land: 'mul', stage: round })]);
+    assert.deepEqual([s.last.land, nextOf(s)], ['pf', hinted], `${round}回目の回り道の後は元へ`);
+    s = run(s, [lost({ stage: 6 })]);
+    assert.equal(nextOf(s).detour, true, `${round}回目`);
+  }
+  // 3つ進んだので、いちばん進んでいない国は分配の塔に変わっている
+  assert.deepEqual(nextOf(s), detour('dl', 1, 'detour'));
+  s = run(s, [runEnd({ stage: 6 })]);
+  assert.deepEqual([s.lands.pf.fails, s.last.back, nextOf(s)], [0, '', { kind: 'stage', land: 'pf', stage: 7 }], '届いたら、ふつうに先へ');
+});
+test('回り道: 直前に終えた回が、そのステージの届かなかった回でなければ出さない', () => {
+  const s = lose4(atStage(6), 6), base = { kind: 'stage', land: 'pf', stage: 6, assist: true };
+  for (const other of [lost({ stage: 3 }), lost({ mode: 'trial', stage: 6 }), lost({ mode: 'review' }), lostTower()]) {
+    assert.deepEqual(nextOf(run(s, [other])), base, `${other.mode} ${other.stage}`);
+  }
+  // 対戦は、地図の回の数えに入らない
+  assert.equal(nextOf(run(s, [vs()])).detour, true);
+  // 回り道でも届かなかった時は、そのまま その国を（続けて届かなければヒントつきで）。クリアしたら元へ戻る
+  let t = run(s, [lost({ land: 'mul' })]);
+  assert.deepEqual([t.last.land, nextOf(t)], ['mul', { kind: 'stage', land: 'mul', stage: 1 }]);
+  t = run(t, [lost({ land: 'mul' })]);
+  assert.deepEqual(nextOf(t), { kind: 'stage', land: 'mul', stage: 1, assist: true });
+  assert.deepEqual(nextOf(run(t, [runEnd({ land: 'mul' })])), base);
+});
+test('回り道の行き先: いちばん進んでいない国・行き止まりの国は選ばない・無ければ1つ手前（★3ならもっと手前）・どこも無ければ元のまま', () => {
+  const s = lose4(atStage(6), 6), with_ = fn => { const t = JSON.parse(JSON.stringify(s)); fn(t.lands); return t; };
+  const close = l => { l.open = 8; for (const st of Object.values(l.stages)) { st.stars = 3; st.clears = 1; } };
+  assert.deepEqual(nextOf(with_(l => { l.mul.open = 4; l.dl.open = 2; l.kj.open = 2; })), detour('dl', 2, 'detour'));
+  assert.deepEqual(nextOf(with_(l => { l.mul.fails = 4; })), detour('dl', 1, 'detour'));
+  assert.deepEqual(nextOf(with_(l => { l.mul.fails = 3; })), detour('mul', 1, 'detour'), 'ヒントつきの国でも、回り道は ふつうの回');
+  assert.deepEqual(nextOf(with_(l => { close(l.mul); l.dl.open = 7; l.kj.open = 7; })), detour('dl', 7, 'detour'), '全部クリアした国は飛ばす');
+  assert.deepEqual(nextOf(s, { without: ['mul', 'dl'] }), detour('kj', 1, 'detour'), '選ばない国を渡せる');
+  const alone = fn => with_(l => { for (const k of ['mul', 'dl', 'kj']) l[k].fails = 4; if (fn) fn(l.pf.stages); });
+  assert.deepEqual(nextOf(alone()), detour('pf', 5, 'stars'));
+  assert.deepEqual(nextOf(alone(st => { st[5].stars = 3; st[4].stars = 2; })), detour('pf', 4, 'stars'));
+  assert.deepEqual(nextOf(alone(st => { for (let i = 1; i <= 5; i++) st[i].stars = 3; })), { kind: 'stage', land: 'pf', stage: 6, assist: true });
+});
+test('回り道: 同じ国の手前をクリアしても、元のステージはヒントつきのまま・また届かなければ また回り道', () => {
+  let s = atStage(6);
+  for (const land of ['mul', 'dl', 'kj']) s.lands[land].fails = 4;
+  s = lose4(s, 6);
+  for (let i = 0; i < 3; i++) {
+    assert.deepEqual(nextOf(s), detour('pf', 5, 'stars'));
+    s = run(s, [runEnd({ stage: 5 })]);
+    assert.deepEqual([nextOf(s), s.lands.pf.fails], [{ kind: 'stage', land: 'pf', stage: 6, assist: true }, 4 + i]);
+    s = run(s, [lost({ stage: 6 })]);
+  }
+  assert.equal(run(s, [runEnd({ stage: 6 })]).lands.pf.fails, 0);
+});
+test('回り道: ボスはヒントつきを2回しても届かない時（6回）から。ボスの練習で行き止まりの時も出す', () => {
+  let s = run(atStage(8), [lost({ stage: 8 }), lost({ stage: 8 }), runEnd({ stage: 7 })]);
+  for (let n = 3; n <= 5; n++) { s = run(s, [lost({ stage: 8 })]); assert.equal(nextOf(s).detour, undefined, `${n}回`); }
+  s = run(s, [lost({ stage: 8 })]);
+  assert.deepEqual([s.lands.pf.bossFails, nextOf(s)], [S.BOSS_DETOUR_AT, detour('mul', 1, 'detour')]);
+  s = run(s, [runEnd({ land: 'mul' })]);
+  assert.deepEqual(nextOf(s), { kind: 'stage', land: 'pf', stage: 8, assist: true });
+  // 練習のステージ（7）に続けて届かない
+  const drill = lose4(run(atStage(8), [lost({ stage: 8 }), lost({ stage: 8 })]), 7);
+  assert.deepEqual(nextOf(drill), detour('mul', 1, 'detour'));
+  assert.deepEqual(nextOf(run(drill, [runEnd({ land: 'mul' })])), { kind: 'stage', land: 'pf', stage: 7, practice: true, reason: 'boss', assist: true });
+});
+test('回り道: 塔に続けて2回届かない時は、★のいちばん少ないステージ（同じなら番号の大きい所）と交互に', () => {
+  const s0 = quiet(fresh());
+  for (const land of ['pf', 'mul', 'dl', 'kj']) { s0.lands[land].open = 8; for (const st of Object.values(s0.lands[land].stages)) Object.assign(st, { stars: 3, clears: 1 }); }
+  const tower = { kind: 'tower', floor: 1 }, three = run(s0, [lostTower(), lostTower(), lostTower()]);
+  assert.deepEqual([three.last.towerFails, nextOf(three)], [3, tower], '全部★3なら塔のまま');
+  for (const [land, stage, stars] of [['pf', 2, 2], ['dl', 3, 1], ['kj', 5, 1], ['mul', 5, 1]]) s0.lands[land].stages[stage].stars = stars;
+  let s = run(s0, [lostTower()]);
+  assert.deepEqual(nextOf(s), tower);
+  s = run(s, [lostTower()]);
+  assert.deepEqual(nextOf(s), detour('mul', 5, 'stars'));
+  assert.deepEqual(nextOf(s, { without: ['mul'] }), detour('kj', 5, 'stars'));
+  s = run(s, [runEnd({ land: 'mul', stage: 5, stars: 2 })]);
+  assert.deepEqual(nextOf(s), tower, 'クリアしたら塔へ');
+  s = run(s, [lostTower()]);
+  assert.deepEqual(nextOf(s), detour('kj', 5, 'stars'), '1回届かなければ、また回り道');
+  // 回り道のステージに続けて届かない時は、ほかのステージを先に
+  assert.deepEqual(nextOf(run(s, [lost({ land: 'kj', stage: 5 }), lost({ land: 'kj', stage: 5 }), lostTower()])), detour('dl', 3, 'stars'));
+  s = run(s, [runEnd({ mode: 'tower', floor: 1 }), lostTower()]);
+  assert.deepEqual([s.last.towerFails, nextOf(s)], [1, { kind: 'tower', floor: 2 }], 'のぼれたら、数えなおす');
+  // まだ国が残っている時に えらんだ塔では、行き先は国のまま
+  assert.deepEqual(nextOf(run(fresh(), [lostTower(), lostTower()])), { kind: 'stage', land: 'pf', stage: 1 });
+});
+test('回り道の材料: 前の版の記録には無い物として読む・こわれた値は既定へ', () => {
+  const s = lose4(atStage(6), 6), old = JSON.parse(JSON.stringify(s));
+  assert.deepEqual(S.validateState(JSON.parse(JSON.stringify(s)), D), { ok: true, state: s, fatal: false, newer: false, fixed: [] });
+  old.last = { land: 'pf' };
+  const r = S.validateState(old, D);
+  assert.deepEqual([r.fixed, r.state.last, nextOf(r.state)], [[], { land: 'pf', run: null, back: '', towerFails: 0 }, { kind: 'stage', land: 'pf', stage: 6, assist: true }]);
+  for (const [key, bad] of [['run', 'x'], ['run', { mode: 'stage', land: 'xx', stage: 1, cleared: false }], ['run', { mode: 'stage', land: 'pf', stage: 9, cleared: false }], ['run', { mode: 'tower' }], ['back', 'xx'], ['back', null], ['towerFails', -1]]) {
+    const got = S.validateState({ ...old, last: { ...s.last, [key]: bad } }, D);
+    assert.deepEqual([got.ok, got.fixed, got.state.last[key]], [true, [`last.${key}`], S.newState(0, 'x', D).last[key]], `${key} ${JSON.stringify(bad)}`);
+  }
+});
+
 test('20節: 塔は climb の数だけのぼる（21節: 相棒のちからの towerSkip まで）', () => {
   const tower = o => runEnd({ mode: 'tower', land: undefined, stage: undefined, ...o });
   let r = apply(quiet(fresh()), tower({ floor: 1, climb: 2 }));
@@ -1339,6 +1455,82 @@ test('21節 線C 全体 × 見ない役: 子どもが遊ぶ量（1日12回と対
   }
 });
 
+// 主ボタンのとおりに進む30日（1日12回）。回り道が、見ない役の近道にならないこと・遅い役の行き止まりを短くすること
+function follow(solve, seed, { days = 30, perDay = 12 } = {}) {
+  const me = child(solve, seed), seen = { plays: 0, empty: 0, longest: 0, detours: 0, tower: 0 };
+  let zero = 0;
+  for (let d = 0; d < days; d++) {
+    me.day = S.addDays(T0, d);
+    for (let k = 0; k < perDay; k++) {
+      const { kind, land, stage, floor, assist, detour: away } = S.nextTarget(me.s, REAL), before = me.s.xp;
+      me.play({ mode: kind, land, stage, floor, assist });
+      seen.plays++;
+      if (away) seen.detours++;
+      if (kind === 'tower') seen.tower++;
+      zero = me.s.xp > before ? 0 : zero + 1;
+      if (!zero) continue;
+      seen.empty++;
+      seen.longest = Math.max(seen.longest, zero);
+    }
+  }
+  return { ...seen, xp: me.s.xp, level: me.level };
+}
+test('回り道 × 見ない役: 主ボタンのとおりに30日進んでも、経験値は上手な役の1%以下', t => {
+  const good = average([1, 2].map(i => follow(SKILLED_CHILD, 2500 + i).xp)), over = [];
+  for (const [name, solve] of [...Object.entries(BLIND), ...Object.entries(PRIME_FIRST)]) {
+    const ends = Array.from({ length: 20 }, (_, i) => follow(solve, 2510 + i)), share = average(ends.map(e => e.xp)) / good;
+    t.diagnostic(`${name}: 平均 ${average(ends.map(e => e.xp)).toFixed(0)}（上手な役 ${good.toFixed(0)} の ${pct(share)}）・レベルの平均 ${average(ends.map(e => e.level)).toFixed(2)}・回り道 ${average(ends.map(e => e.detours)).toFixed(0)}/${ends[0].plays}回`);
+    if (share > 0.01) over.push(`${name} ${pct(share)}`);
+  }
+  assert.deepEqual(over, []);
+});
+// 段が1つ上がるごとに、いっぱつの対数オッズが 0.5 下がる子（core.test.js の塔の線と同じ坂）。ヒントのある問題は2段やさしく感じる
+const SLOPE = half => (q, eased, rng) => { const p = 1 / (1 + Math.exp((q.d - half - (eased ? 2 : 0)) / 2)); return rng() < p ? 'first' : rng() < 0.6 ? 'retry' : 'shown'; };
+test('回り道 × 塔で届かない子: 32ステージの後も、経験値の入る回が続けてなくならない（段10で五分の子）', t => {
+  const plain = [], away = [];
+  for (let seed = 1; seed <= 6; seed++) for (const [on, list] of [[false, plain], [true, away]]) {
+    const me = child(SLOPE(10), 2540 + seed);
+    for (const land of CORE.LANDS) { me.s.lands[land].open = 8; for (const st of Object.values(me.s.lands[land].stages)) Object.assign(st, { stars: 1, clears: 1 }); me.s.rating[land] = 9; }
+    me.s.tower.floor = 45;
+    let got = 0;
+    for (let i = 0; i < 200; i++) {
+      const next = S.nextTarget(me.s, REAL), to = on ? next : { kind: 'tower', floor: me.s.tower.floor }, before = me.s.xp;
+      me.play({ mode: to.kind, land: to.land, stage: to.stage, floor: to.floor });
+      if (me.s.xp > before) got++;
+    }
+    list.push(got / 200);
+  }
+  t.diagnostic(`経験値の入った回: 塔だけ ${pct(average(plain))} → 主ボタンのとおり ${pct(average(away))}`);
+  assert.ok(average(away) >= 0.3 && average(away) >= average(plain) * 2, `${pct(average(plain))} → ${pct(average(away))}`);
+});
+// runsToClear は国を決めて数えるので、回り道（別の国の回）はここで数える
+test('回り道 × 遅い役 b2: 行き先のとおりに国も移りながら進んでも、そのステージに挑むのは平均3.5回以内', t => {
+  const over = [];
+  for (const land of CORE.LANDS) {
+    const got = FIRST7.map(stage => {
+      const tries = [], all = [];
+      for (let i = 0; i < (land === 'pf' && stage === 7 ? 1000 : 200); i++) {
+        const me = child(SLOW, 2600 + i);
+        me.s.last.land = land;
+        me.s.lands[land].open = stage;
+        let own = 0, plays = 0;
+        while (!me.s.lands[land].stages[stage].clears) {
+          const next = S.nextTarget(me.s, REAL);
+          me.play({ mode: 'stage', land: next.land, stage: next.stage, assist: next.assist });
+          plays++;
+          if (next.land === land && next.stage === stage) own++;
+        }
+        tries.push(own);
+        all.push(plays);
+      }
+      return [average(tries), average(all)];
+    });
+    t.diagnostic(`${land}（ステージ1〜7・回り道も入れた回数）: ${got.map(([a, b]) => `${a.toFixed(2)}（${b.toFixed(2)}）`).join(' ')}`);
+    got.forEach(([a], i) => { if (a > 3.5) over.push(`${land} ステージ${i + 1} ${a.toFixed(2)}回`); });
+  }
+  assert.deepEqual(over, []);
+});
+
 test('21節: 前の版で始めた回の続きを終えても、経験値は二重に入らず、消えもしない（記録とやりかけの両方が前の形）', () => {
   const rng = CORE.makeRng(2400), ctx = { kotowaza: KOTOWAZA_DATA };
   const real = (s, ev) => { const r = S.applyEvent(s, ev, at(T0), REAL); assert.ok(r.applied); return r.state; };
@@ -1380,4 +1572,12 @@ test('つまずきの回数は口（STUCK_AT・BOSS_ASSIST_AT）から読めて�
   assert.equal(first(n => next({ fails: n }).assist), S.STUCK_AT);
   assert.equal(first(n => next({ ...boss, bossFails: n }).practice), S.STUCK_AT);
   assert.equal(first(n => next({ ...boss, bossFails: n, practiced: true }).assist), S.BOSS_ASSIST_AT);
+});
+test('回り道の回数は口（DETOUR_AT・BOSS_DETOUR_AT）から読めて、変わり目と同じ', () => {
+  const base = S.newState(at(T0), 'stuck', REAL), { land } = base.last, boss = CORE.RULES.BOSS_STAGE;
+  const first = (stage, patch) => Array.from({ length: 20 }, (_, i) => i + 1).find(n => S.nextTarget({
+    ...base, last: { ...base.last, run: { mode: 'stage', land, stage, cleared: false } }, lands: { ...base.lands, [land]: { ...base.lands[land], open: stage, ...patch(n) } }
+  }, REAL).detour);
+  assert.equal(first(3, n => ({ fails: n })), S.DETOUR_AT);
+  assert.equal(first(boss, n => ({ bossFails: n, practiced: true })), S.BOSS_DETOUR_AT);
 });

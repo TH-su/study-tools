@@ -3,7 +3,8 @@
 //
 // やりかけ（ADV_APP.session）は {runId, mode, params, run, seq, tally}。
 //   tally  結果の画面までためる物 {held: 大きいごほうび, xp: 増えた経験値の合計, gain: そのうち この回の分, quest: そのうち 課題の分,
-//          quests: この回で進んだ課題の id, ms: 遊んだ時間, ended: 終わりの記録が済んだか}
+//          quests: この回で進んだ課題の id, ms: 遊んだ時間, ended: 終わりの記録が済んだか,
+//          late: ほかのまどが先に開けた たからばこだった（記録には入っていない）}
 //   params.assist は「やさしい回」（全部の問題でヒントが先に出る）。経験値は、クリアした回の終わりに1度だけ入る
 // 流れ: enter → battle（ask 問題を出す → settle 答えが決まる → next）→ showResult。
 //   最後の答えが決まった時に終わりの記録まで済ませるので、結果を見る前に閉じてもクリアは消えない。
@@ -84,7 +85,7 @@
     if (!LANDS[land] || !A.state().lands[land].stages[stage]) return closed('この ぼうけんは 見つからなかったよ', 'ホームから えらびなおしてね。');
     if (land === 'kj' && !hasKotowaza()) return KJ_CLOSED;
     if (mode === 'stage' && stage > A.state().lands[land].open) return closed('この マスは まだ とじているよ', '地図で ひらいている マスから すすもう。');
-    if (mode === 'chest' && A.state().lands[land].stages[stage].chest !== 'ready') return closed('この たからばこは もう あけたよ', 'ほかの ステージで ★3を とると、また 出てくるよ。');
+    if (mode === 'chest' && A.state().lands[land].stages[stage].chest !== 'ready') return CHEST_OPENED;
     return null;
   }
   function newBox({ mode, land, stage, floor, assist }) {
@@ -109,6 +110,7 @@
   // 続きに ことわざのデータが要るか（もう全部答えた物は、結果を見せるだけなので要らない）
   const needsKotowaza = ({ mode, params, run }) => !C.runSummary(run).done &&
     (params.land === 'kj' || (mode === 'review' && run.questions.slice(run.results.length).some(q => q.land === 'kj')));
+  const CHEST_OPENED = closed('この たからばこは もう あけたよ', 'ほかの ステージで ★3を とると、また 出てくるよ。');
   const KJ_CLOSED = closed('ことわざの里は いまは あそべません', 'ページを ひらき直すと、入れるように なるかも しれないよ。');
 
   /* ---------- 共通の絵 ---------- */
@@ -320,17 +322,23 @@
       tally.ms += Math.min(now - tick, STEP_MS_MAX);
       tick = now;
     }
+    let wrote = false;   // やりかけを書ける端末か（1度でも書けたか・ほかのまどが先へ進めた物があったか）
     // 書けない時の知らせは commit が出す。やりかけだけが残らなくても、答えた分の記録は残る
     function save() {
       countTime();
       const kept = A.session.get();
-      if (kept && kept.runId === runId && kept.seq > run.results.length) return;   // ほかのまどが先へ進めた物を、前の番号へもどさない
-      A.session.set({ runId, mode, params, run, seq: run.results.length, tally });
+      if (kept && kept.runId === runId && kept.seq > run.results.length) { wrote = true; return; }   // ほかのまどが先へ進めた物を、前の番号へもどさない
+      if (A.session.set({ runId, mode, params, run, seq: run.results.length, tally }).ok) wrote = true;
     }
-    // 「やめる」とブラウザの戻るの前に聞く。やりかけが無ければ（結果の画面・ほかのまどが終わらせた後）聞かない
+    // 「やめる」とブラウザの戻るの前に聞く。もう終わっている回（最後の答えの後）は、やめる前に結果を見せる
     A.guardLeave(() => {
-      if (!A.session.get()) return true;
-      return A.ask({ title: 'ぼうけんを ここで やめる？', body: 'この回の けいけんちは 入らないよ。見つけた 物は ずかんに のこるよ。', ok: 'やめる', cancel: 'つづける' })
+      if (phase === 'done') return true;
+      if (tally.ended) {
+        A.after(0, () => { if (phase !== 'done') finishUp(); });   // 殻が「戻る」を取り消し終えてから
+        return false;
+      }
+      if (wrote && !A.session.get()) return true;   // ほかのまどが終わらせた回。書けない端末では、やりかけが無くても遊んでいる途中
+      return A.ask(A.quitText)
         .then(yes => { if (yes) A.session.clear(); return yes; });
     });
     function quit() {
@@ -340,7 +348,18 @@
     function finishUp() {
       phase = 'done';
       unwatch();
-      showResult(root, box, run);
+      if (tally.late) tooLate(); else showResult(root, box, run);
+    }
+    function tooLate() {
+      A.session.clear();
+      delete root.dataset.phase;
+      root.replaceChildren();
+      notice(root, CHEST_OPENED.closed);
+      const h1 = root.querySelector('h1');
+      h1.tabIndex = -1;
+      h1.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+      A.say(h1.textContent);
     }
 
     /* ---- あそびかた ---- */
@@ -394,12 +413,14 @@
       flight.onfinish = () => pop.remove();
       burstIn(scene, 'star', { count: 26, power: 1.6 });
     }
+    // 丸の説明。せまい画面では「いっぱつ」だけ残す（CSS）
+    const goalWords = more => h('span', {}, 'いっぱつ', h('span', { class: 'adv-play-more' }, more));
     function drawBossBar(hurt) {
       const sum = C.runSummary(run), left = sum.total - sum.answered, { shieldsLeft } = sum;
       const popPip = () => { if (hurt === 'first' && sum.firstCount <= sum.needFirst) move(ui.boss.querySelectorAll('.adv-play-need i')[sum.firstCount - 1], POP, { duration: 520 }); };
       const name = h('span', { class: 'adv-play-boss-name' }, rt(chiefName()));
       if (guard) {
-        ui.boss.replaceChildren(name, h('span', { class: 'adv-play-boss-line' }, needPips(sum), h('span', {}, 'いっぱつで とおれる')));
+        ui.boss.replaceChildren(name, h('span', { class: 'adv-play-boss-line' }, needPips(sum), goalWords('で とおれる')));
         popPip();
         return;
       }
@@ -407,7 +428,7 @@
       ui.boss.replaceChildren(name, h('span', { class: 'adv-play-boss-line' },
         h('span', { class: 'adv-play-hp', role: 'img', 'aria-label': `ボスの たいりょく のこり ${left}` }, fill),
         shieldRow(sum)),
-      h('span', { class: 'adv-play-boss-goal' }, needPips(sum), h('span', {}, 'いっぱつで かてる')));
+      h('span', { class: 'adv-play-boss-goal' }, needPips(sum), goalWords('で かてる')));
       popPip();
       if (hurt) move(fill, [{ transform: `scaleX(${(left + 1) / sum.total})` }, { transform: `scaleX(${left / sum.total})` }], { duration: 700, delay: 200 });
       if (hurt === 'shown') move(ui.boss.querySelectorAll('.adv-play-shields i')[shieldsLeft], [{ transform: 'scale(1.7) rotate(-14deg)' }, { transform: 'scale(1.2) rotate(12deg)', offset: 0.4 }, { transform: 'none' }], { duration: 700 });
@@ -709,6 +730,7 @@
       if (!rewards) return false;
       take(rewards);
       tally.quests = A.summary().quests.filter(q => before.some(b => b.id === q.id && b.progress < q.progress)).map(q => q.id);
+      if (mode === 'chest' && !A.state().applied.includes(eid)) tally.late = true;
       tally.ended = true;
       return true;
     }
@@ -874,7 +896,7 @@
     if (run.questions.length < REVIEW_QUESTIONS) return true;
     return tally.ended && C.runSummary(run).cleared ? !tally.gain : A.summary().reviewXpLeft === 0;
   }
-  function headline(mode, params, sum, drill) {
+  function headline(mode, params, sum, drill, away) {
     const lack = sum.needFirst - sum.firstCount;
     const name = params.stage ? stageName(params.stage) : '';
     const words = {
@@ -885,7 +907,7 @@
       trial: () => (sum.cleared ? ['ちからだめし ごうかく！', `${name}へ とびこせるように なったよ`] : ['もうすこしで とびこせるよ', `${sum.total}問とも いっぱつで とけると、${name}が ひらくよ`]),
       tower: () => (sum.climb > 1 ? [`${sum.climb}階 とびこえた！`, sum.climb > C.perks(1).towerSkip ? `相棒の 大ジャンプ！ いっきに ${params.floor + sum.climb}階へ` : `ぜんぶ いっぱつ！ いっきに ${params.floor + sum.climb}階へ`]
         : sum.cleared ? [C.isGuardFloor(params.floor) ? '番人に かった！' : `${params.floor}階 クリア！`, 'つぎの 階へ のぼれるよ']
-        : ['この階に もういちど のぼろう', `いっぱつ あと ${lack}問で、つぎの 階へ 行けるよ`]),
+        : [away ? 'もうすこし！' : 'この階に もういちど のぼろう', `いっぱつ あと ${lack}問で、つぎの 階へ 行けるよ`]),
       review: () => [drill ? 'れんしゅう おわり！' : sum.cleared ? 'リベンジ せいこう！' : 'リベンジ おわり！',
         sum.cleared ? `${sum.total === 1 ? 'まよった 問題を' : `${sum.total}問とも`} いっぱつで といたね` : sum.answered > sum.shownCount ? `まよった 問題を ${sum.answered - sum.shownCount}問、自分の 力で といたね` : 'とき方を もういちど 見たね。つぎは きっと できるよ'],
       chest: () => (sum.cleared ? ['たからばこが ひらいた！', 'むずかしい 問題を よく といたね'] : ['むずかしい 問題に ちょうせんしたね', 'とき方が 1つ わかったよ'])
@@ -897,16 +919,18 @@
     const next = A.nextStop(), plain = { ...params, assist: false };   // 「もういちど」は、ヒントなしで
     const again = { text: 'もういちど', params: plain }, map = { text: 'ちずへ', view: 'map', land: params.land }, home = { text: 'ホームへ', view: 'home' };
     const retry = { text: 'もういちど ちょうせん', params: plain }, to = { ...next.params, assist: next.assist };
-    const onward = { text: 'つぎへ', sub: `つぎは ${next.text}${next.assist ? ' ヒントつき' : ''}${next.practice ? 'で れんしゅう' : ''}`, params: to };
+    const onward = { text: 'つぎへ', sub: next.detour ? next.how : `つぎは ${next.text}${next.assist ? ' ヒントつき' : ''}${next.practice ? 'で れんしゅう' : ''}`, params: to };
     // 続けて届かなかった時の助け。ちがうマスを遊びなおしていた時は、そのマスの「もういちど」のまま
-    const help = next.land !== params.land ? null
+    // 回り道は、終えた所と行き先の国が ちがう事がある。文は殻の how と同じ
+    const help = next.detour ? { text: `${next.land === params.land ? stageName(next.stage) : landName(next.land)}へ`, sub: next.how, params: to }
+      : next.land !== params.land ? null
       : next.practice ? { text: `${stageName(next.stage)}で れんしゅう`, sub: next.assist ? 'ヒントつきで いってみよう' : 'ボスに そなえよう', params: to }
       : next.assist && next.stage === params.stage ? { text: 'ヒントつきで ちょうせん', sub: 'さいしょから ヒントが 出るよ', params: to } : null;
     const { floor } = A.state().tower;
     return {
       stage: () => (sum.cleared ? [onward, again, map] : [...(help ? [help] : []), sum.escaped ? retry : again, map]),
       trial: () => (sum.cleared ? [onward, map] : [retry, map]),
-      tower: () => (sum.cleared ? [{ text: 'つぎの かいへ', params: { mode: 'tower', floor } }, home] : [retry, home]),
+      tower: () => (sum.cleared ? [{ text: 'つぎの かいへ', params: { mode: 'tower', floor } }, home] : [...(next.detour ? [help] : []), retry, home]),
       review: () => [onward, home],
       chest: () => [onward, map]
     }[mode]();
@@ -1035,7 +1059,8 @@
   function showResult(root, box, run) {
     const { mode, params, tally } = box, sum = C.runSummary(run), drill = isDrill(run, tally);
     A.session.clear();
-    const [title, text] = headline(mode, params, sum, drill), bright = sum.cleared || mode === 'review';
+    const away = !sum.cleared && Boolean(A.nextStop().detour);
+    const [title, text] = headline(mode, params, sum, drill, away), bright = sum.cleared || mode === 'review';
     const land = params.land || (mode === 'tower' && C.isGuardFloor(params.floor) ? 'guard' : 'dl');
     root.dataset.land = land;
     root.dataset.phase = 'result';
@@ -1049,7 +1074,7 @@
     const mood = almost ? 'trick' : 'happy';
     const hero = stairs ? stairs.hero : mode === 'chest' ? art(ART.chest(false), 'adv-play-hero adv-play-hero--chest')
       : sum.escaped ? art(ART.boss(land, 'happy'), 'adv-play-hero') : art(ART.companion(oldForm, mood), 'adv-play-hero');
-    const cheer = almost && !sum.escaped ? h('p', { class: 'adv-play-cheer' }, sum.shownCount ? 'とき方は もう 見たね。つぎは きっと できるよ！' : 'よく 考えたね。もういちど いってみよう！') : null;
+    const cheer = almost && !sum.escaped ? h('p', { class: 'adv-play-cheer' }, away ? 'がんばったね。まわりみちで 力を つけよう！' : sum.shownCount ? 'とき方は もう 見たね。つぎは きっと できるよ！' : 'よく 考えたね。もういちど いってみよう！') : null;
     const meter = almost ? needPips(sum) : null;
     const xp = tally.xp > 0 ? xpBlock(tally, sum, run) : null;
     const chestReady = mode === 'stage' && A.state().lands[land].stages[params.stage].chest === 'ready';

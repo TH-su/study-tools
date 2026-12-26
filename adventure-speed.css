@@ -98,7 +98,7 @@
   .adv-sp-hero-art { width: min(100%, 84px); }
   .adv-sp-hero { grid-template-columns: 92px minmax(0, 1fr); column-gap: 10px; }
   .adv-sp-hero-words p { font-size: var(--adv-fs-s); }
-  .adv-sp-hero-acts { gap: 6px; margin-top: 2px; }
+  .adv-sp-hero-acts { gap: 8px; margin-top: 0; }
   .adv-sp-hero-acts .adv-btn--main { min-height: 50px; }
   .adv-sp-strength p { margin-bottom: 2px; }
 }

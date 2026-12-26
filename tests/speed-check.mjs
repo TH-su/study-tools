@@ -91,7 +91,7 @@ const noMouse = () => {
 };
 const PLAY_PARTS = ['.adv-sp-number', '.adv-sp-key', '.adv-sp-declare'];
 
-await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
+await runChecks(async ({ open, check, checkPage, shot, inView, measure, settled }) => {
   const snap = async (p, name) => { if (shotDir) await shot(p, path.join(shotDir, name + '.png')); };
   const snapAfter = async (p, ms, name) => { if (shotDir) { await p.page.waitForTimeout(ms); await snap(p, name); } };   // 動きの途中の絵のためだけの待ち
   const start = async (opts, name) => {
@@ -846,6 +846,10 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
       const hid = await inView(locked.page, ['.adv-btn--main', '.adv-sp-level']);
       check(`${name}: 21節 ひとりの鍵が付いた時も「たいけつ」が画面の中`, hid.length === 0 && await locked.page.locator('.adv-sp-solo[aria-disabled]').count() === 1, hid);
       await locked.close();
+    }
+    if (scene === 'speed-select' || scene === 'speed-lock') {
+      const { close } = await measure(p.page);
+      check(name + ': 押す所の間8px以上', close.length === 0, close);
     }
     await snap(p, `short-${scene}-${size.width}`);
     await p.close();

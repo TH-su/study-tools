@@ -30,14 +30,16 @@
 //     play のパラメータ: {mode:'stage'|'trial'|'chest', land, stage} ／ {mode:'tower', floor} ／ {mode:'review'}
 //     再読み込みで戻った時は {...session の params, mode, resume:true}。続きは session.get() から読む
 // state() ／ summary()                         今の記録 ／ ADV_STATE.summary の値（どちらも書き換えない）
-// nextStop() → {kind, land, stage, floor, practice, assist, reason, params, text, how}   次の行き先。ことわざのデータが無い時は、別の開いている国を選ぶ。
+// nextStop() → {kind, land, stage, floor, practice, assist, detour, reason, params, text, how}   次の行き先。ことわざのデータが無い時は、別の開いている国を選ぶ。
 //     params はそのまま play へ渡せる（practice・assist が true の時は params にも入る）。text は「素因数の森 ステージ3」のような名前だけの文字。
-//     how は遊び方の一言: やさしい回「ヒントつきで ちょうせん」、ボスの前の練習「ステージ5で れんしゅう」、ふつうは ''
+//     how は遊び方の一言: やさしい回「ヒントつきで ちょうせん」、ボスの前の練習「ステージ5で れんしゅう」、回り道（detour）「さきに 分配の塔 ステージ3で ちからを ためよう」
+//     （reason が 'stars' なら「分配の塔 ステージ3で ★を ふやそう」）、ふつうは ''
 // milestone(level) → 要素 か null              道しるべの1行（印と「つぎは レベルnで 〇〇」）。レベル99では null。言葉だけなら milestoneText(level)（無い時は ''）
 // leave(name, params) → Promise<bool>          「ホームへ」「やめる」のボタン用。guardLeave に聞いてから go する（離れなかった時は false）
 // guardLeave(fn)                               今の画面が「離れてよいか」を答える口。fn() は true（離れる）・false（離れない）か、その Promise を返す。
 //     ブラウザの「戻る」と leave() の前に聞く。go() を直に呼んだ時と、殻が記録の都合でホームへ移す時は聞かない。画面が変わると外れる。
 //     play は、何も登録しなくても「ぼうけんを ここで やめる？」が入っている（やりかけがある間だけ聞き、「やめる」なら clear もする）。
+//     その窓の文は quitText → {title, body, ok, cancel}（ask へそのまま渡す）。戦いの画面も同じ物を使う
 //     対戦を止めて見せるなら、fn の中で「とめる」の画面を出して false を返す
 // enterPlay(params, from) → Promise<bool>      押した所から国の色の円が広がり、おおい終わった所で play を開いて、円を開く。from は押した要素か {x, y}
 //     （省くと、いまフォーカスのある所）。1日の上限なら円を出さずに「きょうは ここまで」を出す。動きを控える時は円を出さない。円が出ている間の2度目は false
@@ -479,16 +481,24 @@
     focusView(box, label);
   }
   // やりかけの次の答えか終わりが、もう記録に入っている（ほかのまどが先に進めた・書いた直後に閉じた）なら、続きからは答えが入らない。
-  // 捨てて新しく始める。終わりまで済んだやりかけ（tally.ended）は、結果を見せるための物なので残す
+  // 捨てて新しく始める。終わりまで済んだやりかけ（tally.ended）は、結果を見せるための物なので残す。
+  // ただし問題の数が今の決まりに足りない物（前の版で終わった回）は、続きから問題が出てしまうので捨てる
   function freshPlay(params) {
     const run = STORE.session.get();
     if (!run || !run.runId || !RUN_MODES.includes(run.mode)) return params;
     const { applied } = state(), ended = Boolean(run.tally && run.tally.ended);
-    if (ended || !(applied.includes(`${run.runId}:${(run.seq || 0) + 1}`) || applied.includes(`${run.runId}:end`))) return params;
+    if (ended ? isDone(run.run) : !(applied.includes(`${run.runId}:${(run.seq || 0) + 1}`) || applied.includes(`${run.runId}:end`))) return params;
     STORE.session.clear();
     const { resume, ...fresh } = params;
     if (resume) toast(RESTART);
     return fresh;
+  }
+  function isDone(run) {
+    try {
+      return CORE.runSummary(run).done;
+    } catch (e) {
+      return true;   // 形が読めない回は、ここでは決めない。戦いの画面が開けるかで見分ける（開けなければ、殻が捨てて始め直す）
+    }
   }
   const RESTART = 'つづきから できなかったから、さいしょから はじめるね';
   function show(name, wanted) {
@@ -540,11 +550,12 @@
     const see = await ask({ ...LIMIT_TEXT, ok: 'ずかんを 見る', cancel: 'とじる' });
     if (see) go('zukan');
   }
+  const QUIT_TEXT = Object.freeze({ title: 'ぼうけんを ここで やめる？', body: 'この回の けいけんちは 入らないよ。見つけた 物は ずかんに のこるよ。', ok: 'やめる', cancel: 'つづける' });
   // play の、はじめから入っている確かめ。やりかけが無ければ聞かない
   function quitPlay() {
     const run = STORE.session.get();
     if (!run || !RUN_MODES.includes(run.mode)) return true;
-    return ask({ title: 'ぼうけんを ここで やめる？', body: 'ここまでの けいけんちは のこるよ。', ok: 'やめる', cancel: 'つづける' })
+    return ask(QUIT_TEXT)
       .then(yes => { if (yes) STORE.session.clear(); return yes; });
   }
   const guardLeave = fn => { scope.guard = fn; };
@@ -778,24 +789,22 @@
   const stageName = stage => (stage === BOSS ? 'ボス' : `ステージ${stage}`);
   // ことわざのデータが読めない時は里を飛ばす。ほかの選び方は ADV_STATE の答えのまま
   function nextStop() {
-    const s = state();
-    let next = STATE.nextTarget(s);
-    if (next.land === 'kj' && !hasKotowaza()) {
-      const [other] = LAND_KEYS.filter(l => l !== 'kj' && s.lands[l].stages[s.lands[l].open].clears === 0).sort((a, b) => s.lands[a].open - s.lands[b].open);
-      next = other ? STATE.nextTarget({ ...s, last: { land: other } }) : { kind: 'tower', floor: s.tower.floor };
-    }
+    const next = STATE.nextTarget(state(), hasKotowaza() ? undefined : { without: ['kj'] });
     return next.kind === 'tower'
       ? { ...next, params: { mode: 'tower', floor: next.floor }, text: `むげんの塔 ${next.floor}階`, how: '' }
       : { ...next, params: stageParams(next), text: `${LANDS[next.land].name} ${stageName(next.stage)}`, how: howText(next) };
   }
   const stageParams = ({ land, stage, practice, assist }) => ({ mode: 'stage', land, stage, ...(practice ? { practice } : {}), ...(assist ? { assist } : {}) });
-  const howText = ({ stage, practice, assist }) => (practice ? `${stageName(stage)}で れんしゅう${assist ? '（ヒントつき）' : ''}` : assist ? 'ヒントつきで ちょうせん' : '');
-  // その国の中で、次に押すマス。全部クリアした国では null
+  const detourWords = ({ land, stage, reason }) => (reason === 'stars' ? [`${LANDS[land].name} ${stageName(stage)}で`, '★を ふやそう'] : [`さきに ${LANDS[land].name} ${stageName(stage)}で`, 'ちからを ためよう']);
+  const howText = ({ land, stage, practice, assist, detour, reason }) => (detour ? detourWords({ land, stage, reason }).join(' ') : practice ? `${stageName(stage)}で れんしゅう${assist ? '（ヒントつき）' : ''}` : assist ? 'ヒントつきで ちょうせん' : '');
+  // その国の中で、次に押すマス。全部クリアした国では null（回り道の行き先になっている時を除く）
   function landTarget(land) {
+    const next = nextStop();
+    if (next.detour && next.land === land) return next;
     const target = STATE.nextTarget({ ...state(), last: { land } });
     return target.land === land ? target : null;
   }
-  const nextText = next => (next.practice
+  const nextText = next => (next.detour ? detourWords(next).flatMap((t, i) => [i ? ' ' : null, h('span', {}, rt(t))]) : next.practice
     ? [h('span', {}, rt(`${LANDS[next.land].name}の ボスに そなえて`)), ' ', h('span', {}, next.how)]
     : next.assist ? [h('span', {}, rt(next.text)), ' ', h('span', {}, next.how)] : [h('span', {}, rt(`${next.text}へ`))]);
 
@@ -981,7 +990,7 @@
     const info = state().lands[land], mine = info.stages[stage], sum = summary();
     const { boss, line } = stageAbout(land, stage);
     const locked = stage > info.open, canTry = sum.unlocks.trial;
-    const target = landTarget(land), special = target && target.stage === stage && howText(target) ? target : null;
+    const target = landTarget(land), here = target && target.stage === stage ? target : null, special = here && !here.detour && howText(here) ? here : null;
     return openDialog('adv-dialog--stage', close => {
       // 窓はいちばん前の層に出るので、先に閉じてから円を広げる
       const begin = (e, params) => { const from = centerOf(e.currentTarget); close(null); enterPlay(params, from); };
@@ -994,6 +1003,7 @@
       } else {
         parts.push(starRow(mine.stars), h('p', { class: 'adv-sheet-rule' }, clearRule(land, stage, sum.level).map((t, i) => h(i ? 'span' : 'b', {}, t))),
           h('p', { class: 'adv-sheet-line' }, line));
+        if (here && here.detour) parts.push(h('p', { class: 'adv-note' }, here.how));
         if (special && special.assist) parts.push(h('p', { class: 'adv-note' }, 'ヒントが はじめから 出るよ。クリアすると ★1こ'));
         if (mine.stars === 3) parts.push(h('p', { class: 'adv-note' }, '★3を 取った 後は、けいけんちは はんぶん'));
       }
@@ -1012,7 +1022,7 @@
   // 次に押すマス（next）は金色で大きく。相棒もそこに立つ
   function mapSquare(land, stage, { here, next, target, form }) {
     const info = state().lands[land], mine = info.stages[stage], locked = stage > info.open, boss = stage === BOSS;
-    const how = target ? howText(target) : '', hereText = !how ? 'いまここ' : target.practice ? 'れんしゅう' : 'ヒントつき';
+    const how = target ? howText(target) : '', hereText = !how ? 'いまここ' : target.detour ? 'まわりみち' : target.practice ? 'れんしゅう' : 'ヒントつき';
     const words = [here ? how || `いまここ ${boss ? 'ボス' : stage}` : '', stageName(stage), locked ? 'まだ とじている' : mine.clears ? `クリア ほし${mine.stars}こ` : 'まだ クリアしていない',
       mine.chest === 'ready' ? 'たからばこ あり' : ''].filter(Boolean);
     return h('li', { class: 'adv-square', 'data-stage': stage }, h('button', {
@@ -1825,6 +1835,7 @@
   demoScene('evolve', () => { go('home'); celebrate([{ type: 'evolve', from: 3, to: 4 }]); });
   const demoRun = (land, stage, cleared, xp) => commit({ type: 'runEnd', mode: 'stage', land, stage, cleared, stars: cleared ? 2 : 0, xp: { first: xp, retry: 0, bonus: 0, total: xp }, firstCount: 0, comboMax: 0, ms: 190000 });
   demoScene('assist', () => { demoRun('mul', 6, false, 0); demoRun('mul', 6, false, 0); go('home'); });
+  demoScene('detour', () => { for (let i = 0; i < STATE.DETOUR_AT; i++) demoRun('mul', 6, false, 0); go('home'); });
   demoScene('milestone', use => { use(demoState('new')); demoRun('pf', 1, true, CORE.totalForLevel(CORE.UNLOCK_LEVEL.solo - 1) + 60); go('home'); });
   demoScene('perk', () => { go('home'); celebrate([{ type: 'evolve', from: 2, to: 3 }]); });
   demoScene('guard', () => mount('demo', {}, box => box.append(h('div', { class: 'adv-guards' }, h('h1', {}, 'むげんの塔の 番人'),
@@ -1847,7 +1858,7 @@
 
   root.ADV_APP = {
     view, go, state, summary, hasKotowaza, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, onCover, covered,
-    nextStop, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, clock, demo, demoScene, demoState, motion, celebrate
+    nextStop, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, clock, demo, demoScene, demoState, motion, celebrate
   };
   // ほかの画面のファイルが全部読まれてから始める
   if (doc.readyState === 'complete') boot();

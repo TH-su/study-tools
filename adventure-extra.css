@@ -109,7 +109,7 @@
 .adv-gems { margin-top: 24px; }
 .adv-gems h2, .adv-walk h2 { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--adv-fs); }
 .adv-gems h2 span, .adv-walk h2 span { flex: none; font-size: var(--adv-fs-s); color: var(--adv-sub); }
-.adv-gems ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 10px 8px; margin-top: 8px; }
+.adv-gems ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 10px 8px; margin-top: 20px;   /* 1段目の NEW が、見出しと数にかからない */ }
 .adv-gem, .adv-gem-none { position: relative; display: block; width: 100%; max-width: 76px; margin-inline: auto; aspect-ratio: 1; padding: 0; border: 0; background: none; }
 .adv-gem .adv-art { transition: transform .2s var(--adv-pop); }
 .adv-gem:hover .adv-art { transform: scale(1.1) rotate(-5deg); }
