@@ -63,6 +63,16 @@ test('21節 塔の番人: 大きさ3つ・気持ち4つ・国のボスと枠が�
   const boxOf = s => s.match(/viewBox="[^"]+"/)[0], main = s => bodyFill(s);
   for (const land of LANDS) { assert.equal(boxOf(ART.guard()), boxOf(ART.boss(land))); assert.notEqual(main(ART.guard()), main(ART.boss(land)), land); }
 });
+test('鬼ハードの鬼: 気持ち4つ・国のボスや番人と枠が同じで、色が重ならない・顔だけの印', () => {
+  const all = ['idle', 'hit', 'happy', 'sad'].map(mood => { const s = ART.oni({ mood }); checkSvg(s, `oni ${mood}`); return s; });
+  assert.equal(new Set(all).size, 4);
+  for (const s of [ART.oni(), ART.oni({}), ART.oni({ mood: 'zz' })]) assert.equal(s, ART.oni({ mood: 'idle' }));
+  assert.match(ART.oni({ label: '鬼' }), /role="img" aria-label="鬼"/);
+  const boxOf = s => s.match(/viewBox="[^"]+"/)[0];
+  for (const other of [ART.guard(), ...LANDS.map(land => ART.boss(land))]) { assert.equal(boxOf(ART.oni()), boxOf(other)); assert.notEqual(bodyFill(ART.oni()), bodyFill(other)); }
+  checkSvg(ART.oniMark(), 'oniMark');
+  assert.match(ART.oniMark('鬼'), /aria-label="鬼"/);
+});
 // 体のいちばん大きい面の色（線の無い、はじめの path）
 const bodyFill = s => { const body = s.slice(s.indexOf('class="adv-body"')); return (body.match(/<path [^>]*fill="(#[0-9a-f]{6})"/) || [])[1]; };
 

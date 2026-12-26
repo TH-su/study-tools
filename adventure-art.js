@@ -1,5 +1,6 @@
 // 冒険モードの絵。SVG の文字列を返すだけの純関数（画面に触らない・乱数は数から決める）。
 // creature({n, hints: false}) は、割れる数の手がかり（つの・しっぽ・星のもよう）と素数の印（後ろの光・丸い体・薄紫の色）を出さず、目の数も決まった2つにする（目の数は、ちがう素数の個数なので手がかりになる）。egg(ひび 0〜2) は案内のたまご。
+// oni({mood, label}) は鬼ハードの相手（枠と気持ちは boss・guard と同じ）。oniMark(label) は鬼の顔だけの小さい印。
 // 番号の約束: rival(1〜8)・companion(1〜6)・titleBadge(1〜11) は1始まり。
 // 素数スピードの中身と記録はライバルを0〜7で数えるので、画面は rival(i + 1) で呼ぶ（RIVALS[i] はそのまま使える）。
 // 同じ絵を何十個並べても衝突しないよう、id（グラデーション・切り抜き・フィルタ）は使わない。
@@ -809,6 +810,42 @@
     return svg(BOSS_BOX, s, o.label);
   }
 
+  /* ---------- 鬼ハードの鬼 ---------- */
+  // 国のボス・塔の番人と同じ大きさの枠・同じ気持ち。つのと金棒を持つ、赤い体の相手
+  function oni(opts) {
+    const o = opts || {}, mood = ['idle', 'hit', 'happy', 'sad'].includes(o.mood) ? o.mood : 'idle';
+    const skin = '#e4483c', deep = '#a92330', hair = '#2c2348', horn = '#ffe9a0', iron = '#6b7290', ironDark = '#454b66';
+    const spike = (x, y, v) => path(`M${x} ${y - 7}L${x + v * 11} ${y}L${x} ${y + 7}Z`, '#d6dcec', { w: 2.5 });
+    let s = ground(150, 250, 122);
+    // かついだ金棒
+    s += limb('M244 214L262 150', hair, 8) + spike(243, 66, -1) + spike(246, 100, -1) + spike(287, 66, 1) + spike(285, 100, 1) +
+      path('M246 34Q268 22 291 34L284 136Q268 144 252 136Z', iron, { w: 4 }) + path('M274 29Q284 30 291 34L284 136Q278 139 272 140Z', ironDark, { s: 0 }) +
+      circle(260, 62, 5, '#d6dcec', { w: 2.5 }) + circle(262, 92, 5, '#d6dcec', { w: 2.5 }) + circle(263, 120, 5, '#d6dcec', { w: 2.5 });
+    s += group('adv-horn', path('M84 78Q62 46 76 6Q92 34 122 52Z', horn, { w: 4 }) + path('M216 78Q238 46 224 6Q208 34 178 52Z', horn, { w: 4 }) +
+      line('M76 40q10 2 18 -6M80 56q14 0 22 -8M224 40q-10 2 -18 -6M220 56q-14 0 -22 -8', '#c98a00', 3));
+    s += group('adv-body',
+      path('M62 150Q60 62 150 58Q240 62 238 150L232 228Q150 246 68 228Z', skin, { s: 0 }) + path('M208 82Q240 104 238 150L232 228Q212 234 192 236Q214 178 208 82Z', deep, { s: 0, op: 0.6 }) +
+      rect(80, 224, 56, 26, 12, skin, { w: 4 }) + rect(164, 224, 56, 26, 12, skin, { w: 4 }) +
+      // とらがらの こしまき
+      path('M64 196Q150 214 236 196L232 230Q220 240 206 230Q192 246 178 232Q164 248 150 234Q136 248 122 232Q108 246 94 230Q80 240 68 230Z', '#ffc93c', { w: 4 }) +
+      line('M88 206l8 14M124 211l-4 14M156 212l6 13M192 209l-6 14M218 205l4 13', INK, 6) +
+      line('M64 196Q58 176 62 150Q60 62 150 58Q240 62 238 150Q242 176 236 196', INK, 4) +
+      // かみの毛
+      path('M72 116Q60 74 98 62Q104 44 128 52Q150 34 172 52Q196 44 202 62Q240 74 228 116Q216 92 196 98Q184 82 166 94Q150 80 134 94Q116 82 104 98Q84 92 72 116Z', hair, { w: 4 }) +
+      circle(48, 178, 21, skin, { w: 4 }) + circle(246, 184, 21, skin, { w: 4 }) + line('M236 178q8 -4 16 0M236 188q8 -4 16 0', INK, 3));
+    s += face(pair(150, 134, 32, 18), { x: 150, y: 170, w: 24 }, [58, 164, 9], mood) + brows(150, 113, 32, 20, mood, hair, 10);
+    // 下からのびる きば
+    if (mood !== 'hit') s += path('M124 178l5 -15l7 14Z', WHITE, { w: 2.5 }) + path('M176 178l-5 -15l-7 14Z', WHITE, { w: 2.5 });
+    return svg(BOSS_BOX, s, o.label);
+  }
+  // 鬼の印（切り替え・相手の札）。顔だけの お面
+  function oniMark(label) {
+    return svg([64, 64], path('M15 26Q4 14 10 3Q17 12 29 15Z', '#ffe9a0') + path('M49 26Q60 14 54 3Q47 12 35 15Z', '#ffe9a0') +
+      path('M9 36Q9 13 32 13Q55 13 55 36Q55 60 32 60Q9 60 9 36Z', '#e4483c') + path('M12 27Q12 12 32 12Q52 12 52 27Q42 19 32 25Q22 19 12 27Z', '#2c2348') +
+      circle(22, 36, 5.5, WHITE, { w: 2 }) + circle(42, 36, 5.5, WHITE, { w: 2 }) + circle(23, 37, 2.6, INK, { s: 0 }) + circle(41, 37, 2.6, INK, { s: 0 }) + line('M14 27L27 32M50 27L37 32', '#2c2348', 3.5) +
+      path('M19 47Q32 58 45 47Q32 51 19 47Z', '#7a1520', { w: 2.5 }) + path('M22 49l2 -7l4 7Z', WHITE, { w: 1.8 }) + path('M42 49l-2 -7l-4 7Z', WHITE, { w: 1.8 }), label);
+  }
+
   /* ---------- 国の景色（ホームの行） ---------- */
   const VIEW_BOX = [160, 112];
   const pine = (x, y, r, fill) => rect(x - 3, y - r * 0.6, 6, r * 0.8, 2, '#a5764c', { w: 2 }) + puff([[x - r * 0.55, y - r, r * 0.55], [x + r * 0.55, y - r, r * 0.55], [x, y - r * 1.55, r * 0.68], [x, y - r * 0.9, r * 0.6]], fill).replace(/stroke-width="6"/g, 'stroke-width="4"');
@@ -908,7 +945,7 @@
   }
 
   const api = {
-    creature, boss, guard, rival, companion, egg, hatchling, eggCup, landView, RIVALS, COMPANION_FORMS,
+    creature, boss, guard, oni, oniMark, rival, companion, egg, hatchling, eggCup, landView, RIVALS, COMPANION_FORMS,
     shard, star: starIcon, chest, lockIcon, stopwatch, ticket, medal, landEmblem, titleBadge
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

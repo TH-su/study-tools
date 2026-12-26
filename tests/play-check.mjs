@@ -1550,4 +1550,214 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
       await p.close();
     }
   }
+
+  /* ---------- ハードと鬼ハード ---------- */
+  const HARD = ['map-ura', 'map-oni', 'battle-ura', 'battle-oni', 'boss-oni', 'result-ura', 'result-oni', 'result-oni-out'];
+  for (const scene of HARD) for (const width of SIZES) for (const theme of ['day', 'night']) {
+    const name = `${scene} ${width} ${theme}`;
+    const p = await open(`#demo=${scene}&still=1${theme === 'night' ? '&theme=night' : ''}`, { width, height: width === 1280 ? 800 : 812, dark: theme === 'night', storage: { pf_x: '1' } });
+    await checkPage(p, name);
+    check(name + ': 何も保存しない', await p.page.evaluate(() => JSON.stringify(Object.entries(localStorage))) === '[["pf_x","1"]]');
+    if (shotDir) await shot(p, path.join(shotDir, `hard-${scene}-${width}-${theme}.png`));
+    await p.close();
+  }
+  for (const scene of HARD) {
+    const p = await open(`#demo=${scene}&still=1`, { width: 320, height: 640, fontScale: 2 });
+    if (scene.startsWith('result-')) await p.page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));   // 主ボタンは下に重なって止まる作り。いちばん下で測る
+    await checkPage(p, `${scene} 幅320 文字200%`);
+    await p.close();
+  }
+  const cleared = (mode, land, stage, stars = 2) => ({ type: 'runEnd', mode, land, stage, cleared: true, stars, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 });
+  const uraOpen = land => [cleared('stage', land, 1), cleared('stage', land, 2)], oniOpen = [...uraOpen('pf'), cleared('ura', 'pf', 1), cleared('ura', 'pf', 2)];
+  const plainPart = s => JSON.stringify([s.lands, s.rating, s.tower, s.last, s.review.length]);
+  const lifeWords = p => p.page.locator('.adv-play-lives').getAttribute('aria-label');
+  // 鬼ハードは、同じキーを 0.3秒の中で続けて押しても おてつきに数えない。間をあけて押す
+  const slipSlow = async p => { await p.page.waitForTimeout(340); await slip(p); };
+
+  // 閉じている時は始まらない
+  for (const mode of ['ura', 'oni']) {
+    const p = await calm(saved());
+    await go(p, { mode, land: 'pf', stage: 1 });
+    check(`${mode}: 開いていないマスは始まらない`, (await text(p)).includes('この マスは まだ とじているよ'), await text(p));
+    await p.close();
+  }
+  {
+    const p = await calm(saved(...oniOpen, ...uraOpen('mul')));
+    await go(p, { mode: 'oni', land: 'mul', stage: 1 });
+    check('鬼ハード: 森のほかの国には無い', (await text(p)).includes('見つからなかったよ'), await text(p));
+    await go(p, { mode: 'oni', land: 'pf', stage: 5 });
+    check('鬼ハード: 先のステージはとじている', (await text(p)).includes('まだ とじているよ'), await text(p));
+    noError(p, 'ハードの入口');
+    await p.close();
+  }
+
+  // ハードを クリア → ★・知らせ・つぎのステージ
+  for (const [land, stage] of [['pf', 1], ['mul', 1]]) {
+    const name = `ハード ${land}`, p = await calm(saved(...uraOpen(land)));
+    const before = plainPart(await record(p));
+    await go(p, { mode: 'ura', land, stage });
+    check(`${name}: 題`, (await p.page.locator('h1').textContent()).includes('ハード') && await p.page.locator('.adv-view').getAttribute('data-tier') === 'ura');
+    const done = await finish(p);
+    check(`${name}: 決まりの数の問題を解いた`, done === CORE.stageRule({ mode: 'ura', land, stage }).total, done);
+    check(`${name}: クリアの見出しと★3`, (await text(p)).includes('ハード ステージ1 クリア！') && await p.page.locator('.adv-play-stars').getAttribute('aria-label') === 'ほし 3こ', await text(p));
+    const s = await record(p);
+    check(`${name}: ★は ハードの記録に付く`, s.tiers.ura[land].stages[1].stars === 3 && s.tiers.ura[land].stages[1].clears === 1, s.tiers.ura[land]);
+    check(`${name}: ふつうの進み・ちから・塔・リベンジは変わらない`, plainPart(s) === before, [before, plainPart(s)]);
+    check(`${name}: たからばこは出ない`, await p.page.locator('.adv-play-chest').count() === 0);
+    await checkPage(p, `${name} クリアの結果`);
+    await party(p);
+    await press(p, 'つぎの ステージ');
+    await waitPhase(p, 'ask');
+    check(`${name}: つぎの ステージも ハード`, await p.page.evaluate(() => { const b = window.ADV_APP.session.get(); return b.mode + b.params.stage; }) === 'ura2');
+    noError(p, name);
+    await p.close();
+  }
+  // ハードに届かない（いっぱつが足りない・解き方を見た）
+  for (const [land, how, want] of [['pf', i => (i < 4 ? 'slip' : 'solve'), 'あと いっぱつ 2こで クリア！'], ['dl', i => (i === 0 ? 'fail' : 'solve'), 'とき方を 見ずに とけたら クリア']]) {
+    const name = `ハード ${land} 届かない`, p = await calm(saved(...uraOpen(land)));
+    const before = await record(p);
+    await go(p, { mode: 'ura', land, stage: 1 });
+    await finish(p, how);
+    const s = await record(p);
+    check(`${name}: あといくつかを言う・責めない`, (await text(p)).includes(want) && !SCOLD.test(await text(p)), await text(p));
+    check(`${name}: 終えた回だけ増え、ふつうの fails は変わらない`, s.tiers.ura[land].stages[1].plays === 1 && s.tiers.ura[land].stages[1].clears === 0 && JSON.stringify(s.lands) === JSON.stringify(before.lands), s.tiers.ura[land].stages[1]);
+    check(`${name}: 主ボタンは もういちど`, await p.page.locator('.adv-play-go .adv-btn--main').innerText() === 'もういちど');
+    await checkPage(p, name);
+    await press(p, 'ちずへ');
+    await waitView(p, 'map');
+    check(`${name}: 地図も ハードのまま`, await p.page.locator('.adv-view').getAttribute('data-tier') === 'ura');
+    noError(p, name);
+    await p.close();
+  }
+  // ハードのボス: まもりは相棒のちからの分だけ少ない。解き方を見ると逃げる
+  {
+    const p = await calm(saved(...uraOpen('pf'), ...Array.from({ length: 7 }, (_, i) => cleared('ura', 'pf', i + 1))));
+    await go(p, { mode: 'ura', land: 'pf', stage: 8 });
+    const rule = CORE.stageRule({ mode: 'ura', land: 'pf', stage: 8 });
+    check('ハードのボス: まもりの数', await p.page.locator('.adv-play-shields i').count() === rule.shields, rule);
+    for (let i = 0; i < rule.shields; i++) { await fail(p); await onward(p); }
+    check('ハードのボス: まもりが無くなると にげる', (await text(p)).includes('ボスは にげていった'), await text(p));
+    noError(p, 'ハードのボス');
+    await p.close();
+  }
+
+  // 鬼ハードを クリア。連打よけ・いのち・再読み込み
+  {
+    const p = await calm(saved(...oniOpen)), rule = CORE.stageRule({ mode: 'oni', land: 'pf', stage: 1 });
+    const before = plainPart(await record(p));
+    await go(p, { mode: 'oni', land: 'pf', stage: 1 });
+    check('鬼ハード: はじめの いのち', await lifeWords(p) === `いのち のこり ${rule.lives}こ`, await lifeWords(p));
+    check('鬼ハード: まもり・いっぱつの丸・チャンスは出ない', await p.page.locator('.adv-play-shields, .adv-play-need, .adv-play-pips').count() === 0);
+    const { run } = await session(p), bad = run.q.keys.find(k => run.q.n % k !== 0);
+    await p.page.evaluate(k => { const b = document.querySelector(`[aria-label="${k}で わる"]`); b.click(); b.click(); b.click(); }, bad);
+    check('鬼ハード: 同じキーの連打は おてつき1回だけ', await lifeWords(p) === `いのち のこり ${rule.lives - 1}こ`, await lifeWords(p));
+    check('鬼ハード: のこりの いのちを言う', (await text(p)).includes(`いのち あと ${rule.lives - 1}こ！`) && await p.page.locator('.adv-play-lives i[data-broken]').count() === 1, await text(p));
+    await p.page.reload();
+    await waitPhase(p, 'ask');
+    check('鬼ハード: 再読み込みの後も いのちは同じ', await lifeWords(p) === `いのち のこり ${rule.lives - 1}こ`, await lifeWords(p));
+    await solve(p);
+    check('鬼ハード: 答えた後も いのちが見える', await lifeWords(p) === `いのち のこり ${rule.lives - 1}こ` && await p.page.locator('.adv-play-lives').isVisible());
+    await onward(p);
+    const done = await finish(p) + 1;
+    check('鬼ハード: 全部の問題を解いた', done === rule.total, done);
+    check('鬼ハード: クリアの見出し・★2・まけた鬼', (await text(p)).includes('鬼ハード ステージ1 クリア！') && await p.page.locator('.adv-play-stars').getAttribute('aria-label') === 'ほし 2こ' && await p.page.locator('.adv-play-beaten').count() === 1, await text(p));
+    const s = await record(p);
+    check('鬼ハード: 記録', s.tiers.oni.pf.stages[1].stars === 2 && s.tiers.oni.pf.stages[1].clears === 1, s.tiers.oni);
+    check('鬼ハード: ふつうの進みと リベンジは変わらない', plainPart(s) === before, [before, plainPart(s)]);
+    await checkPage(p, '鬼ハード クリアの結果');
+    await party(p);
+    await press(p, 'つぎの ステージ');
+    await waitPhase(p, 'ask');
+    check('鬼ハード: つぎの ステージ', await p.page.evaluate(() => { const b = window.ADV_APP.session.get(); return b.mode + b.params.stage; }) === 'oni2');
+    noError(p, '鬼ハード クリア');
+    await p.close();
+  }
+  // いのちが無くなって終わる
+  {
+    const p = await calm(saved(...oniOpen)), { total, lives } = CORE.stageRule({ mode: 'oni', land: 'pf', stage: 1 });
+    const before = plainPart(await record(p));
+    await go(p, { mode: 'oni', land: 'pf', stage: 1 });
+    await solve(p); await onward(p);
+    for (let i = 0; i < lives; i++) await slipSlow(p);
+    check('鬼ハード 終わり: いのち0で決まる・リベンジとは言わない', await phase(p) === 'after' && await lifeWords(p) === 'いのち のこり 0こ' && !(await text(p)).includes('リベンジ'), await text(p));
+    await onward(p);
+    check('鬼ハード 終わり: あと何問かを言う・責めない', await p.page.locator('h1').innerText() === `あと ${total - 1}問だった！` && !SCOLD.test(await text(p)), await text(p));
+    const s = await record(p);
+    check('鬼ハード 終わり: 記録は終えた回だけ・リベンジに入らない', s.tiers.oni.pf.stages[1].plays === 1 && s.tiers.oni.pf.stages[1].clears === 0 && plainPart(s) === before, s.tiers.oni.pf.stages[1]);
+    check('鬼ハード 終わり: 主ボタンは もういちど', await p.page.locator('.adv-play-go .adv-btn--main').innerText() === 'もういちど');
+    await checkPage(p, '鬼ハード 終わりの結果');
+    noError(p, '鬼ハード 終わり');
+    await p.close();
+  }
+  // 開いた知らせ（札は1枚ずつ進め、帯は読み上げの文で読む）。結果の画面が止まらない
+  for (const [name, list, params, want] of [
+    ['ふつうのステージ2の後', [cleared('stage', 'pf', 1)], { mode: 'stage', land: 'pf', stage: 2 }, '素因数の森の ハードが ひらいたよ'],
+    ['ハードのステージ2の後', [...uraOpen('pf'), cleared('ura', 'pf', 1)], { mode: 'ura', land: 'pf', stage: 2 }, '鬼ハードが ひらいたよ']]) {
+    const p = await calm(saved(...list));
+    await go(p, params);
+    await finish(p);
+    await p.page.locator('.adv-cel').first().waitFor({ timeout: 8000 });
+    let seen = '';
+    for (let i = 0, quiet = 0; i < 60 && quiet < 10; i++) {
+      seen += (await p.page.locator('.adv-cel').evaluateAll(l => l.map(x => x.getAttribute('aria-label')))).join('\n') + '\n';
+      if (await p.page.locator('.adv-cel--big').count()) { quiet = 0; await p.page.keyboard.press('Enter'); } else quiet += 1;
+      await p.page.waitForTimeout(120);
+    }
+    check(`${name}: 「${want}」と出る`, seen.includes(want) && !/undefined/.test(seen), seen);
+    check(`${name}: 知らせの後に進める`, await p.page.locator('.adv-play-go .adv-btn--main').isVisible());
+    noError(p, name);
+    await p.close();
+  }
+  // 7けたの数: 低い画面と大きい字
+  {
+    const big = Array.from({ length: 400 }, (_, i) => CORE.genOniQuestion(8, CORE.makeRng(i + 1), { recent: [] })).filter(q => String(q.n).length === 7);
+    const most = [...big].sort((a, b) => b.factors.length - a.factors.length || b.n - a.n)[0], params = { mode: 'oni', land: 'pf', stage: 8 };
+    check('7けたの数が用意できた', Boolean(most), big.length);
+    for (const size of [TINY, SHORT[1], SHORT[0], { width: 320, height: 454, fontScale: 2 }]) {
+      const at = `7けた ${size.width}×${size.height}${size.fontScale ? ' 文字200%' : ''}（${most.n}）`, p = await calm(saved(...oniOpen), size), seen = async when => { if (!size.fontScale) await fits(p, `${at} ${when}: 答える物が画面の中`, [...ANSWERS.pf, '.adv-play-lives']); };
+      await place(p, { params, q: most });
+      await checkPage(p, `${at} 問いかけ`); await seen('問いかけ');
+      if (shotDir) await shot(p, path.join(shotDir, `hard-7-${size.width}x${size.height}-${size.fontScale || 1}.png`));
+      for (let i = 1; i < most.factors.length; i++) {
+        const { run } = await session(p);
+        await p.page.locator(`[aria-label="${CORE.smallestFactor(run.play.rem)}で わる"]`).click();
+        await checkPage(p, `${at} ${i}回 割った後`); await seen(`${i}回 割った後`);
+      }
+      await place(p, { params, q: most });
+      await slipSlow(p);   // ボスの いのちは1こ
+      await popped(p).catch(() => null);
+      check(`${at}: おてつき1回で決まる`, await phase(p) === 'after');
+      await checkPage(p, `${at} 解き方`);
+      await onward(p);
+      const m = await measure(p.page);   // 低い画面の結果は、主ボタンが下に重なって止まる作り（ほかの結果と同じ）。はみ出しと大きさを見る
+      check(`${at} 結果: はみ出し0・押す所44px`, m.over === 0 && m.small.length === 0, m);
+      noError(p, at);
+      await p.close();
+    }
+  }
+  // 登場の演出は、動く時だけ出て、自分で消える・押して飛ばせる
+  for (const [mode, words] of [['ura', 'ステージ1'], ['oni', 'ときぬけ']]) {
+    const p = await open('', { storage: saved(...oniOpen) });
+    await go(p, { mode, land: 'pf', stage: 1 });
+    check(`${mode} 登場: 出る`, (await p.page.locator('.adv-play-intro').textContent()).includes(words) && await p.page.locator('.adv-play-intro').getAttribute('data-tier') === mode);
+    if (shotDir) for (const ms of [1300, 700]) { await p.page.waitForTimeout(ms); await shot(p, path.join(shotDir, `hard-intro-${mode}-${ms}.png`)); }
+    check(`${mode} 登場: 自分で消える`, await gone(p, '.adv-play-intro') && await phase(p) === 'ask');
+    await slip(p);
+    await settled(p.page, { quiet: 500 });
+    await checkPage(p, `${mode} 動く`);
+    if (mode === 'oni') {   // 動くままで、解き終わって祝いまで
+      await finish(p);
+      await p.page.waitForTimeout(1500);
+      if (shotDir) await shot(p, path.join(shotDir, 'hard-party.png'));
+      await party(p);
+      if (shotDir) await shot(p, path.join(shotDir, 'hard-party-after.png'));
+      check('鬼ハード 動く: 祝いの後に進める', await p.page.getByRole('button', { name: 'つぎの ステージ', exact: true }).isVisible());
+      noError(p, '鬼ハード 動く');
+    }
+    await p.close();
+    const q = await calm(saved(...oniOpen));
+    await go(q, { mode, land: 'pf', stage: 1 });
+    check(`${mode} 登場: 動きを控える時は出さない`, await q.page.locator('.adv-play-intro').count() === 0 && await phase(q) === 'ask');
+    await q.close();
+  }
 });

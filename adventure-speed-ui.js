@@ -17,7 +17,9 @@
   const ROPE_FULL = 6;             // 綱の結び目が はしまで届く点差
   const KEY_NAMES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'Q', 'W', 'E', 'R', 'T'];
   const MISS_RULE = `おてつきすると かけらが ${S.MISS_GIFT}こ あいてに わたる`;
-  const STRENGTH = { easy: 'やさしめ', normal: 'ふつう', hard: 'つよめ' };
+  const STRENGTH = { easy: 'やさしめ', normal: 'ふつう', hard: 'つよめ' };   // 勧めるのは この3つだけ。「鬼」は いつも自分で選ぶ
+  const LEVELS = { ...STRENGTH, oni: '鬼' };
+  const isOni = setup => setup.mode === 'vs' && setup.strength === 'oni';
   const RIVALS = ART.RIVALS;
   const openLevel = () => root.ADV_CORE.UNLOCK_LEVEL.speed, soloLevel = () => root.ADV_CORE.UNLOCK_LEVEL.solo;
   // 対戦の途中で閉じた印。このまどだけの物で、戦いのやりかけ（A.session）とは別に置く
@@ -88,7 +90,7 @@
   });
   const openSelect = pick => open(drawSelect, { pick });
 
-  // 対戦を始める道は、ここ1つだけ。setup は {mode:'vs', rival, strength} か {mode:'solo', level}
+  // 対戦を始める道は、ここ1つだけ。setup は {mode:'vs', rival, strength（LEVELS の鍵）} か {mode:'solo', level}
   function begin(setup) {
     if (A.summary().limitReached) { A.showLimit(); return; }
     A.sfx('go');
@@ -115,6 +117,7 @@
   function drawSelect(box, { pick }) {
     const s = A.state(), sum = A.summary(), openTo = sum.rivalsOpen.lastIndexOf(true);
     const usable = i => Number.isInteger(i) && sum.rivalsOpen[i];
+    const oniOf = i => sum.tiers.speedOni[i];   // {open: 1ど かった相手か, wins, losses}
     let at = [pick, lastPick, openTo].find(usable) || 0, strength = 'easy';
     const recordOf = i => s.speed.rivals[i] || { wins: 0, losses: 0, stars: 0 };
     const lockText = i => (i === 0 || !sum.unlocks.speed ? `Lv${openLevel()} で ひらくよ` : `${RIVALS[i - 1].name}に かつと ひらくよ`);
@@ -126,37 +129,59 @@
     const words = h('div', { class: 'adv-sp-hero-words' });
     const acts = h('div', { class: 'adv-sp-hero-acts' });
     const tiles = RIVALS.map((r, i) => {
-      const locked = !usable(i), stars = recordOf(i).stars;
+      const locked = !usable(i), stars = recordOf(i).stars, beat = oniOf(i).wins > 0;
       return h('button', {
         class: 'adv-sp-tile', 'data-locked': locked, 'aria-pressed': 'false',
-        'aria-label': `${i + 1}人め ${r.name}、${locked ? 'まだ とじている。' + lockText(i) : `ほし ${stars}こ`}`,
+        'aria-label': `${i + 1}人め ${r.name}、${locked ? 'まだ とじている。' + lockText(i) : `ほし ${stars}こ${beat ? '、鬼にも かった' : ''}`}`,
         onclick: () => { A.sfx('tap'); choose(i, true); }
       },
-        h('span', { class: 'adv-sp-tile-face' }, A.art(A.rivalArt(i)), locked ? A.art(ART.lockIcon(), 'adv-sp-tile-lock') : null),
+        h('span', { class: 'adv-sp-tile-face' }, A.art(A.rivalArt(i)), locked ? A.art(ART.lockIcon(), 'adv-sp-tile-lock') : beat ? A.art(ART.oniMark(), 'adv-sp-tile-lock') : null),
         h('span', { class: 'adv-sp-tile-name' }, r.name),
         locked ? null : starRow(stars));
     });
 
+    const record = h('p', { class: 'adv-sp-record' });
+    function recordLine(i, oni) {
+      const mine = oni ? oniOf(i) : recordOf(i);
+      return [oni ? A.art(ART.oniMark('鬼'), 'adv-sp-record-oni') : starRow(mine.stars), mine.wins + mine.losses ? `かち ${mine.wins}・まけ ${mine.losses}` : oni ? 'ほんきの はやさだよ' : 'はじめての あいて'];
+    }
     function heroWords(i) {
-      const { name, tagline } = RIVALS[i], mine = recordOf(i);
+      const { name, tagline } = RIVALS[i];
       if (!usable(i)) return [h('h2', {}, name), h('p', { class: 'adv-sp-lockline' }, lockText(i))];
       return [
         h('h2', {}, name),
         h('p', {}, tagline),
-        h('p', { class: 'adv-sp-record' }, starRow(mine.stars), mine.wins + mine.losses ? `かち ${mine.wins}・まけ ${mine.losses}` : 'はじめての あいて')
+        record
       ];
     }
     // 相手をえらび直すたびに、その相手に勧める強さから始める
-    function strengthPicker(i) {
-      const best = suggestFor(i);
-      const buttons = Object.entries(STRENGTH).map(([key, text]) => h('button', { class: 'adv-sp-level', onclick: () => { A.sfx('tap'); set(key); } }, text));
+    function strengthPicker(i, half) {
+      const best = suggestFor(i), oni = oniOf(i), lockLine = '「鬼」は、1ど かつと ひらくよ';
+      const buttons = Object.entries(LEVELS).map(([key, text]) => {
+        const locked = key === 'oni' && !oni.open;
+        return h('button', {
+          class: 'adv-sp-level', 'data-level': key, 'aria-disabled': locked ? 'true' : null,
+          onclick: () => { A.sfx('tap'); if (locked) A.toast(lockLine); else { set(key); if (key === 'oni') roar(); } }
+        }, text, locked ? A.art(ART.lockIcon(), 'adv-sp-level-lock') : null);
+      });
       function set(key) {
         strength = key;
-        buttons.forEach((b, k) => b.setAttribute('aria-pressed', String(Object.keys(STRENGTH)[k] === key)));
+        buttons.forEach((b, k) => b.setAttribute('aria-pressed', String(Object.keys(LEVELS)[k] === key)));
+        if (half) half.hidden = key === 'oni';   // 鬼の経験値は、★3の後も はんぶんに ならない
+        face.toggleAttribute('data-oni', key === 'oni');
+        record.replaceChildren(...recordLine(i, key === 'oni'));
+      }
+      // 鬼を選んだ時は、相手が大きく のび上がり、炎が上がる
+      function roar() {
+        A.sfx('boss');
+        move(face.firstChild, [{ transform: 'none' }, { transform: 'scale(1.1,.84)', offset: 0.2 }, { transform: 'translateY(-8%) scale(1.16,1.22) rotate(-4deg)', offset: 0.5 }, { transform: 'none' }], { duration: 640 });
+        burst('flame', face, { count: 26, power: 1.6 });
+        A.say(`鬼。${oni.wins + oni.losses ? `かち ${oni.wins}・まけ ${oni.losses}` : 'ほんきの はやさ'}`);
       }
       set(best);
       return h('div', { class: 'adv-sp-strength', role: 'group', 'aria-label': 'あいての つよさ' },
-        h('p', {}, h('b', {}, 'あいての つよさ'), ' ', h('span', {}, `おすすめは ${STRENGTH[best]}`)), h('div', { class: 'adv-sp-levels' }, buttons));
+        h('p', {}, h('b', {}, 'あいての つよさ'), ' ', h('span', {}, `おすすめは ${STRENGTH[best]}`)), h('div', { class: 'adv-sp-levels' }, buttons),
+        oni.open ? null : h('p', { class: 'adv-sp-level-note' }, lockLine));
     }
     function soloButton(i, about) {
       const open = sum.unlocks.solo, lockLine = `レベル${soloLevel()}で ひらくよ`;
@@ -172,10 +197,10 @@
     function heroActs(i) {
       if (!sum.unlocks.speed) return [h('button', { class: 'adv-btn adv-btn--main', onclick: () => { A.sfx('tap'); A.go('home'); } }, `ぼうけんで Lv${openLevel()}に なろう`)];
       if (!usable(i)) return [h('button', { class: 'adv-btn', onclick: () => { A.sfx('tap'); choose(openTo, true); } }, `${RIVALS[openTo].name}に いどむ`)];
-      const best = s.speed.soloBest[i + 1];
+      const best = s.speed.soloBest[i + 1], half = recordOf(i).stars === 3 ? h('p', { class: 'adv-sp-half' }, '★3の あいては けいけんち はんぶん') : null;
       return [
-        recordOf(i).stars === 3 ? h('p', { class: 'adv-sp-half' }, '★3の あいては けいけんち はんぶん') : null,
-        strengthPicker(i),
+        half,
+        strengthPicker(i, half),
         h('button', { class: 'adv-btn adv-btn--main', onclick: () => begin({ mode: 'vs', rival: i, strength }) }, `${RIVALS[i].name}と たいけつ`),
         soloButton(i, `${i + 1}の だん・${S.LIMIT_MS.solo / 1000}びょう・${best ? `じこベスト ${best}こ` : 'まだ きろくなし'}`)
       ].filter(Boolean);
@@ -187,6 +212,7 @@
       const picture = A.art(A.rivalArt(i));
       face.replaceChildren(picture);
       face.toggleAttribute('data-locked', !usable(i));
+      face.removeAttribute('data-oni');
       words.replaceChildren(...heroWords(i));
       acts.replaceChildren(...heroActs(i));
       if (!byHand) return;
@@ -280,6 +306,7 @@
       h('div', { class: 'adv-sp-cover-words', id: 'adv-sp-cover-words' }, paidLine, h('p', {}, 'つづけると、新しい 数が 出るよ'), nextLine),
       h('div', { class: 'adv-sp-cover-acts' }, goOn, h('button', { class: 'adv-btn', onclick: () => quit() }, 'やめる')));
     box.classList.add('adv-sp-match');
+    if (isOni(setup)) box.dataset.tier = 'oni';
     box.append(h('h1', { class: 'adv-hide' }, vs ? `${name}と たいけつ` : 'ひとりで タイムアタック'), field, cover);
 
     /* 出来事を1つ進める。時計・自分の手・相手の手・止める・つづける が、全部ここを通る */
@@ -685,6 +712,10 @@
       send({ type: 'start' });
       move(sides.me.box, [{ transform: 'translateX(-110%)' }, { transform: 'none' }], { duration: 520, easing: POP });
       move(sides.cpu.box, [{ transform: 'translateX(110%)' }, { transform: 'none' }], { duration: 520, easing: POP });
+      if (isOni(setup)) {   // 鬼は、相手の後ろから炎が上がって始まる
+        A.sfx('boss');
+        A.after(420, () => burst('flame', sides.cpu.face, { count: 30, power: 1.8 }));
+      }
     } else {
       planCpu();
       paint();
@@ -707,7 +738,7 @@
 
   function drawResult(box, { setup, res, rewards, best, quiet }) {
     const vs = setup.mode === 'vs', no = rivalOf(setup), name = RIVALS[no].name, form = A.summary().form;
-    const won = vs && res.won, happy = won || !vs;
+    const won = vs && res.won, happy = won || !vs, oni = isOni(setup);
     // クエストの分も足した合計。経験値は、ここでだけ見せる（帯には出ない）
     const xp = rewards.reduce((n, r) => n + (r.type === 'xp' ? r.n : ['quest', 'questAll'].includes(r.type) ? r.xp : 0), 0);
     const opened = rewards.some(r => r.type === 'unlock' && r.what === 'rival');
@@ -719,23 +750,25 @@
     const celebrate = () => (party = party || A.celebrate(rewards));
     const then = fn => async () => { A.sfx('tap'); await celebrate(); if (box.isConnected) fn(); };
 
-    const headline = !vs ? `${res.shards}こ とれた！` : won ? ['やった！ ', h('span', { class: 'adv-sp-keep' }, `${name}に`), ' かった！'] : loseWords(res.margin).head;
+    const headline = !vs ? `${res.shards}こ とれた！` : won && oni ? ['鬼の ', h('span', { class: 'adv-sp-keep' }, `${name}に`), ' かった！！'] : won ? ['やった！ ', h('span', { class: 'adv-sp-keep' }, `${name}に`), ' かった！'] : loseWords(res.margin).head;
     const newBest = !vs && res.shards > best;
-    const stars = won ? starRow(res.stars) : null;
+    const stars = won && !oni ? starRow(res.stars) : null, starCount = stars ? res.stars : 0;   // 鬼に★は無い
+    const crown = won && oni ? h('p', { class: 'adv-sp-end-oni' }, A.art(ART.oniMark()), A.rt('鬼に かった しるしが ついたよ')) : null;
     const me = h('span', { class: 'adv-sp-end-me' }, A.art(ART.companion(form, happy ? 'trick' : 'happy')));
     const it = h('span', { class: 'adv-sp-end-it' }, A.art(A.rivalArt(no, won ? 'sad' : 'happy')));
     const gain = !happy || xp === 0 ? null : h('p', { class: 'adv-sp-gain' }, 'けいけんち ', h('b', {}, `＋${xp}`));
     // 勧める強さが今と同じなら、変えずに「もういちど」
-    const wish = { easier: 'easy', harder: 'hard' }[res.advice], change = wish && wish !== setup.strength;
+    // 鬼の時は、勝っても負けても弱い強さへ移さない
+    const wish = oni ? null : { easier: 'easy', harder: 'hard' }[res.advice], change = wish && wish !== setup.strength;
     const tip = res.advice !== 'easier' ? null : change ? 'やさしめに すると、あいてが ゆっくりに なるよ' : '小さい 素数から じゅんに、われるか たしかめて みよう';
-    const againText = !change ? 'もういちど' : wish === 'easy' ? 'やさしめで もういちど' : 'つよめに ちょうせん';
-    const again = h('button', { class: `adv-btn${opened ? '' : ' adv-btn--main'}`, onclick: then(() => begin(change ? { ...setup, strength: wish } : setup)) }, againText);
+    const againText = oni ? 'もういちど（鬼）' : !change ? 'もういちど' : wish === 'easy' ? 'やさしめで もういちど' : 'つよめに ちょうせん';
+    const again = h('button', { class: `adv-btn${opened ? '' : ' adv-btn--main'}`, onclick: then(() => begin(change ? { ...setup, strength: wish } : setup)) }, A.rt(againText));
     const next = hasNext && (won || opened) ? h('button', { class: `adv-btn${opened ? ' adv-btn--main' : ''}`, onclick: then(() => begin({ mode: 'vs', rival: no + 1, strength: suggestFor(no + 1) })) }, `つぎの あいて ${RIVALS[no + 1].name}`) : null;
     box.classList.add('adv-sp-night', 'adv-sp-end');
     box.append(...[
       h('div', { class: 'adv-sp-end-stage' }, me, it),
       h('h1', {}, headline),
-      stars,
+      stars, crown,
       vs ? h('p', { class: 'adv-sp-end-score' }, h('span', {}, 'きみ ', h('b', {}, String(res.me))), h('span', {}, `${name} `, h('b', {}, String(res.cpu))))
         : h('p', { class: 'adv-sp-end-best' }, newBest ? (best ? `じこベスト こうしん！ まえは ${best}こ` : 'はじめての きろく！') : `じこベストは ${best}こ`),
       opened ? h('p', { class: 'adv-sp-end-open' }, `${RIVALS[no + 1].name}が まっているよ`) : null,
@@ -750,9 +783,16 @@
       move(s, [{ transform: 'scale(3) rotate(-50deg)', opacity: 0 }, { transform: 'scale(.85)', opacity: 1, offset: 0.7 }, { transform: 'none', opacity: 1 }], { duration: 360, delay: 450 + i * 320, fill: 'backwards' });
       if (!quiet) A.after(690 + i * 320, () => { A.sfx('star'); burst('star', s, { count: 12, power: 0.8 }); });
     });
-    if (gain) move(gain, [{ transform: 'translateY(20px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: 500 + res.stars * 320 || 500, fill: 'backwards' });
+    if (gain) move(gain, [{ transform: 'translateY(20px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: 500 + starCount * 320 || 500, fill: 'backwards' });
+    if (crown) {
+      move(crown, [{ transform: 'scale(2.6) rotate(-14deg)', opacity: 0 }, { transform: 'scale(.9)', opacity: 1, offset: 0.7 }, { transform: 'none', opacity: 1 }], { duration: 480, delay: 500, fill: 'backwards' });
+      if (!quiet) {
+        A.after(560, () => { A.sfx('levelup'); burst('flame', it, { count: 30, power: 1.8 }); });
+        if (moving()) [[0.2, 0.2], [0.8, 0.16], [0.5, 0.1], [0.3, 0.36], [0.74, 0.38]].forEach(([x, y], i) => A.after(700 + i * 200, () => { A.fx.burst('firework', root.innerWidth * x, root.innerHeight * y, { count: 40 }); A.sfx('shard'); }));
+      }
+    }
     if (newBest && !quiet) A.after(400, () => { A.sfx('levelup'); burst('firework', me); });
-    if (!quiet) A.after(moving() ? 900 + (won ? res.stars * 320 : 600) : 500, celebrate);
+    if (!quiet) A.after(moving() ? 900 + (crown ? 900 : won ? starCount * 320 : 600) : 500, celebrate);
   }
 
   /* ---------- 見本 ---------- */
@@ -805,10 +845,28 @@
   }
   A.demoScene('speed-match', () => openMatch('mcmcmcmcm'));
   A.demoScene('speed-pause', () => openMatch('mcmcmzcm', true));   // 2回目の「とめる」
-  function openEnd(hands) {
-    const res = S.speedResult(playedMatch(DEMO, 6, hands));
-    open(drawResult, { ...settle({ setup: DEMO, res, eid: 'demo:speed:end' }), quiet: A.demo.still });
+  function openEnd(hands, setup = DEMO) {
+    const res = S.speedResult(playedMatch(setup, 6, hands));
+    open(drawResult, { ...settle({ setup, res, eid: 'demo:speed:end' }), quiet: A.demo.still });
   }
+  // 鬼と戦えるのは、1ど かった相手だけ
+  const ONI_DEMO = { ...DEMO, strength: 'oni' };
+  function beatOnce(oniToo) {
+    [0, 1].forEach(rival => A.commit({ type: 'speedEnd', eid: `demo:speed:won:${rival}`, mode: 'vs', rival, strength: 'hard', shards: 10, won: true, stars: 3, ms: 50000 }));
+    if (oniToo) A.commit({ type: 'speedEnd', eid: 'demo:speed:oni', mode: 'vs', rival: 0, strength: 'oni', shards: 10, won: true, stars: 0, ms: 50000 });
+  }
+  A.demoScene('speed-oni', () => {
+    beatOnce(true);
+    openSelect(0);
+    root.document.querySelector('.adv-sp-level[data-level="oni"]').click();
+  });
+  A.demoScene('speed-oni-match', () => {
+    beatOnce();
+    const state = playedMatch(ONI_DEMO, 6, 'mcmcmcmcm'), still = A.demo.still;
+    open(drawMatch, { setup: ONI_DEMO, state, still, now: still ? () => state.t : demoNow });
+  });
+  A.demoScene('speed-oni-result', () => { beatOnce(); openEnd('mcmcmmcmcmcmcmmm', ONI_DEMO); });
+  A.demoScene('speed-oni-lose', () => { beatOnce(); openEnd('mccmcccmcmccccc', ONI_DEMO); });
   A.demoScene('speed-result', () => openEnd('mcmcmmcmcmcmcmmm'));
   A.demoScene('speed-lose', () => openEnd('mccmcccmcmccccc'));
 })(window);

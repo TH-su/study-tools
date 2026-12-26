@@ -41,6 +41,9 @@
 [data-land="mul"] { --adv-land: #c2452d; --adv-land-ink: #862918; --adv-land-deep: #9c3220; --adv-ground: #fbe3d2; }
 [data-land="dl"] { --adv-land: #2b4a9b; --adv-land-ink: #2b4a9b; --adv-land-deep: #2b4a9b; --adv-ground: #dfe8fb; }
 [data-land="kj"] { --adv-land: #9a6a00; --adv-land-ink: #664600; --adv-land-deep: #735000; --adv-ground: #f8ebc4; }
+/* ハード（夕やけの むらさき）と鬼ハード（赤）。国の色の上に重ねるので、国の行より後に書く */
+[data-tier="ura"], .adv-dialog--ura { --adv-land: #8a2a78; --adv-land-ink: #702062; --adv-land-deep: #7c256b; --adv-ground: #f1dcec; }
+[data-tier="oni"], .adv-dialog--oni { --adv-land: #b3202c; --adv-land-ink: #981824; --adv-land-deep: #a51c28; --adv-ground: #4a1722; }
 html[data-theme="night"] {
   color-scheme: dark;
   --adv-ink: #f2f4ff;
@@ -58,6 +61,8 @@ html[data-theme="night"] [data-land="pf"] { --adv-land-ink: #8fe0b0; --adv-groun
 html[data-theme="night"] [data-land="mul"] { --adv-land-ink: #ffb09c; --adv-ground: #3d2632; }
 html[data-theme="night"] [data-land="dl"] { --adv-land-ink: #a9c1ff; --adv-ground: #1d2b56; }
 html[data-theme="night"] [data-land="kj"] { --adv-land-ink: #f0cf7a; --adv-ground: #383021; }
+html[data-theme="night"] [data-tier="ura"], html[data-theme="night"] .adv-dialog--ura { --adv-land-ink: #f2b3e4; --adv-ground: #3a1f42; }
+html[data-theme="night"] [data-tier="oni"], html[data-theme="night"] .adv-dialog--oni { --adv-land-ink: #ffaca4; --adv-ground: #3a1019; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--adv-paper); }
@@ -188,6 +193,9 @@ html[data-theme="night"] .adv-dialog { border-color: var(--adv-line); }
 [data-sky="yuu"] { --sky-a: #6a6fc0; --sky-b: #f39a7c; --sky-c: #ffd68a; --hill-1: #6f9d68; --hill-2: #93a96c; --hill-3: #c0ab7c; --path: #ffe0ae; --light: #ff9d5c; }
 [data-sky="yoru"] { --sky-a: #0b1230; --sky-b: #26356f; --sky-c: #4a5a9c; --hill-1: #1f4a4a; --hill-2: #2a4a66; --hill-3: #35497a; --path: #8c8fb5; --light: #fff3c4; }
 
+[data-sky="oni"] { --sky-a: #240b1c; --sky-b: #7d1a2b; --sky-c: #e0603c; --hill-1: #4a1722; --hill-2: #61202a; --hill-3: #7d2b30; --path: #c0704c; --light: #ff9d5c; }
+[data-sky="oni"] .adv-cloud { opacity: .16; }
+[data-sky="oni"] .adv-vista-place { filter: brightness(.5) sepia(.6) hue-rotate(-32deg) saturate(1.7); }
 .adv-world { position: relative; z-index: 0; overflow: hidden; height: clamp(300px, 46vh, 460px); background: linear-gradient(var(--sky-a), var(--sky-b) 46%, var(--sky-c) 74%); }
 .adv-light { position: absolute; left: 74%; top: 9%; width: clamp(48px, 9vw, 84px); aspect-ratio: 1; border-radius: 50%; background: var(--light); animation: adv-shine 6s ease-in-out infinite; }
 .adv-light::before { content: ""; position: absolute; inset: -40%; border-radius: 50%; background: var(--light); opacity: .28; }
@@ -274,7 +282,7 @@ html[data-theme="night"] .adv-dialog { border-color: var(--adv-line); }
   border: 0; border-radius: 20px; background: none; text-align: left;
 }
 .adv-lands li + li { margin-top: 12px; }
-.adv-land-mark { position: relative; grid-row: 1 / 4; align-self: center; transition: transform .25s var(--adv-pop); }
+.adv-land-mark { position: relative; grid-row: 1 / span 4; align-self: center; transition: transform .25s var(--adv-pop); }
 .adv-land-view { overflow: hidden; border: 3px solid var(--adv-land); border-radius: 18px; }
 .adv-land-emblem { position: absolute; right: -8px; bottom: -6px; width: 38px; }
 html[data-theme="night"] .adv-land-view { filter: brightness(.74) saturate(.9); }
@@ -288,6 +296,10 @@ html[data-theme="night"] .adv-land-view { filter: brightness(.74) saturate(.9); 
 .adv-land-road i { flex: 1 1 22px; height: 10px; border-radius: 99px; border: 2px solid var(--adv-land-ink); }
 .adv-land-road i[data-on] { background: var(--adv-land-ink); }
 .adv-land-road i[data-boss] { flex-basis: 34px; }
+/* ハードと鬼ハードの★。開いた国だけ、4だん目に出る */
+.adv-land-tiers { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 3px; }
+.adv-land-tiers > span { display: inline-flex; align-items: center; gap: 4px; padding: 1px 10px; border-radius: 99px; background: var(--adv-land-deep); color: var(--adv-on-land); font-size: var(--adv-fs-s); font-weight: 700; line-height: 1.4; white-space: nowrap; }
+.adv-land-tiers .adv-inline { margin: 0; }
 .adv-land-stars { margin-left: auto; font-weight: 700; white-space: nowrap; }
 [aria-disabled="true"] .adv-land-mark { opacity: .5; }
 
@@ -363,6 +375,21 @@ html[data-theme="night"] .adv-land-view { filter: brightness(.74) saturate(.9); 
 .adv-vista-place { position: absolute; bottom: 8px; width: clamp(96px, 20vw, 190px); }
 .adv-vista1 { left: -3%; } .adv-vista2 { left: 20%; width: clamp(70px, 13vw, 130px); bottom: 16px; } .adv-vista3 { left: 39%; }
 .adv-vista4 { left: 64%; width: clamp(74px, 14vw, 140px); bottom: 16px; } .adv-vista5 { right: -3%; }
+/* むずかしさの切り替え。景色の下のはしに重ねて、地図の高さを取らない（大きい字の時は景色が伸びる） */
+.adv-map-top { display: grid; flex: none; }
+.adv-map-top > * { grid-area: 1 / 1; }
+.adv-map-top > .adv-vista { height: auto; min-height: clamp(110px, 17vh, 180px); }
+.adv-tiers { position: relative; z-index: 1; align-self: end; justify-self: center; display: grid; justify-items: center; gap: 6px; width: min(100% - 24px, 520px); padding: 8px 0 6px; }
+.adv-tiers-lock { padding: 2px 12px; border-radius: 12px; background: var(--adv-face); font-size: var(--adv-fs-s); font-weight: 700; line-height: 1.4; text-align: center; word-break: keep-all; }
+.adv-tiers-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; }
+.adv-tier { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 4px 10px; border: 3px solid var(--adv-land-ink); border-radius: 99px; background: var(--adv-face); color: var(--adv-land-ink); font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.adv-tier[aria-pressed="true"] { border-color: #fff6df; background: var(--adv-land-deep); color: var(--adv-on-land); }
+.adv-tier[aria-disabled] { border-style: dashed; border-color: var(--adv-sub); color: var(--adv-sub); }
+.adv-tier:active { transform: scale(.95); }
+.adv-tier-mark { flex: none; width: 24px; }
+.adv-tier[aria-disabled] .adv-tier-mark { width: 18px; }
+@media (max-width: 359px) { .adv-tiers { width: calc(100% - 16px); } .adv-tier { padding-inline: 6px; } }
+[data-view="map"][data-tier="oni"] .adv-other { color: var(--adv-night-ink); }
 .adv-ground { position: relative; flex: 1; padding: 2.5rem 16px 32px; background: var(--adv-ground); }
 .adv-map-about { flex: 1 0 100%; font-size: var(--adv-fs-s); color: var(--adv-sub); }
 .adv-board { position: relative; width: min(100%, 640px); margin: 8px auto 0; }

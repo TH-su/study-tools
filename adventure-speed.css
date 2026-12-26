@@ -60,11 +60,19 @@
 .adv-sp-tile-name { font-size: min(var(--adv-fs-s), 7.4vw); font-weight: 700; line-height: 1.4; letter-spacing: -.04em; white-space: nowrap; }
 .adv-sp-tile .adv-sp-stars .adv-art { width: 18px; }
 .adv-sp-strength p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin-bottom: 6px; font-size: var(--adv-fs-s); }
-.adv-sp-levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.4rem), 1fr)); gap: 8px; }
-.adv-sp-level { min-height: 44px; padding: 4px; border: 2px solid var(--adv-night-ink); border-radius: var(--adv-r); background: none; font-weight: 700; white-space: nowrap; }
+/* 4つの強さ。字の長さで幅が決まるので、幅320でも1段に収まる（文字200%では折り返す） */
+.adv-sp-levels { display: flex; flex-wrap: wrap; gap: 8px; }
+.adv-sp-level { position: relative; flex: 1 1 auto; min-width: 48px; min-height: 44px; padding: 4px; border: 2px solid var(--adv-night-ink); border-radius: var(--adv-r); background: none; font-weight: 700; white-space: nowrap; }
 .adv-sp-level[aria-pressed="true"] { background: var(--adv-night-ink); color: var(--adv-night); }
 .adv-sp-level[aria-pressed="true"]::before { content: "✓ "; }
 .adv-sp-level:active { transform: scale(.96); }
+.adv-sp-level[data-level="oni"]:not([aria-disabled]) { border-color: #ff8a7a; color: #ffaca4; }
+.adv-sp-level[data-level="oni"][aria-pressed="true"] { border-color: var(--adv-gold); background: #b3202c; color: #ffffff; }
+.adv-sp-level[aria-disabled] { border-style: dashed; opacity: .8; }
+.adv-sp-level-lock { position: absolute; right: -4px; top: -8px; width: 20px; }
+.adv-sp-strength .adv-sp-level-note { margin: 6px 0 0; }
+.adv-sp-record-oni { flex: none; width: 26px; }
+.adv-sp-hero-art[data-oni] { border-radius: 50%; background: radial-gradient(circle, #d8352f, rgba(179, 32, 44, 0) 70%); }
 
 /* 幅の狭い画面: 3つ並べたまま、えらんだ印「✓」の付いた字の左右に余白を残す */
 @media (max-width: 359px) {
@@ -112,6 +120,8 @@
   gap: 8px 18px; padding: max(10px, env(safe-area-inset-top)) max(16px, calc(50vw - 520px)) 10px; overflow: hidden;
 }
 .adv-sp-arena > * { position: relative; }
+/* 鬼との対戦は、相手の側から赤くそまる */
+.adv-sp-match[data-tier="oni"] .adv-sp-arena { background: radial-gradient(ellipse 90% 80% at 88% 46%, #a51c28, #3a1019 58%, var(--adv-night)); }
 /* 最後の1こ: 競技場の空気が、取りそうな側の色へ ゆっくり変わる。赤は data-land="mul" の色 */
 .adv-sp-arena > .adv-sp-air { position: absolute; inset: 0; background: radial-gradient(ellipse 78% 58% at 50% 62%, transparent 30%, var(--sp-last, transparent)); opacity: 0; transition: opacity 1.2s ease-out; }
 .adv-sp-match:is([data-last="me"], [data-last="both"]) .adv-sp-air { --sp-last: var(--adv-gold); opacity: .36; }
@@ -270,6 +280,8 @@ html:not([data-keys]) .adv-sp-key::after, html:not([data-keys]) .adv-sp-declare 
 .adv-sp-end-tip { font-size: var(--adv-fs-l); color: var(--adv-gold); }
 .adv-sp-end-best, .adv-sp-end-open { font-size: var(--adv-fs-l); font-weight: 700; }
 .adv-sp-end-open { color: var(--adv-gold); }
+.adv-sp-end-oni { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 700; color: var(--adv-gold); }
+.adv-sp-end-oni > .adv-art { flex: none; width: 44px; }
 .adv-sp-gain b { font-size: var(--adv-fs-xl); color: var(--adv-gold); }
 .adv-sp-end-acts { display: grid; gap: 12px; width: min(100%, 340px); margin-top: 16px; }
 .adv-sp-end-acts .adv-btn--main { min-height: 62px; border-radius: 20px; font-size: var(--adv-fs-l); }
