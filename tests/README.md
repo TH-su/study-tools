@@ -12,6 +12,9 @@ node --test tests/*.test.js
 |---|---|
 | `core.test.js` | 出題（4教科×12段×各2000問・ことわざは309件×全部の型も）・判定・経験値とレベル・ちから・ステージの進行（`adventure-core.js`） |
 | `kotowaza.test.js` | `kotowaza-data.js` が辞典（`kotowaza-jiten.html`）の写しとして新しいか・件数と形 |
+| `hard.test.js` | ハードと鬼ハードの中身（出題・クリアの線・いのち・記録・対戦の強さ「鬼」）と、ふつうの遊び方が前と同じ事 |
+| `before-hard.js` | 試験ではない。ハードを足す前の答え（`hard.test.js` が見比べる元） |
+| `hard-rates.mjs` | 試験ではない。ハードと鬼ハードがどのくらい難しいかを、作り物の遊び手で数えて表に出す。`node tests/hard-rates.mjs` |
 
 ほかの `*.test.js` は、名前と同じ部品（`adventure-<名前>.js`）の試験。
 
@@ -65,12 +68,24 @@ node tests/e2e.mjs
 | `explain` | とき方の説明 | 同じ |
 | `result` | 結果 | 同じ |
 | `chest` | たからばこの結果 | 同じ |
+| `map-ura` | 国の地図（ハード） | 同じ |
+| `map-oni` | 国の地図（鬼ハード） | 同じ |
+| `battle-ura` | ハードの戦い | 同じ |
+| `battle-oni` | 鬼ハードの戦い（いのちが1つ割れた所） | 同じ |
+| `boss-oni` | 鬼ハードのボス（7けたの数） | 同じ |
+| `result-ura` | ハードの結果（クリア） | 同じ |
+| `result-oni` | 鬼ハードの結果（クリア） | 同じ |
+| `result-oni-out` | 鬼ハードの結果（いのちが なくなった） | 同じ |
 | `speed-select` | 素数スピードの相手えらび | `adventure-speed-ui.js` |
 | `speed-lock` | ★ 相手えらび（ひとりのタイムアタックが開く前） | 同じ |
 | `speed-match` | 対戦の途中 | 同じ |
 | `speed-pause` | ★ 2回目の「とめる」の画面 | 同じ |
 | `speed-result` | 対戦の結果（勝ち） | 同じ |
 | `speed-lose` | ★ 対戦の結果（負け） | 同じ |
+| `speed-oni` | 相手えらび（強さ「鬼」を選んだ所） | 同じ |
+| `speed-oni-match` | 鬼との対戦の途中 | 同じ |
+| `speed-oni-result` | 鬼との対戦の結果（勝ち） | 同じ |
+| `speed-oni-lose` | 鬼との対戦の結果（負け） | 同じ |
 | `zukan` | 図鑑 | `adventure-extra.js` |
 | `tower` | むげんの塔の入口 | 同じ |
 | `settings` | せってい | 同じ |

@@ -1,0 +1,211 @@
+// ハード・鬼ハードと、素数スピードの「鬼」が、どのくらい難しいかの表を出す道具（試験ではない）。
+//   node tests/hard-rates.mjs            全部
+//   node tests/hard-rates.mjs forest     森だけ（ほかに lands 峠・分配・里 ／ speed 素数スピード）
+// 模擬の遊び手に、core・speed の本物の口で遊ばせて数える。種を決めてあるので、何度回しても同じ表になる。
+// 遊び手の率は仮置き（材料は公開の素数当てゲームの実測で、大人も含む）。実機の手ざわりは、この表では分からない。
+// 満たす線を1つでも外れたら、その行を ✖ で出して終了コード 1。hard.test.js も、ここの数え方を借りる
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const CORE = require('../adventure-core.js');
+const SPEED = require('../adventure-speed.js');
+const KOTOWAZA = require('../kotowaza-data.js');
+
+const STAGES = Array.from({ length: CORE.RULES.STAGES }, (_, i) => i + 1);
+const RUNS = 2000, DUELS = 1000;
+const pct = v => `${(v * 100).toFixed(1)}%`;
+const pickOne = (list, rng) => list[Math.floor(rng() * list.length)];
+
+/* ---------- 森 ---------- */
+// slip キーの押しまちがい（1手ごと）
+// lure 残りが合成数の時に「素数だ！」と言ってしまう率。three 3×（13以上の素数）、ほかは いちばん小さい割れる素数ごと
+// doubt 残りが 47 より大きい素数の時に、キーを押してしまう率
+export const PLAYERS = {
+  完ぺき: { slip: 0, lure: { three: 0, 7: 0, 11: 0, 17: 0 }, doubt: 0 },
+  じょうず: { slip: 0.03, lure: { three: 0.08, 7: 0.10, 11: 0.20, 17: 0.30 }, doubt: 0.10 },
+  ふつう: { slip: 0.08, lure: { three: 0.25, 7: 0.20, 11: 0.35, 17: 0.50 }, doubt: 0.25 }
+};
+function lureOf(rem, p, lure) {
+  if (p === 3) return rem / 3 >= 13 && CORE.isPrime(rem / 3) ? lure.three : 0;
+  if (p < 7) return 0;
+  return p === 7 ? lure[7] : p < 17 ? lure[11] : lure[17];
+}
+// 次の1手。「素数だ！」が違った後は、合成数だと分かっているので、同じ残りには もう言わない
+function nextMove(q, st, who, told, rng) {
+  const p = CORE.smallestFactor(st.rem), prime = p === st.rem, wrong = q.keys.filter(k => st.rem % k !== 0);
+  if (prime && !q.keys.includes(p)) return rng() < who.doubt ? { type: 'tap', p: pickOne(q.keys, rng) } : { type: 'declare' };
+  if (!prime && !told && rng() < lureOf(st.rem, p, who.lure)) return { type: 'declare' };
+  if (wrong.length && rng() < who.slip) return { type: 'tap', p: pickOne(wrong, rng) };
+  return prime ? { type: 'declare' } : { type: 'tap', p };
+}
+function solveForest(run, who, rng) {
+  let toldAt = 0;
+  while (CORE.missesLeft(run) > 0) {
+    const { q, play } = run, r = CORE.pfAct(q, play, nextMove(q, play, who, toldAt === play.rem, rng));
+    if (r.result === 'miss' && r.hint.startsWith('まだ われるよ')) toldAt = play.rem;
+    run = { ...run, play: r.st };
+    if (r.result === 'finished') break;
+  }
+  return CORE.runAnswer(run, { solvedBy: CORE.solvedByOf(run) });
+}
+export function forestRate(mode, stage, name, runs = RUNS) {
+  const rng = CORE.makeRng(stage * 1000 + mode.length * 17 + name.length);
+  let cleared = 0;
+  for (let i = 0; i < runs; i++) {
+    let run = CORE.startRun({ mode, land: 'pf', stage });
+    while (!CORE.runSummary(run).done) run = solveForest(CORE.runNextQuestion(run, rng, {}), PLAYERS[name], rng);
+    if (CORE.runSummary(run).cleared) cleared++;
+  }
+  return cleared / runs;
+}
+// 鬼の線 [下, 上]（じょうずの遊び手）
+export const ONI_LINES = stage => (stage <= 3 ? [0.30, 0.60] : stage <= 6 ? [0.10, 0.30] : stage === 7 ? [0, 0.15] : [0, 0.05]);
+
+/* ---------- 出し方 ---------- */
+const misses = [];
+const say = text => process.stdout.write(text + '\n');
+const check = (ok, what) => { if (!ok) misses.push(what); return ok ? '' : ' ✖'; };
+function table(title, heads, rows) {
+  say(`\n### ${title}\n\n| ${heads.join(' | ')} |\n|${heads.map(() => '---').join('|')}|`);
+  for (const row of rows) say(`| ${row.join(' | ')} |`);
+}
+const stageName = stage => (stage === CORE.RULES.BOSS_STAGE ? 'ボス' : String(stage));
+
+function forest() {
+  const names = Object.keys(PLAYERS), modes = [['stage', 'ふつう'], ['ura', 'ハード'], ['oni', '鬼']];
+  const rows = STAGES.map(stage => {
+    const rate = Object.fromEntries(modes.map(([mode]) => [mode, Object.fromEntries(names.map(name => [name, forestRate(mode, stage, name)]))]));
+    return [stageName(stage), ...modes.flatMap(([mode]) => names.map(name => {
+      const v = rate[mode][name], where = `森 ${mode} ${stageName(stage)} ${name} ${pct(v)}`;
+      let ok = name !== '完ぺき' || v === 1;
+      if (name === 'じょうず' && mode === 'ura') ok = v < rate.stage[name];
+      if (name === 'じょうず' && mode === 'oni') ok = v >= ONI_LINES(stage)[0] && v <= ONI_LINES(stage)[1];
+      if (name === 'ふつう' && mode === 'oni' && stage === CORE.RULES.BOSS_STAGE) ok = v < 0.01;
+      return pct(v) + check(ok, where);
+    }))];
+  });
+  table(`素因数の森のクリア率（1ます ${RUNS}回）`, ['ステージ', ...modes.flatMap(([, label]) => names.map(name => `${label}・${name}`))], rows);
+}
+
+/* ---------- 峠・分配・里 ---------- */
+// 1問ごとに、率 p で分かる。里で分からない時は、残った選択肢を当てずっぽう
+function solveByRate(run, p, rng) {
+  const { land } = run.q, guess = land === 'kj' ? run.q.choices.length : 0;
+  let left = CORE.missesLeft(run), miss = 0;
+  for (; left > 0; left--, miss++) if (rng() < p || (guess && rng() < 1 / (guess - miss))) return CORE.runAnswer(run, { solvedBy: miss ? 'retry' : 'first' });
+  return CORE.runAnswer(run, { solvedBy: 'shown' });
+}
+function landRate(mode, land, stage, p) {
+  const rng = CORE.makeRng(stage * 100 + Math.round(p * 100) + land.charCodeAt(0) * 7 + mode.length);
+  let cleared = 0;
+  for (let i = 0; i < RUNS; i++) {
+    let run = CORE.startRun({ mode, land, stage });
+    while (!CORE.runSummary(run).done) run = solveByRate(CORE.runNextQuestion(run, rng, { kotowaza: KOTOWAZA }), p, rng);
+    if (CORE.runSummary(run).cleared) cleared++;
+  }
+  return cleared / RUNS;
+}
+function lands() {
+  const rates = [0.70, 0.85, 0.95, 1], rows = [];
+  for (const land of ['mul', 'dl', 'kj']) for (const stage of [1, 4, 7, 8]) {
+    const cells = rates.flatMap(p => {
+      const plain = landRate('stage', land, stage, p), ura = landRate('ura', land, stage, p);
+      return [pct(plain), pct(ura) + check(p === 1 ? ura === 1 && plain === 1 : ura < plain, `${land} ${stage} いっぱつ率${p}: ふつう ${pct(plain)}・ハード ${pct(ura)}`)];
+    });
+    rows.push([CORE.LAND_NAMES[land], stageName(stage), ...cells]);
+  }
+  table(`峠・分配・里のクリア率（1ます ${RUNS}回）`, ['国', 'ステージ', ...rates.flatMap(p => [`${p.toFixed(2)} ふつう`, `${p.toFixed(2)} ハード`])], rows);
+}
+
+/* ---------- 素数スピード ---------- */
+const WEIGHT = { 2: 0.7, 3: 1.0, 5: 0.7, 7: 1.8, 11: 2.2 };   // 素数の重さ（adventure-speed.js の説明の表の写し）
+const weightOf = rem => {
+  const p = CORE.smallestFactor(rem);
+  return p === rem && p > 7 ? 2.6 : WEIGHT[p] || 2.6;
+};
+// 人の模型: 反応 ＝ base × 素数の重さ × ばらつき 0.25・おてつき 3%
+const quickHand = base => (s, missed, rng) => {
+  const wrong = s.keys.filter(p => s.rem % p !== 0), p = CORE.smallestFactor(s.rem);
+  const move = wrong.length && rng() < 0.03 ? { type: 'tap', p: pickOne(wrong, rng) } : p === s.rem ? { type: 'declare' } : { type: 'tap', p };
+  return [base * weightOf(s.rem) * (0.75 + 0.5 * rng()), move];
+};
+// hand(様子, この数で外した回数, 乱数) → [押すまでのms, 手]
+function duel(rival, strength, hand, seed) {
+  let s = SPEED.speedInit({ mode: 'vs', rival, strength, seed }), t = 0, cpu = null, mine = null, key = '', no = 0, missed = 0;
+  const rng = CORE.makeRng(seed * 31 + 7);
+  const send = ev => {
+    const r = SPEED.speedStep(s, { t, ...ev });
+    s = r.state;
+    if (r.fx.some(f => f.type === 'miss' && f.who === 'me')) missed++;
+    if (r.cpu !== 'replan') return;
+    const plan = SPEED.speedCpuPlan(s);
+    cpu = plan && { at: t + plan.delay, ev: { ...plan.action, who: 'cpu', step: plan.step } };
+  };
+  send({ type: 'start' });
+  while (s.phase !== 'done') {
+    if (s.questionNo !== no) { no = s.questionNo; missed = 0; }
+    if (s.phase === 'play' && key !== `${s.step}/${s.freeAt.me}`) {
+      key = `${s.step}/${s.freeAt.me}`;
+      const [ms, move] = hand(s, missed, rng);
+      mine = { at: Math.max(t, s.freeAt.me) + ms, ev: { ...move, who: 'me', step: s.step } };
+    }
+    const due = [s.phaseEndsAt, s.overtime ? null : s.deadline].filter(at => at !== null).map(at => ({ at, ev: { type: 'tick' } }));
+    const next = [...due, cpu, mine].filter(Boolean).reduce((a, b) => (b.at < a.at ? b : a));
+    if (next === cpu) cpu = null;
+    if (next === mine) mine = null;
+    t = Math.max(t, next.at);
+    send(next.ev);
+  }
+  return SPEED.speedResult(s).won;
+}
+// base は人の反応の基準ms か、手を決める関数
+export function winRate(rival, strength, base, duels = DUELS) {
+  const hand = typeof base === 'function' ? base : quickHand(base);
+  let won = 0;
+  for (let i = 0; i < duels; i++) if (duel(rival, strength, hand, 1 + i)) won++;
+  return won / duels;
+}
+// 鬼の線。相手の反応の基準（ONI_BASE）の何倍の速さの人か → 勝率の [下, 上]
+export const SPEED_LINES = [[0.85, 0.85, 1], [1, 0.25, 0.60], [1.15, 0, 0.08]];
+// わり算をしない手（2・3・5 で割れるかだけを見る）。[名前, 手, 勝率の上（線の無い物は null）]
+const wait = [Infinity, { type: 'declare' }];
+const byLook = (ms, otherwise) => s => {
+  const p = [2, 3, 5].find(k => s.rem % k === 0);
+  return p ? [ms, { type: 'tap', p }] : otherwise(s.rem) ? [ms, { type: 'declare' }] : wait;
+};
+export const LAZY_HANDS = [
+  ['2・3・5 と 47までの素数だけ押す（1.3秒）', byLook(1300, rem => rem <= 47 && CORE.isPrime(rem)), 0.50],
+  ['2・3・5 以外は全部「素数だ！」（0.7秒）', byLook(700, () => true), null]
+];
+function speed() {
+  const who = i => `${i + 1}人目`;
+  table(`素数スピード「鬼」の勝率（1ます ${DUELS}戦・H は人の反応の基準 ms・倍率は相手の基準との比）`,
+    ['相手', '相手の基準', ...SPEED_LINES.map(([k]) => `H×${k.toFixed(2)} 鬼`), 'H×1.00 つよめ'],
+    SPEED.ONI_BASE.map((base, i) => {
+      const rates = SPEED_LINES.map(([k]) => winRate(i, 'oni', base * k)), hard = winRate(i, 'hard', base);
+      const cells = SPEED_LINES.map(([k, low, high], n) => pct(rates[n]) + check(rates[n] >= low && rates[n] <= high, `素数スピード ${who(i)} H×${k} 鬼 ${pct(rates[n])}`));
+      return [who(i), String(base), ...cells, pct(hard) + check(rates[1] < hard, `素数スピード ${who(i)} 鬼 ${pct(rates[1])} が つよめ ${pct(hard)} より低くない`)];
+    }));
+  table('わり算をしない手の、鬼の勝率（1つ目は、どの相手でも 50% 以下。2つ目は大人の速さなので線は無い）', ['相手', ...LAZY_HANDS.map(([name]) => name)],
+    SPEED.ONI_BASE.map((_, i) => [who(i), ...LAZY_HANDS.map(([name, hand, high]) => {
+      const v = winRate(i, 'oni', hand);
+      return pct(v) + (high === null ? '' : check(v <= high, `素数スピード ${who(i)} ${name} 鬼 ${pct(v)}`));
+    })]));
+  const bases = [1000, 1300, 1600];
+  table('参考: 同じ速さの人の勝率（線は無い）', ['相手', ...bases.flatMap(h => [`H${h} つよめ`, `H${h} 鬼`])],
+    SPEED.ONI_BASE.map((_, i) => [who(i), ...bases.flatMap(h => [pct(winRate(i, 'hard', h)), pct(winRate(i, 'oni', h))])]));
+}
+
+/* ---------- 入口 ---------- */
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const parts = { forest, lands, speed }, names = process.argv.slice(2);
+  const unknown = names.filter(name => !Object.prototype.hasOwnProperty.call(parts, name));
+  if (unknown.length) {
+    process.stderr.write(`知らない名前: ${unknown.join('・')}（使える名前: ${Object.keys(parts).join('・')}）\n`);
+    process.exit(2);
+  }
+  for (const name of names.length ? names : Object.keys(parts)) parts[name]();
+  say(misses.length ? `\n満たしていない線 ${misses.length}件\n${misses.map(x => `✖ ${x}`).join('\n')}` : '\n線は全部みたした');
+  process.exitCode = misses.length ? 1 : 0;
+}

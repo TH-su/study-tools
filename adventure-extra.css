@@ -40,6 +40,12 @@
 .adv-tbl th:first-child { padding-left: 0; text-align: start; }
 .adv-tbl thead th { color: var(--adv-sub); font-size: var(--adv-fs-s); }
 .adv-tbl tbody th { font-weight: 700; }
+/* 4列ある表。見出しも国の名前も折れないよう、狭い画面では大きい字の伸びを抑える */
+.adv-tbl--hard { font-size: min(1rem, 6vw); }
+.adv-tbl--hard :is(th, td) { padding-left: 7px; }
+.adv-tbl--hard thead th { white-space: nowrap; font-size: min(var(--adv-fs-s), max(15px, 4.4vw)); }
+.adv-tbl--hard .adv-chunk { display: inline-block; }
+.adv-tbl--hard tbody th { min-width: min(6em, 30vw); }
 .adv-tbl--days th, .adv-tbl--days td { padding-block: 4px; }
 .adv-tbl--days tbody th { font-weight: 400; }
 .adv-tbl--days td:nth-child(2), .adv-tbl--days th:nth-child(2) { width: 46%; text-align: start; }

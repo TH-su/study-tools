@@ -2,8 +2,11 @@
 //   node tests/shell-check.mjs                 確かめだけ
 //   node tests/shell-check.mjs --shots <場所>   レベルアップと進化の途中の絵も撮る
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { runChecks, SIZES, SHORT, TINY } from './lib.mjs';
 
+const require = createRequire(import.meta.url);
+const CORE = require('../adventure-core.js'), STATE = require('../adventure-state.js');
 const SCENES = ['home-new', 'home-rich', 'map', 'onboard', 'levelup', 'evolve', 'save-error', 'corrupt', 'assist', 'detour', 'milestone', 'perk'];
 const OTHER_APPS = { pf_history: '[1,2]', mul_best: '9', dl_x: '{"a":1}', kj_seen: 'はい' };
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
@@ -1088,6 +1091,136 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     const p = await open(`#demo=${scene}`);
     let past = 0;
     for (const ms of [300, 1000, 2000, 3600, 4700]) { await p.page.waitForTimeout(Math.max(0, ms - past)); past = ms; await shot(p, path.join(shotDir, `${scene}-${ms}.png`)); }
+    await p.close();
+  }
+
+  /* ---------- ハードと鬼ハードの切り替え ---------- */
+  const hardRecord = (...list) => {
+    const now = Date.now();
+    let s = STATE.newState(now - 86400000, 'check');
+    [['profile'], ...list].forEach(([mode, land, stage], i) => {
+      const ev = mode === 'profile' ? { type: 'profile', name: 'ハル', onboarded: true } : { type: 'runEnd', mode, land, stage, cleared: true, stars: 2, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 1000 };
+      s = STATE.applyEvent(s, { eid: 'pre:' + i, ...ev }, now - 86400000).state;
+    });
+    return JSON.stringify(s);
+  };
+  const URA = [['stage', 'pf', 1], ['stage', 'pf', 2]], ONI = [...URA, ['ura', 'pf', 1], ['ura', 'pf', 2]];
+  const tierOf = p => p.page.evaluate(() => document.querySelector('.adv-view').dataset.tier || 'stage');
+  const pick = (p, name) => p.page.locator('.adv-tier', { hasText: name }).last().click({ force: true });   // 「鬼ハード」は「ハード」より後ろにある。鍵の付いた物も押す
+  const openMap = (p, land) => p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
+  const squares = (p, state) => p.page.locator(`.adv-square-btn[data-state="${state}"]`).count();
+  {
+    const p = await open('', { storage: { adv_state_v1: hardRecord() }, reduced: true });
+    await openMap(p, 'pf');
+    check('切り替え: 森は3つ・開いていない2つは鍵', await p.page.locator('.adv-tier').count() === 3 && await p.page.locator('.adv-tier[aria-disabled="true"]').count() === 2);
+    check('切り替え: 開く条件の1行', (await wordsOf(p, '.adv-tiers-lock')).includes(`ステージ${STATE.URA_OPEN_AT - 1}を クリアすると ハードが ひらくよ`), await wordsOf(p, '.adv-tiers-lock'));
+    await pick(p, '鬼ハード');
+    check('切り替え: 閉じている物は押しても変わらず、条件を言う', await tierOf(p) === 'stage' && (await wordsOf(p, '.adv-toast')).includes(`ハードの ステージ${STATE.ONI_OPEN_AT}`), await wordsOf(p, '.adv-toast'));
+    await openMap(p, 'mul');
+    check('切り替え: 森のほかの国は2つ', await p.page.locator('.adv-tier').count() === 2);
+    await p.page.evaluate(() => window.ADV_APP.go('home'));
+    check('ホーム: 開いていない時は ハードの★を出さない', await p.page.locator('.adv-land-tiers').count() === 0);
+    check('切り替え（閉）: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  {
+    const p = await open('', { storage: { adv_state_v1: hardRecord(...ONI) }, reduced: true, init: STUB_PLAY });
+    check('ホーム: ハードの★（まだ1回も終えていない鬼ハードは出さない）', (await p.page.locator('.adv-land-tiers').allTextContents()).join() === 'ハード4', await p.page.locator('.adv-land-tiers').allTextContents());
+    await openMap(p, 'pf');
+    await p.page.locator('.adv-tier[data-tier="ura"]').click();
+    check('ハードの地図: クリア2・開いている1・とじている5', await tierOf(p) === 'ura' && await squares(p, 'done') === 2 && await squares(p, 'open') === 1 && await squares(p, 'locked') === 5);
+    check('ハードの地図: ★は ハードの物', (await wordsOf(p, '.adv-head-stars')).includes('4/24'), await wordsOf(p, '.adv-head-stars'));
+    check('ハードの地図: 押した切り替えに フォーカスが残る', await p.page.evaluate(() => document.activeElement.dataset.tier) === 'ura');
+    await p.page.locator('.adv-square[data-stage="3"] button').click();
+    const sheet = await p.page.locator('dialog').innerText(), rule = CORE.stageRule({ mode: 'ura', land: 'pf', stage: 3 });
+    check('ハードの窓: 決まりの数・ヒントつきと ちからだめしは無い', sheet.includes('ハード ステージ3') && sheet.includes(`${rule.total}問中 ${rule.needFirst}問 いっぱつで クリア`) && !/ちからだめし|ヒントつき|null|undefined/.test(sheet), sheet);
+    await checkPage(p, 'ハードの窓');
+    await p.page.keyboard.press('Escape');
+    await p.page.locator('.adv-square[data-stage="6"] button').click();
+    check('ハードの窓: とじているマスに ちからだめしは無い', !/ちからだめし/.test(await p.page.locator('dialog').innerText()) && await p.page.locator('dialog .adv-btn--main').count() === 0);
+    await p.page.keyboard.press('Escape');
+    await p.page.locator('.adv-tier[data-tier="oni"]').click();
+    await p.page.locator('.adv-square[data-stage="1"] button').click();
+    const oni = await p.page.locator('dialog').innerText(), life = CORE.stageRule({ mode: 'oni', land: 'pf', stage: 1 });
+    check('鬼ハードの窓: 問題の数と いのち', oni.includes(`${life.total}問 ぜんぶ ときぬくと クリア`) && oni.includes(`いのちは ${life.lives}こ`) && !/null|undefined/.test(oni), oni);
+    await p.page.keyboard.press('Escape');
+    await reload(p);
+    check('切り替え: 再読み込みで残る', await viewOf(p) === 'map' && await tierOf(p) === 'oni');
+    await openMap(p, 'mul');
+    check('切り替え: 鬼ハードの無い国では ふつう', await tierOf(p) === 'stage');
+    await openMap(p, 'pf');
+    check('切り替え: 森へ戻ると 鬼ハード', await tierOf(p) === 'oni');
+    await p.page.evaluate(() => window.ADV_APP.go('map', { land: 'pf', trial: true }));
+    check('ちからだめしの案内は ふつうの地図', await tierOf(p) === 'stage');
+    await openMap(p, 'pf');
+    await p.page.locator('.adv-square[data-stage="1"] button').click();
+    await p.page.locator('dialog').getByRole('button', { name: 'はじめる' }).click();
+    await waitView(p, 'play');
+    check('鬼ハードの窓: はじめる の行き先', same(await p.page.evaluate(() => window.played), [{ mode: 'oni', land: 'pf', stage: 1 }]), await p.page.evaluate(() => window.played));
+    await p.page.evaluate(() => window.ADV_APP.startOver());
+    check('切り替え: 最初からにすると消える', await p.page.evaluate(() => localStorage.getItem('advcfg_tier')) === null);
+    await openMap(p, 'pf');
+    check('切り替え: 最初からの後は ふつう', await tierOf(p) === 'stage');
+    check('切り替え（開）: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  // まだ何も開いていない地図（はじめての子が見る形）と、ハードを見ていても「つぎへ」は ふつう
+  for (const size of [{ width: 375, height: 812 }, TINY, { width: 320, height: 640, fontScale: 2 }]) {
+    const p = await open('', { ...size, storage: { adv_state_v1: hardRecord() }, reduced: true });
+    await openMap(p, 'pf');
+    await checkPage(p, `切り替え（閉） ${size.width}×${size.height}${size.fontScale ? ' 文字200%' : ''}`);
+    await p.close();
+  }
+  {
+    const p = await open('', { storage: { adv_state_v1: hardRecord(...URA), advcfg_tier: 'ura' }, reduced: true, init: STUB_PLAY });
+    await p.page.locator('.adv-btn--main').first().click();
+    await waitView(p, 'play');
+    check('ハードを見ていても、ホームの主ボタンは ふつうのステージ', (await p.page.evaluate(() => window.played))[0].mode === 'stage', await p.page.evaluate(() => window.played));
+    await p.close();
+  }
+  {
+    const p = await open('', { storage: { adv_state_v1: hardRecord(...URA) }, reduced: true });
+    await openMap(p, 'pf');
+    check('切り替え: 鬼ハードだけ鍵の時も、何がひらくかを言う', (await wordsOf(p, '.adv-tiers-lock')).includes(`ハードの ステージ${STATE.ONI_OPEN_AT}を クリアすると 鬼ハードが ひらくよ`), await wordsOf(p, '.adv-tiers-lock'));
+    await p.close();
+    const big = await open('', { width: 320, height: 640, fontScale: 2, storage: { adv_state_v1: hardRecord(...ONI, ['oni', 'pf', 1]) }, reduced: true });
+    await checkPage(big, 'ホーム ハードと鬼ハードの★ 文字200%');
+    const chips = await big.page.locator('.adv-land-tiers > span').evaluateAll(l => l.map(e => [e.textContent, Math.round(e.getBoundingClientRect().right), Math.round(e.closest('.adv-lands').getBoundingClientRect().right)]));
+    check('ホーム ★の札 文字200%: 2つとも国の行の中', chips.length === 2 && chips.every(([, right, edge]) => right <= edge), chips);
+    await big.close();
+  }
+  // 端末に残した値だけで決まる。知らない値・閉じている物は ふつうに戻す
+  for (const [kept, list, want] of [['ura', URA, 'ura'], ['oni', URA, 'stage'], ['constructor', ONI, 'stage'], ['', ONI, 'stage']]) {
+    const p = await open('', { storage: { adv_state_v1: hardRecord(...list), advcfg_tier: kept }, reduced: true });
+    await openMap(p, 'pf');
+    check(`切り替え: 残した値「${kept}」→ ${want}`, await tierOf(p) === want && p.log.errors.length === 0, [await tierOf(p), p.log.errors]);
+    await p.close();
+  }
+  // 新しい知らせの札と帯が、全部止まらずに出る
+  {
+    const p = await open('#demo=home-rich', { reduced: true });
+    const said = await p.page.evaluate(async () => {
+      const list = [{ what: 'ura', land: 'dl' }, { what: 'uraStage', land: 'pf', stage: 8 }, { what: 'oni', land: 'pf' }, { what: 'oniStage', land: 'pf', stage: 3 }, { what: 'speedOni', rival: 2 }].map(r => ({ type: 'unlock', ...r }));
+      const out = [];
+      for (const r of list) {
+        const end = window.ADV_APP.celebrate([r]);
+        await new Promise(f => setTimeout(f, 200));
+        out.push([...document.querySelectorAll('.adv-cel')].map(x => x.getAttribute('aria-label')).join());
+        window.ADV_APP.go('home');
+        await end;
+      }
+      return out;
+    });
+    const want = ['分配の塔の ハードが ひらいたよ', 'ハード ボスが ひらいたよ', '鬼ハード', '鬼ハード ステージ3が ひらいたよ', '「鬼」が ひらいたよ'];
+    check('ハードの知らせ: 5つとも出る', want.every((w, i) => said[i].includes(w)) && !/undefined/.test(said.join()), said);
+    check('ハードの知らせ: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  for (const size of [...SHORT, TINY]) for (const scene of ['map-ura', 'map-oni']) {
+    const p = await open(`#demo=${scene}&still=1`, size);
+    await checkPage(p, `${scene} ${size.width}×${size.height}`);
+    const out = await inView(p.page, ['.adv-tier']);
+    check(`${scene} ${size.width}×${size.height}: 切り替えがスクロールなしで見える`, out.length === 0, out);
     await p.close();
   }
 });

@@ -140,6 +140,28 @@
           Object.entries(s.stats[l]).sort((a, b) => a[0] - b[0]).map(([d, c]) => [`段${d}`, `${c.n}問`, rateText(c)]))])) : null);
   }
 
+  // ハード・鬼ハード・対戦の「鬼」の記録。終えた回数は、届かなかった回も数える
+  function hardStats({ tiers }) {
+    const row = (name, l, t) => [[name + ' ', h('span', { class: 'adv-chunk' }, landName(l))], ...(t.open || t.plays ? [`${t.plays}回`, `${t.cleared}/${root.ADV_CORE.RULES.STAGES}`, `${t.stars}/${t.starsMax}`] : ['—', '—', '—'])];
+    const open = tiers.speedOni.filter(r => r.open).length, sum = key => tiers.speedOni.reduce((n, r) => n + r[key], 0), played = sum('wins') + sum('losses');
+    return h('section', {},
+      h('h2', {}, 'ハードと鬼ハードの記録'),
+      table('ハードと鬼ハードの、終えた回数・クリアしたステージ・★', ['遊び方', '終えた回数', 'クリア', '★'],
+        [...LANDS.map(l => row('ハード', l, tiers.ura[l])), row('鬼ハード', 'pf', tiers.oni.pf)], 'adv-tbl--hard'),
+      h('p', { class: 'adv-note' }, '「—」は、まだ開いていない遊び方です。'),
+      h('p', {}, !open && !played ? '素数スピードの「鬼」は、まだ開いていません。' : !played ? `素数スピードの「鬼」は、まだ対戦していません（いま選べる相手 ${open}人）。` : `素数スピードの「鬼」は、${played}回対戦して${sum('wins')}回勝ちました（勝った相手 ${tiers.speedOni.filter(r => r.wins > 0).length}人・いま選べる相手 ${open}人）。`));
+  }
+  function hardRules() {
+    const { stageRule, RULES } = root.ADV_CORE, { URA_OPEN_AT, ONI_OPEN_AT } = root.ADV_STATE;
+    const rule = (mode, land, stage) => stageRule({ mode, land, stage, level: 1 }), last = RULES.BOSS_STAGE, need = r => `${r.total}問中${r.needFirst}問`;
+    const lives = [...new Set(Array.from({ length: last }, (_, i) => rule('oni', 'pf', i + 1).lives))].join('・');
+    return [
+      h('p', {}, `慣れた子のための、任意の遊び方です。「ハード」は、その国のステージ${URA_OPEN_AT - 1}をクリアすると開きます。問題が難しくなり、クリアに要る「いっぱつ」も増え、ステージでは解き方を見るとクリアになりません。`),
+      h('p', {}, `要る「いっぱつ」は、${LANDS.map(l => `${landName(l)}が${need(rule('ura', l, 1))}`).join('、')}です。ボスは、どの国も${need(rule('ura', 'pf', last))}です。`),
+      h('p', {}, `「鬼ハード」は${landName('pf')}だけで、ハードのステージ${ONI_OPEN_AT}をクリアすると開きます。全部の問題を解ききるとクリアです。1回まちがえるごとに「いのち」（ステージの番号が進むほど少なく、${lives}こ）が1つ減り、無くなると終わります。なかなかクリアできない難しさにしてあります。`),
+      h('p', {}, '届かなくても、ふつうのステージの記録やすすめ方は変わりません。')];
+  }
+
   function dailyRecord(s, today) {
     const S = root.ADV_STATE;
     const days = Array.from({ length: 14 }, (_, i) => S.addDays(today, -i)).map(day => ({ day, ...(own(s.days, day) || { solved: 0, first: 0, ms: 0 }) }));
@@ -378,6 +400,7 @@
   const speedRules = SPEED => [
     h('p', {}, '相手は、後に出てくるほど強くなります。対戦の前に「やさしめ・ふつう・つよめ」から強さを選べます。経験値は、勝った時だけ入ります。'),
     h('p', {}, `押しまちがえると（おてつき）、${SPEED.FREEZE_MS / 1000}秒休みになり、自分のかけら${SPEED.MISS_GIFT}こが相手にわたります。「とめる」は${SPEED.PAUSE_FREE}回までは何も動かず、その後は止めるたびに相手に${SPEED.PAUSE_COST}こ入ります。`),
+    h('p', {}, '1度勝った相手とは、「鬼」の強さでも対戦できます。つよめよりさらに速い相手です。'),
     h('p', {}, 'ひとりで遊ぶ時は、取った数に応じて経験値が入ります。おてつきと「とめる」では、取った数が同じだけ減ります。')];
 
   function rulesForParents() {
@@ -392,6 +415,7 @@
           h('p', {}, '問題の段（難しさ）が上がるほど、1問の経験値も多くなります。')]),
         rule('クリアの決まり', clearRules()),
         rule('続けて届かない時', stuckRules()),
+        rule('ハードと鬼ハード', hardRules()),
         rule('むげんの塔', towerRules()),
         SPEED ? rule('素数スピード', speedRules(SPEED)) : null,   // 対戦の部品だけ読めなかった時も、ここは開ける
         rule('リベンジ', h('p', {}, `まちがえた問題を、1回に${again}問まで解き直します。${again}問とも「いっぱつ」の時だけ経験値が入り、1日${RULES.REVIEW_XP_RUNS_PER_DAY}回までです。その後も練習はできます。`)),
@@ -407,7 +431,7 @@
         h('p', { class: 'adv-lead' }, `${s.name || 'お子さん'}は、いまレベル${sum.level}（${sum.rank}）。続けている日数は ${count}日、いちばん長くて ${best}日です。お休み券は ${tickets}枚あります。`),
         h('div', { class: 'adv-parent-cols' },
           h('div', {}, dailyRecord(s, sum.day), weakPoints(sum.weak, sum.day)),
-          h('div', {}, landStats(s),
+          h('div', {}, landStats(s), hardStats(sum),
             h('section', {},
               h('h2', {}, '遊ぶ量'),
               choices({

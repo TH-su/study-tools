@@ -6,6 +6,7 @@
 //
 // ■ 公開する物
 // RIVALS[0..7]  {base, jitter, miss, dMin, dMax, hints}  反応の基準ms・ばらつき・おてつきの率・出る数の段の幅・体の印（つの・しっぽ・星）を出す相手か
+// ONI_BASE[0..7]  強さ「鬼」の時の、相手ごとの反応の基準ms（どの相手も「つよめ」の 0.75倍より速い。1人目の鬼は「つよめ」の4〜5人目なみ）
 // GOAL / LIMIT_MS{vs,solo} / COUNT_MS / RESUME_COUNT_MS / GAP_MS / FREEZE_MS / GRACE_MS / MIN_REACTION_MS / MISS_GIFT_EVERY / MISS_GIFT / DOUBLE_TAP_MS / PAUSE_FREE / PAUSE_COST   決まりの値
 //   PAUSE_FREE       「とめる」が、ただで使える回数（1）。次からは、止めるたびに相手に PAUSE_COST こ（2）入る（ひとりの時は、自分の分が減る。0より下がらない）。
 //                    数を見て止め、かんたんな数が出るまで引き直すのを防ぐため。はじめの秒読み（まだ数を見ていない）で止めた分は数えない
@@ -18,7 +19,7 @@
 // 出る数には、同じ素数で3回以上続けて割れる数（8・24・54 など）は無い。7・8人目（ひとりの段7・8）は core の問題から、左のキーから順に押すだけで得をする数（36・60 など）も除いて出す
 // 1〜6人目（ひとりの段1〜6）は、EVEN_MIX の割合で出す（キーと「素数だ！」を決まった順に押すだけでは勝てない）
 //
-// speedInit({mode:'vs', rival:0..7, strength:'easy'|'normal'|'hard', seed}, deps?) → state
+// speedInit({mode:'vs', rival:0..7, strength:'easy'|'normal'|'hard'|'oni', seed}, deps?) → state
 // speedInit({mode:'solo', level:1..8, seed}, deps?) → state      phase は count（start が来るまで時間は進まない）
 //
 // speedStep(state, event, deps?) → {state, fx:[…], cpu:'replan'|null}
@@ -48,7 +49,8 @@
 //
 // speedCpuPlan(state, deps?) → {delay, action:{type:'tap',p}|{type:'declare'}, step} | null
 //   反応 ＝ 基準ms × 素数の倍率 × 強さ（easy 1.3・normal 1.0・hard 0.8）× 手かげん × ばらつき（最小 350ms）
-//   手かげん（hard では無し）は、コンピュータが3こ以上リードで 1.15、5こ以上で 1.3
+//   鬼（oni）は、基準が ONI_BASE、おてつきなし、ばらつきは相手の値の半分。出る数とキーは、ほかの強さと同じ
+//   手かげん（hard・oni では無し）は、コンピュータが3こ以上リードで 1.15、5こ以上で 1.3
 //   素数の倍率は、いちばん小さい割れる素数が 2・5 → 0.7／3 → 1.0／7 → 1.8／11 → 2.2／13以上 → 2.6。
 //   残りが素数の時は 2.6（ただし残りが 2・3・5・7 なら、その素数の倍率のまま）
 //   delay は state の最後の出来事の時刻からの ms。speedStep のすぐ後に呼ぶ。打つ手が無い時（play 以外・solo）は null＝何も予約しない
@@ -64,9 +66,11 @@
 //   advice は 'easier'（4こ以上の差で負けた）・'harder'（6こ以上の差で勝った）・null。今の強さは見ない
 //
 // suggestStrength(record) → 'easy'|'normal'|'hard'   勧める強さ。record は state.speed.rivals[i]（まだ無ければ undefined でよい）
-//   勝ちが無い → easy ／ やさしめで勝った（どの強さで勝ったか分からない時も）→ normal ／ ふつう以上で勝った → hard
+//   勝ちが無い → easy ／ やさしめで勝った（どの強さで勝ったか分からない時も）→ normal ／ ふつう以上で勝った → hard（oni は勧めない）
 //
-// speedXp({mode, rival, shards, won, firstWin, replayHalf}) → 経験値（整数）。vs は勝った時だけで、負けは 0
+// speedXp({mode, rival, shards, won, firstWin, replayHalf, strength}) → 経験値（整数）。vs は勝った時だけで、負けは 0
+//   strength が 'oni' の時は、同じ式の 1.5倍（初勝利の 50 も掛ける前に足す）。replayHalf はほかの強さと同じ半分（端数は切り捨て）。
+//     鬼には★が無いので、いつ半分にするかは勝った回数で決める（state の ONI_HALF_WINS）
 (function (root) {
   'use strict';
 
@@ -94,7 +98,10 @@
     { base: 1440, jitter: 0.15, miss: 0.03, dMin: 6, dMax: 8, hints: false },
     { base: 1290, jitter: 0.12, miss: 0.02, dMin: 7, dMax: 9, hints: false },
   ].map(Object.freeze));
-  const STRENGTH = Object.freeze({ easy: 1.3, normal: 1.0, hard: 0.8 });
+  const STRENGTH = Object.freeze({ easy: 1.3, normal: 1.0, hard: 0.8, oni: 1.0 });
+  // 強さ「鬼」の時の、相手ごとの反応の基準ms（base の代わり）。どの相手も「つよめ」の 0.75倍より速い。前の方の相手ほど差を大きくして、1人目から わり算の要る相手にする。勝率は tests/hard-rates.mjs の表で確かめる
+  const ONI_BASE = Object.freeze([1600, 1560, 1380, 1220, 1080, 960, 860, 774]);
+  const ONI_XP_MUL = 1.5;
   // 人が解く時の手間に合わせた、反応の倍率（いちばん小さい割れる素数で決める）
   const FACTOR_WEIGHT = Object.freeze({ 2: 0.7, 3: 1.0, 5: 0.7, 7: 1.8, 11: 2.2 });
   const HARD_WEIGHT = 2.6;   // 13以上と、残りが素数の時
@@ -400,13 +407,18 @@
     return wrong.length ? { type: 'tap', p: pick(wrong, rng) } : { type: 'declare' };
   }
   function mercy(s) {
-    if (s.strength === 'hard') return 1;
+    if (s.strength === 'hard' || s.strength === 'oni') return 1;
     const row = MERCY.find(([lead]) => s.points.cpu - s.points.me >= lead);
     return row ? row[1] : 1;
   }
+  // 鬼は、おてつきをせず、ばらつきが半分で、反応の基準が専用の表になる。出る数とキーは同じ
+  function opponentOf(s) {
+    const rival = RIVALS[s.rival];
+    return s.strength === 'oni' ? { base: ONI_BASE[s.rival], jitter: rival.jitter / 2, miss: 0 } : rival;
+  }
   function speedCpuPlan(s, deps) {
     if (s.mode !== 'vs' || s.phase !== 'play') return null;
-    const C = core(deps), rival = RIVALS[s.rival];
+    const C = core(deps), rival = opponentOf(s);
     const rng = rngFor(s.seed, CPU, s.cpuTurn, C);
     const prime = C.isPrime(s.rem);
     const p = C.smallestFactor(s.rem);
@@ -469,16 +481,16 @@
     if (!record || !(record.wins > 0)) return 'easy';
     return record.beat === 'normal' || record.beat === 'hard' ? 'hard' : 'normal';
   }
-  function speedXp({ mode, rival, shards, won, firstWin, replayHalf }) {
+  function speedXp({ mode, rival, shards, won, firstWin, replayHalf, strength }) {
     if (mode === 'solo') return Math.min(SOLO_XP_MAX, shards * 2);
     needRival(rival);
     if (!won) return 0;   // 負けても入ると、数を見ない連打だけでレベルが上がる
     const total = shards * (4 + 2 * (rival + 1)) + 30 + (firstWin ? 50 : 0);
-    return replayHalf ? total / 2 : total;   // total はいつも偶数
+    return Math.floor(total * (strength === 'oni' ? ONI_XP_MUL : 1) * (replayHalf ? 0.5 : 1));
   }
 
   const api = {
-    RIVALS, GOAL, LIMIT_MS, COUNT_MS, RESUME_COUNT_MS, GAP_MS, FREEZE_MS, GRACE_MS, MIN_REACTION_MS, MISS_GIFT_EVERY, MISS_GIFT, DOUBLE_TAP_MS, PAUSE_FREE, PAUSE_COST,
+    RIVALS, ONI_BASE, GOAL, LIMIT_MS, COUNT_MS, RESUME_COUNT_MS, GAP_MS, FREEZE_MS, GRACE_MS, MIN_REACTION_MS, MISS_GIFT_EVERY, MISS_GIFT, DOUBLE_TAP_MS, PAUSE_FREE, PAUSE_COST,
     speedInit, speedStep, speedCpuPlan, speedView, speedResult, suggestStrength, speedXp,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

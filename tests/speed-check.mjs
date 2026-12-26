@@ -9,6 +9,7 @@ import { runChecks, SIZES, SHORT, TINY } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const STORE = require('../adventure-store.js'), CORE = require('../adventure-core.js'), SPEED = require('../adventure-speed.js');
+const STATE = require('../adventure-state.js');
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const SCENES = ['speed-select', 'speed-lock', 'speed-match', 'speed-pause', 'speed-result', 'speed-lose'];
 const SEED = Number(process.env.SEED || 20261226);
@@ -909,6 +910,102 @@ await runChecks(async ({ open, check, checkPage, shot, inView, measure, settled 
     check('動く1戦: 勝って結果へ', (await text(p, 'h1')).startsWith('やった！'));
     check('動く1戦: 飛んだ絵が残らない', await p.page.locator('.adv-sp-fly, .adv-sp-mark, .adv-sp-loot').count() === 0);
     check('動く1戦: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+
+  /* ---------- 強さ「鬼」 ---------- */
+  const ONI_SCENES = ['speed-oni', 'speed-oni-match', 'speed-oni-result', 'speed-oni-lose'];
+  for (const scene of ONI_SCENES) {
+    for (const width of SIZES) for (const theme of ['day', 'night']) {
+      const name = `${scene} ${width} ${theme}`, p = await open(`#demo=${scene}&still=1${theme === 'night' ? '&theme=night' : ''}`, { width, height: width === 1280 ? 800 : 812, dark: theme === 'night', storage: { pf_x: '1' } });
+      await checkPage(p, name);
+      check(name + ': 保存に何も書かない', await p.page.evaluate(() => JSON.stringify(Object.entries(localStorage))) === '[["pf_x","1"]]');
+      await snap(p, name.replace(/ /g, '-'));
+      await p.close();
+    }
+    const large = await open(`#demo=${scene}&still=1`, { width: 320, fontScale: 2 });
+    await checkPage(large, `${scene} 文字200%`);
+    await large.close();
+    for (const size of [...SHORT, TINY]) {
+      const p = await open(`#demo=${scene}&still=1`, size), out = await inView(p.page, scene === 'speed-oni-match' ? PLAY_PARTS : scene === 'speed-oni' ? ['.adv-btn--main', '.adv-sp-level'] : ['.adv-btn--main']);
+      check(`${scene} ${size.width}×${size.height}: 押す物が画面の中`, out.length === 0, out);
+      await p.close();
+    }
+  }
+  // まだ1ども かっていない時（鍵と条件の1行が出ている形）
+  for (const size of [...SHORT, TINY, { width: 320, height: 640, fontScale: 2 }]) {
+    const p = await open('', { ...size, storage: record(), reduced: true }), name = `鬼が とじている ${size.width}×${size.height}${size.fontScale ? ' 文字200%' : ''}`;
+    await checkPage(p, name);
+    const out = size.fontScale ? [] : await inView(p.page, ['.adv-btn--main', '.adv-sp-level']);
+    check(name + ': 押す物が画面の中', out.length === 0, out);
+    await p.close();
+  }
+  const oniLevel = p => p.page.locator('.adv-sp-level[data-level="oni"]');
+  {
+    const p = await open('', { init: clock(), storage: record(), reduced: true });
+    check('鬼: 1ども かっていない相手では とじていて、条件を言う', await oniLevel(p).getAttribute('aria-disabled') === 'true' && await text(p, '.adv-sp-level-note') === '「鬼」は、1ど かつと ひらくよ');
+    await oniLevel(p).click({ force: true });   // 鍵の付いた物も押す
+    check('鬼: とじている時は えらべない', await oniLevel(p).getAttribute('aria-pressed') === 'false');
+    await button(p, 'もちたと たいけつ').click();
+    await winMatch(p, byMouse(p));
+    await go(p, 2000);
+    check('鬼: はじめて かった後の結果が出る', await text(p, 'h1') === 'やった！ もちたに かった！');
+    let said = '';
+    for (let i = 0; i < 40; i++) {
+      await go(p, 400);
+      said += await p.page.evaluate(() => [...document.querySelectorAll('.adv-cel')].map(x => x.textContent).join());
+      const more = p.page.locator('.adv-cel .adv-btn--main');
+      if (await more.count()) await more.click();
+    }
+    check('鬼: ひらいた知らせが出る', said.includes('もちたの「鬼」が ひらいたよ') && !/undefined/.test(said), said.slice(0, 400));
+    check('鬼: 知らせまで エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  for (const won of [true, false]) {
+    const name = `鬼に ${won ? 'かった' : 'まけた'}`, p = await open('', { init: `${clock()} (${leadCpu})();`, storage: record({ wins: [0], stars: 3 }), reduced: true });
+    await p.page.locator('.adv-sp-tile').first().click();
+    check(name + ': えらぶ前は「はんぶん」がある', await p.page.locator('.adv-sp-half').isVisible());
+    await oniLevel(p).click();
+    check(name + ': 鬼では「はんぶん」を出さない', await oniLevel(p).getAttribute('aria-pressed') === 'true' && await p.page.locator('.adv-sp-half').isHidden());
+    const before = await saved(p);
+    await button(p, 'もちたと たいけつ').click();
+    if (won) await winMatch(p, byKeyboard(p)); else { await cpuDoes(p, 'take'); await go(p, 95000); await go(p, 3000); await cpuDoes(p, 'wait'); }
+    await go(p, 2000);
+    const s = await saved(p), got = s.tiers.speedOni[0];
+    check(name + ': 強さを記録へ渡す', await p.page.evaluate(() => window.sent[0].strength) === 'oni');
+    check(name + ': 鬼の記録だけが増え、ふつうの記録は同じ', got.wins === (won ? 1 : 0) && got.losses === (won ? 0 : 1) && JSON.stringify(s.speed) === JSON.stringify(before.speed), [got, s.speed.rivals]);
+    check(name + ': 主ボタンは もういちど（鬼）・弱い強さをすすめない', await text(p, '.adv-btn--main') === 'もういちど（鬼）' && !/やさしめ|つよめに/.test(await text(p, '.adv-sp-end')), await text(p, '.adv-sp-end'));
+    check(name + ': 見出し', won ? await text(p, 'h1') === '鬼の もちたに かった！！' && await p.page.locator('.adv-sp-end-oni').count() === 1 : !/まけ|ざんねん/.test(await text(p, '.adv-sp-end')), await text(p, 'h1'));
+    check(name + ': 経験値', won ? s.xp > before.xp && (await text(p, '.adv-sp-gain')).includes(`＋${s.xp - before.xp}`) : s.xp === before.xp, [before.xp, s.xp]);
+    await checkPage(p, name + ' 結果');
+    await closeParty(p);
+    await p.page.locator('.adv-btn--main').click();
+    await go(p, 3050);
+    check(name + ': もういちども 鬼', await p.page.locator('.adv-sp-match').getAttribute('data-tier') === 'oni');
+    await p.page.evaluate(() => window.ADV_APP.go('home'));
+    await p.page.evaluate(() => window.ADV_APP.go('speed'));
+    check(name + ': 相手の札の印', (await p.page.locator('.adv-sp-tile').first().getAttribute('aria-label')).includes('鬼にも かった') === won);
+    check(name + ': エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  // 鬼に決まった回数かった相手は、鬼の経験値も はんぶん（その1行）。回数は記録の部品が持つ
+  for (const extra of STATE.ONI_HALF_WINS ? [-1, 0] : []) {
+    const base = JSON.parse(record({ wins: [0], stars: 1 }).adv_state_v1), wins = STATE.ONI_HALF_WINS + extra;
+    let s = base;
+    for (let i = 0; i < wins; i++) s = STATE.applyEvent(s, { type: 'speedEnd', eid: 'oni:' + i, mode: 'vs', rival: 0, strength: 'oni', shards: 10, won: true, stars: 0, ms: 1000 }, Date.now()).state;
+    const p = await open('', { storage: { adv_state_v1: JSON.stringify(s) }, reduced: true });
+    await p.page.evaluate(() => window.ADV_APP.go('speed'));
+    await p.page.locator('.adv-sp-tile').first().click();
+    check(`鬼に ${wins}回: ふつうの強さでは はんぶんを言わない`, await p.page.locator('.adv-sp-half:visible').count() === 0);
+    await oniLevel(p).click();
+    const line = await p.page.locator('.adv-sp-half:visible').allTextContents();
+    check(`鬼に ${wins}回: はんぶんの文`, extra < 0 ? line.length === 0 : line.join() === `鬼に ${STATE.ONI_HALF_WINS}かい かった あいては けいけんち はんぶん`, line);
+    await p.close();
+  }
+  for (const [width, fontScale] of [[320, 1], [375, 1], [320, 2]]) {
+    const p = await open('#demo=speed-oni-result&still=1', { width, height: 640, fontScale });
+    const rows = await p.page.locator('.adv-sp-chunk').evaluate(e => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size; });
+    check(`鬼に かった しるしの文 ${width} 文字${fontScale * 100}%: 1字だけで折れない`, rows <= fontScale, rows);
     await p.close();
   }
 });
