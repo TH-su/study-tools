@@ -1,4 +1,4 @@
-// 図鑑・むげんの塔の入口・せってい・おうちの方へ（書き出し・読み込み・やり直し）。殻の口は adventure-app.js の頭のコメント。
+// 図鑑・むげんの塔の入口・せってい・おうちの方へ（クラウド保存・書き出し・読み込み・やり直し）。殻の口は adventure-app.js の頭のコメント。
 // 記録の部品（ADV_STATE など）には画面を開いた時に初めて触る（部品が1つ欠けても、読み込みでは落ちない）。
 // 端末に置くのは advcfg_zukan だけ: { tab: 開いていた種類, seen: { 種類: [番号…] } }。番号は素数の数・札の並びの番号など。名前や記録は置かない。
 (function (root) {
@@ -206,6 +206,111 @@
     return '';
   }
 
+  /* ---------- おうちの方へ: クラウド保存 ---------- */
+  const CLOUD_ABOUT = '学習の記録を、この端末とクラウド（ご家庭の Google スプレッドシート）に保存しています。名前と設定は送りません。';
+  const CLOUD_STATES = {
+    idle: 'まだ保存する記録がありません', busy: '送信中…', wait: '送信待ち（端末には保存済み）', err: 'つながりません（端末には保存済み・あとで自動で送り直します）',
+    token: '合言葉が合いません。専用リンクを開き直してください', newer: '新しい版の記録がクラウドにあります。この画面を読み込み直してください',
+    broken: 'クラウドの記録が読めません', bad: 'クラウドの記録が読めません', size: '記録が大きすぎて送れません', full: 'この端末の保存がいっぱいで、取り込めません', conflict: ''
+  };
+  function cloudText({ kind, at }) {
+    if (kind !== 'ok') return CLOUD_STATES[kind];
+    const d = new Date(at);
+    return at ? `保存済み（${d.getHours()}時${String(d.getMinutes()).padStart(2, '0')}分）` : '保存済み';
+  }
+  const CLOUD_ERRORS = {
+    conflict: 'クラウドの記録が、その間に新しくなりました。もう一度選んでください。',
+    err: 'つながらなかったので、まだ選べていません。少し待ってから、もう一度選んでください。',
+    ...Object.fromEntries(['full', 'newer', 'invalid'].map(k => [k, REPLACE_ERRORS[k] + KEPT]))
+  };
+  // place は「記録の置き場所」の1行目。設定がある間だけ、クラウドにも保存している事を書く。
+  // 部品は1度だけ作り、状態が変わったら出し入れする（貼っている途中の文字とフォーカスを失わない）
+  function cloudPanel(box, place) {
+    const { cloud } = A, atHome = place.textContent;
+    let working = false;
+    const button = (text, onclick) => h('button', { class: 'adv-btn', onclick }, text);
+    const title = h('h2', { tabindex: '-1' }, 'クラウド保存');
+    const about = h('p'), state = h('p', { class: 'adv-sync-state', role: 'status' });
+    const wrong = h('p', { class: 'adv-sync-wrong', 'data-land': 'mul', role: 'alert', hidden: true });
+    const tell = text => { wrong.textContent = text; wrong.hidden = !text; };
+
+    const field = h('input', { id: 'adv-sync-link', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', onkeydown: e => { if (e.key === 'Enter' && !e.isComposing && !e.repeat) take(); } });
+    const linkBox = h('div', { class: 'adv-text' }, h('label', { for: 'adv-sync-link' }, '専用リンクを貼り付ける'), field, button('設定する', () => take()));
+    function take() {
+      const text = field.value.trim();
+      if (!text) { field.focus(); return; }
+      field.value = '';   // 合言葉の入った文字を、画面に残さない
+      tell('');
+      if (cloud.link(text)) title.focus();
+      draw();
+    }
+
+    const mine = h('span'), other = h('span');
+    const apart = h('div', { class: 'adv-sync-apart' },
+      h('p', { class: 'adv-sync-state' }, 'この端末の記録と、クラウドの記録が食い違っています。続ける方を選んでください。選ばなかった方は、下の「前の記録」に残ります。'),
+      h('p', { class: 'adv-swap' }, h('span', {}, h('b', {}, 'この端末の記録'), mine), h('span', {}, h('b', {}, 'クラウドの記録'), other)),
+      h('div', { class: 'adv-acts' },
+        button('この端末の記録で続ける', () => choose('device', 'この端末の記録で続けます')),
+        button('クラウドの記録で続ける', () => choose('cloud', 'クラウドの記録で続けます'))));
+    // 押した後の返事を待つ間に、2度押しても1回だけ
+    async function once(job) {
+      if (working) return;
+      working = true;
+      tell('');
+      try {
+        await job();
+      } finally {
+        working = false;
+      }
+      if (box.isConnected) draw();
+    }
+    const choose = (which, done) => once(async () => {
+      const { ok, problem } = await cloud.choose(which);
+      if (!ok) { tell(CLOUD_ERRORS[problem] || ''); return; }   // ほかの理由は、状態の行に出ている
+      A.toast(done);
+      if (box.isConnected) A.go(A.state().onboarded ? 'parent' : 'onboard');   // 「前の記録」の並びも新しくする
+    });
+    const rebuild = () => once(async () => {
+      if (!await A.ask({
+        title: 'クラウドを作り直しますか？', ok: '作り直す', cancel: 'やめる', danger: true,
+        body: h('span', { class: 'adv-swap' }, h('span', {}, 'クラウドにある読めない記録を、この端末の記録に置きかえます。'), h('span', {}, h('b', {}, 'この端末の記録'), digest(A.state())))
+      }) || !box.isConnected) return;
+      await cloud.repair();
+    });
+    const quit = () => once(async () => {
+      if (!await A.ask({
+        title: 'クラウド保存をやめますか？', ok: 'クラウド保存をやめる', cancel: '続ける',
+        body: 'この端末の記録はそのまま残ります。クラウドに保存した記録も消えません'
+      }) || !box.isConnected) return;
+      cloud.stop();
+      title.focus();
+    });
+
+    const fix = button('この端末の記録でクラウドを作り直す', rebuild), reload = button('読み込み直す', () => root.location.reload());
+    const now = button('今すぐ保存', () => once(() => cloud.syncNow()));
+    const acts = h('div', { class: 'adv-acts' }, fix, reload, now, button('クラウド保存をやめる', quit));
+
+    function draw() {
+      const on = cloud.configured(), s = cloud.status(), text = on ? cloudText(s) : '';
+      place.textContent = on ? CLOUD_ABOUT : atHome;
+      about.textContent = on ? CLOUD_ABOUT : '未設定：保護者の方が専用リンクを開くと、クラウドにも自動で保存されます。';
+      if (state.textContent !== text) state.textContent = text;
+      state.hidden = !text;
+      linkBox.hidden = on && s.kind !== 'token';
+      acts.hidden = !on;
+      fix.hidden = s.kind !== 'broken';
+      reload.hidden = s.kind !== 'newer';
+      now.hidden = ['conflict', 'newer'].includes(s.kind);
+      apart.hidden = !on || !s.conflict;
+      if (!s.conflict) return;
+      mine.textContent = digest(A.state());
+      other.textContent = digest(s.conflict.cloud);
+    }
+    cloud.watch(draw);
+    draw();
+    return h('section', { class: 'adv-sync' }, title, about, state, apart, wrong, acts, linkBox);
+  }
+
   function backupPanel(box) {
     const STORE = root.ADV_STORE;
     const message = h('p', { class: 'adv-msg', 'data-land': 'mul', role: 'alert', hidden: true });
@@ -403,6 +508,7 @@
   A.view('parent', {
     enter(box) {
       const s = A.state(), sum = A.summary(), { count, best, tickets } = sum.streak;
+      const place = h('li', {}, '記録は、この端末のこのブラウザの中だけにあります。外へは送りません。');
       box.append(pageHead('おうちの方へ', 'settings', 'せってい'), h('div', { class: 'adv-page adv-parent' },
         h('p', { class: 'adv-lead' }, `${s.name || 'お子さん'}は、いまレベル${sum.level}（${sum.rank}）。続けている日数は ${count}日、いちばん長くて ${best}日です。お休み券は ${tickets}枚あります。`),
         h('div', { class: 'adv-parent-cols' },
@@ -428,12 +534,12 @@
                 h('li', {}, '休んだ日は「お休み券」が連続日数を守ります。毎日でなくても大丈夫です。'))))),
         rulesForParents(),
         h('div', { class: 'adv-parent-cols' },
-          h('div', {}, backupPanel(box)),
+          h('div', {}, A.cloud.ready() ? cloudPanel(box, place) : null, backupPanel(box)),
           h('div', {},
             h('section', {},
               h('h2', {}, '記録の置き場所'),
               h('ul', { class: 'adv-dots-list' },
-                h('li', {}, '記録は、この端末のこのブラウザの中だけにあります。外へは送りません。'),
+                place,
                 h('li', {}, 'ホーム画面に置いたアイコンから開いた時と、Safari で開いた時は、別の記録になります。いつも同じ方から開いてください。'),
                 h('li', {}, 'しばらく開かないと、端末が記録を消すことがあります。ブラウザの履歴やデータを消した時も無くなります。'),
                 h('li', {}, 'ときどき書き出して、控えを残してください。')))))));
@@ -476,6 +582,8 @@
     for (const [kind, k] of Object.entries(KINDS)) desk.seen[kind] = new Set(k.owned(A.state()) || []);
     writeDesk(desk);
   }
+
+  A.onAdopt(rememberAll);
 
   /* ---------- 図鑑: 部品 ---------- */
   const newMark = named => h('span', { class: 'adv-new', 'aria-hidden': named ? 'true' : null }, 'NEW');
@@ -852,4 +960,11 @@
   });
   A.demoScene('settings', () => A.go('settings'));
   A.demoScene('parent', () => A.go('parent'));
+  // 長い画面の下の方にあるので、クラウド保存の所まで送ってから見せる
+  const showCloud = status => { A.cloud.show(status); A.go('parent'); doc.querySelector('.adv-sync').scrollIntoView(); };
+  A.demoScene('parent-sync', () => showCloud({ kind: 'ok', at: A.clock(), conflict: null }));
+  A.demoScene('parent-sync-conflict', () => {
+    const mine = A.state();
+    showCloud({ kind: 'conflict', at: null, conflict: { kind: 'fork', cloud: { ...A.demoState('new'), name: mine.name, xp: mine.xp + 340, days: mine.days } } });
+  });
 })(window);

@@ -5,6 +5,7 @@
 //
 // ■ 公開する物
 // newState(now, saveId, deps?) → state（形は下の newState のとおり。ステージの数と段の上限は core の RULES から読む）
+//   項目を足す・変える時は、adventure-sync.js の SHAPE（記録の形の番号）を1つ上げる（古い版の端末が、新しい項目の無い記録でクラウドを上書きしないように）
 // validateState(obj, deps?) → {ok, state, fatal, newer, fixed}
 //   ok     使える。state は形を直した新しい物（形の合わない項目は既定へ戻し、その場所の名前を fixed に並べる）
 //   fatal  全体が壊れている（オブジェクトでない・v が無い・xp が数でない）。newer は v>1。どちらも state は null

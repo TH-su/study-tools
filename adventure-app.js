@@ -80,6 +80,12 @@
 // onStartOver(fn)                              記録を最初からにした時に呼ぶ物の登録（画面のファイルが読まれた時に1回だけ）。画面が変わっても外れない。
 //     記録の外に置いた「もう見た」の印（あそびかた など）を、持ち主が自分で消すために使う
 // startOver()                                  登録した物を全部呼ぶ。記録を最初からにできた後に呼ぶ（見本では何もしない）
+// cloud                                        クラウド保存の窓口（中身は adventure-sync.js）。画面はこれだけを使い、ADV_SYNC を直に触らない。見本では通信も保存もしない
+//     ready() 部品が使えるか ／ configured() 設定があるか ／ status() ADV_SYNC の status と同じ形 ／ syncNow()・choose(which)・repair()・stop() も同じ
+//     link(文字) → 真偽    専用リンクを受けて、結果を toast で知らせる。受けられたら、すぐ1回合わせる
+//     watch(fn)            状態が変わった時に fn() を呼ぶ。画面が変わると外れる
+//     show(status)         見本だけ。決まった状態を見せる（例 {kind:'ok', at, conflict:null}）
+// onAdopt(fn)                                  クラウドの記録を取り込んだ後に呼ぶ物の登録（画面のファイルが読まれた時に1回だけ）。ことわざのデータが後から届いた時は、もう1度呼ぶ
 // clock()                                      今の時刻（ms）。見本では決まった日時から進む。Date.now() の代わりに使う（経過の時間は performance.now()）
 // onCover(fn)                                  「たてに してね」の案内が画面をおおった時に fn(true)、消えた時に fn(false) を呼ぶ。画面が変わると外れる。
 //     登録した時には呼ばないので、始める前に covered() も見る（はじめから横向きの時）
@@ -393,10 +399,11 @@
   }
 
   /* ---------- 画面に結び付くタイマーとキー ---------- */
-  let scope = null;   // {timers: 止める関数の集まり, keys: [Map…], guard: 離れてよいかを答える関数, covers: [横向きの案内の出入りを聞く関数…]}
-  const newScope = () => ({ timers: new Set(), keys: [], guard: null, covers: [] });
+  // {timers: 止める関数の集まり, keys: [Map…], guard: 離れてよいかを答える関数, covers: [横向きの案内の出入りを聞く関数…], clouds: [クラウド保存の状態を聞く関数…]}
+  const newScope = () => ({ timers: new Set(), keys: [], guard: null, covers: [], clouds: [] });
+  let scope = newScope();   // 最初の画面を出す前（クラウドの返事を待つ間）に、キーや横向きが来る事もある
   function endScope() {
-    if (scope) for (const stop of [...scope.timers]) stop();
+    for (const stop of [...scope.timers]) stop();
     scope = newScope();
   }
   function timer(start, stop, ms, fn, once) {
@@ -518,7 +525,9 @@
       if (name !== 'home') { show('home', {}); return; }
     }
     if (current && VIEW_LABELS[current.name]) STORE.viewName.set(current.name);
-    if (name === 'play' || name === 'speed') clearRibbon();   // 帯が、次の問題や秒読みに かぶらないように
+    if (name === 'play' || name === 'speed') { clearRibbon(); unband('adopt'); }   // 帯が、次の問題や秒読みに かぶらないように
+    tellApart();
+    touchCloud();
   }
 
   const entry = (name, params) => ({ adv: true, name, params });
@@ -659,14 +668,14 @@
   };
   function writeAgain() {
     unband('save');
-    if (STORE.replace(state(), clock(), 'restore').ok) toast('きろくを 書いたよ');
+    if (STORE.replace(state(), clock(), 'restore').ok) { toast('きろくを 書いたよ'); touchCloud(); }
     else PROBLEMS.full();
   }
   function commit(ev) {
     if (goingHome) return null;
     const r = STORE.commit({ ...ev, eid: ev.eid || newEid(ev.type) }, clock());
     if (r.problem) PROBLEMS[r.problem]();
-    else unband('save');
+    else { unband('save'); touchCloud(); }
     if (ev.type === 'settings') applySettings();
     if (r.problem === 'conflict') return null;
     if (r.applied && ev.eid) sent.add(ev.eid);
@@ -679,14 +688,16 @@
     return r.rewards;
   }
   function onOtherTab(e) {
-    if (demo || !current || !state()) return;
+    if (demo || !state()) return;
     const r = STORE.externalChange(e.key);
+    if (!current) return;   // 画面を始める前。読み直した記録で始まる
     if (r.problem) PROBLEMS[r.problem]();
     if (r.changed && !r.problem) { applySettings(); redraw(); }
   }
   // 見ている物だけの画面を、今の記録で描き直す（フォーカスと読み上げは動かさない）
+  const calm = () => Boolean(current && ['home', 'map'].includes(current.name) && !closeDialog && !celebration);
   function redraw() {
-    if (!current || !['home', 'map'].includes(current.name) || closeDialog || celebration) return;
+    if (!calm()) return;
     const { name, params, root: box } = current;
     endScope();
     box.replaceChildren();
@@ -694,11 +705,114 @@
   }
   // ことわざのデータが、始めた後に届いた。見ている画面が「おやすみ」のままにならないよう、描き直す
   function wordsArrived() {
+    if (adoptedEarly && hasKotowaza()) runAll(adopters);
     if (!hasKotowaza() || !current || closeDialog || celebration) return;
     const { name, params, root: box } = current;
     if (name === 'play' && box.querySelector('.adv-trouble') && STORE.session.get()) show('play', { ...params, resume: true });
     else if (name === 'zukan' || name === 'tower') show(name, params);
     else redraw();
+  }
+
+  /* ---------- クラウド保存（いつ動かすかと、画面での見せ方。中身は adventure-sync.js） ---------- */
+  let sync = null;        // 見本の時・部品が読めない時・保存が使えない端末では null のまま
+  let demoCloud = null;   // 見本で見せる、決まった状態
+  let toldApart = false;  // 食い違いの帯は、1回の起動に1度
+  let adoptedEarly = false;   // ことわざのデータが届く前に取り込んだ
+  const adopters = [];
+  const onAdopt = fn => { adopters.push(fn); };
+  const linked = () => Boolean(sync && sync.configured());
+  const touchCloud = () => { if (linked()) sync.touch(); };
+  function runAll(list) {
+    for (const fn of [...list]) {
+      try {
+        fn();
+      } catch (e) {
+        reportError(e);   // 1つが落ちても、残りは呼ぶ
+      }
+    }
+  }
+  function startCloud() {
+    const storage = localStore();
+    if (!root.ADV_SYNC || !storage) return;
+    sync = root.ADV_SYNC.init({
+      store: STORE, state: STATE, core: CORE, storage, now: clock,
+      quiet: () => calm() && !iris && !goingHome,
+      onAdopt: adopted, onStatus: cloudChanged
+    });
+  }
+  function adopted(kind) {
+    if (kind === 'tab') {   // ほかの窓の入れかえを、storage の出来事より先に見つけた
+      if (current) PROBLEMS.conflict();
+      return;
+    }
+    adoptedEarly = !hasKotowaza();
+    runAll(adopters);
+    if (kind !== 'boot' && kind !== 'auto') return;   // 保護者が選んだ時は、押した画面が知らせて移る
+    band('adopt', 'ほかの たんまつの つづきから はじめるよ');
+    if (kind === 'auto') toHomeSoon(true);
+  }
+  function cloudChanged() {
+    if (!sync) return;
+    tellApart();
+    runAll(scope.clouds);
+  }
+  // 子どもへの知らせは、ホームか地図で落ち着いている時だけ。解けたら消す
+  function tellApart() {
+    if (!linked()) { unband('apart'); return; }
+    const { kind } = sync.status();
+    if (kind !== 'conflict') { if (kind !== 'busy') unband('apart'); return; }
+    if (toldApart || !calm()) return;
+    toldApart = true;
+    band('apart', 'ほかの たんまつの きろくと ちがうみたい。おうちの人に 見せてね');
+  }
+  // 専用リンクの # を受け取って、すぐ URL から消す（合言葉を残さない）。無ければ ''
+  function takeHash() {
+    const { hash, pathname, search } = root.location;
+    if (!/^#sync=/.test(hash)) return '';
+    const here = current && views.has(current.name) ? entry(current.name, current.params) : root.history.state;
+    root.history.replaceState(here, '', pathname + search);
+    return hash;
+  }
+  const LINK_PROBLEMS = { bad: 'このリンクは使えません。クラウド保存の設定は変えていません', full: 'クラウド保存の設定を保存できませんでした' };
+  function takeLink(text) {
+    const r = demo ? { ok: false, problem: 'bad' } : sync ? sync.takeLink(text) : { ok: false, problem: 'full' };
+    toast(r.ok ? 'クラウド保存をはじめました' : LINK_PROBLEMS[r.problem]);
+    return r.ok;
+  }
+  function link(text) {
+    const ok = takeLink(text);
+    if (ok) sync.syncNow();
+    return ok;
+  }
+  let hiddenAt = 0;
+  const AWAY_MS = 60000;   // これより長く隠れていたら、戻った時に読み直す
+  function watchCloud() {
+    const on = fn => () => { if (linked() && state()) fn(); };
+    doc.addEventListener('visibilitychange', () => {
+      if (doc.hidden) hiddenAt = Date.now();
+      if (!linked() || !state()) return;
+      if (doc.hidden) sync.flush();
+      else if (hiddenAt && Date.now() - hiddenAt >= AWAY_MS) sync.syncNow();
+    });
+    root.addEventListener('pagehide', on(() => sync.flush()));
+    root.addEventListener('online', on(() => sync.syncNow()));
+  }
+  const cloud = {
+    ready: () => Boolean(demo || sync),
+    configured: () => (demoCloud ? demoCloud.kind !== 'off' : linked()),
+    status: () => demoCloud || (sync ? sync.status() : { kind: 'off', at: null, conflict: null }),
+    link,
+    watch: fn => { scope.clouds.push(fn); },
+    show(status) { if (demo) { demoCloud = status; runAll(scope.clouds); } },
+    stop() { if (demo) cloud.show({ kind: 'off', at: null, conflict: null }); else if (sync) sync.stop(); },
+    syncNow: () => (demo ? Promise.resolve(cloud.status()) : sync.syncNow()),
+    // 選べなかった時は、もう1度判定させて、選ぶ所をまた出す
+    choose: which => (demo ? answerDemo() : sync.choose(which).then(r => { if (!r.ok) touchCloud(); return r; })),
+    repair: () => (demo ? answerDemo() : sync.repair())
+  };
+  function answerDemo() {
+    cloud.show({ kind: 'ok', at: clock(), conflict: null });
+    return Promise.resolve({ ok: true, problem: null });
   }
 
   /* ---------- 景色の絵（時刻と国の色は CSS が class に当てる） ---------- */
@@ -1251,6 +1365,12 @@
       }
     }
   }
+  const CLOUD_PROBLEMS = {
+    none: 'クラウドには まだ きろくが ないみたい', err: 'つながらなかったよ。すこし まってから もういちど ためしてね', newer: 'もっと 新しい 版の きろくだよ',
+    full: 'ほぞんする 場所が いっぱいみたい', token: '合言葉が合いません。専用リンクを開き直してください'
+  };
+  const CORRUPT = {};   // 今の画面がこれかどうかを、params で見分ける
+  const showCorrupt = () => mount('trouble', CORRUPT, drawCorrupt, 'きろくを読めませんでした');
   function drawCorrupt(box) {
     // 残っている控えを新しい順に全部見せて、選んだ物へ戻す
     const fromCopy = async () => {
@@ -1283,6 +1403,17 @@
         openRecord(STORE.replace(check.state, clock(), 'import'));
       }
     });
+    let asking = false;
+    const fromCloud = async () => {
+      if (asking) return;
+      asking = true;
+      toast('クラウドの きろくを 読んでいるよ');
+      const { ok, problem } = await sync.restoreFromCloud();
+      asking = false;
+      if (!box.isConnected) return;
+      if (ok) openRecord({ ok });
+      else toast(CLOUD_PROBLEMS[problem] || 'クラウドの きろくは つかえなかったよ');
+    };
     const fresh = async () => {
       if (!await ask({ title: 'あたらしく はじめる？', body: 'レベルや ずかんは さいしょからに なるよ。', ok: 'つぎへ', cancel: 'やめる' })) return;
       if (!await ask({ title: 'ほんとうに いい？', body: '読めなかった きろくの 写しは、この端末に のこしておくよ。写しが ふえると、古い物から 消えるよ。', ok: 'さいしょから はじめる', cancel: 'やめる' })) return;
@@ -1295,6 +1426,7 @@
       h('p', {}, 'いまの きろくには まだ 何も 書いていないよ。おうちの人と いっしょに えらんでね。'),
       h('ul', {},
         h('li', {}, h('button', { class: 'adv-btn adv-btn--main', 'aria-label': '控えから もどす', onclick: fromCopy }, rt('控えから もどす')), h('p', {}, 'この端末に のこしてある、まえの きろくを さがすよ。')),
+        linked() ? h('li', {}, h('button', { class: 'adv-btn', onclick: fromCloud }, 'クラウドの記録から戻す'), h('p', {}, 'クラウドに ほぞんしてある きろくを 読むよ。')) : null,
         h('li', {}, h('button', { class: 'adv-btn', onclick: () => picker.click() }, '書き出した ファイルを 読む'), picker, h('p', {}, '「おうちの方へ」で 書き出した ファイルが ある時。')),
         h('li', {}, h('button', { class: 'adv-btn', onclick: fresh }, 'あたらしく はじめる'), h('p', {}, '2回 たしかめてから、さいしょから はじめるよ。')))));
   }
@@ -1761,14 +1893,24 @@
       return null;   // 触るだけで断る端末がある。null を渡すと、STORE は「使えない」として開く
     }
   }
-  function openStore() {
+  function openStore(hash) {
     const { status, state: s, fixed } = STORE.open({ storage: demo ? STORE.memoryStorage() : localStore(), now: clock() });
     applySettings();
     if (demo) { startDemo(); return; }
+    startCloud();
+    if (hash) takeLink(hash);
     if (status === 'newer') { mount('trouble', {}, drawNewer, 'このアプリを新しくしてください'); return; }
     // 'corrupt' と 'backup'（本体が無く、控えだけ残っている）。どちらも、選んでもらうまで何も書かない
-    if (!s) { mount('trouble', {}, drawCorrupt, 'きろくを読めませんでした'); return; }
-    start();
+    if (!s) { showCorrupt(); return; }
+    const begin = () => {
+      start();
+      afterStart(status, fixed);
+    };
+    // クラウド保存をしている端末だけ、ほかの端末の続きを待ってから始める（長くて4秒）
+    if (linked()) sync.boot().catch(reportError).then(begin);
+    else begin();
+  }
+  function afterStart(status, fixed) {
     if (status === 'restored') toast('ひとつ前の きろくから もどしたよ');
     if (fixed && fixed.length) showRibbon([{ picture: ART.medal('silver'), text: 'きろくの 一部を なおしたよ' }]);
     if (status === 'unavailable') band('save', 'この端末では きろくを ほぞん できないみたい。このまま あそべるけれど、とじると 消えるよ', null, ASK_GROWNUP);
@@ -1796,7 +1938,15 @@
     h('p', { role: 'status' }, 'たてに してね'));
   const WORDS_WAIT = 800, WORDS_WAIT_DEMO = 9000;
   function boot() {
-    root.addEventListener('hashchange', () => { if (demo || readDemo()) reopen(); });
+    let hash = '', opened = false;
+    root.addEventListener('hashchange', () => {
+      if (demo || readDemo()) { reopen(); return; }
+      const text = takeHash();
+      if (!text || !CORE || !STATE || !STORE || !ART) return;
+      if (!opened) { hash = text; return; }
+      if (link(text) && current && current.params === CORRUPT) showCorrupt();   // 「クラウドの記録から戻す」を足す
+    });
+    hash = takeHash();   // 始められない時も、合言葉を URL に残さない
     if (!CORE || !STATE || !STORE || !ART) { root.ADV_BOOT.failed(); return; }
     root.ADV_BOOT.started();
     root.history.scrollRestoration = 'manual';
@@ -1813,13 +1963,13 @@
     root.addEventListener('storage', onOtherTab);
     for (const q of [darkQuery, calmQuery]) if (q.addEventListener) q.addEventListener('change', () => { applySettings(); redraw(); });
     const waitWords = root.ADV_BOOT.words || (fn => fn());   // 前の版の頁が残っていても始められるように
-    let opened = false;
     const begin = () => {
       if (opened) return;
       opened = true;
       root.clearTimeout(late);
-      openStore();
+      openStore(hash);
       watchBreak();
+      if (!demo) watchCloud();
     };
     // ことわざのデータは大きいので、少しだけ待って先に始める。見本は、毎回同じ絵にするため届くまで待つ
     const late = root.setTimeout(begin, demo ? WORDS_WAIT_DEMO : WORDS_WAIT);
@@ -1853,12 +2003,12 @@
     broken.setItem('adv_state_v1', '{こわれた きろく');
     STORE.open({ storage: broken, now: clock() });
     applySettings();
-    mount('trouble', {}, drawCorrupt, 'きろくを読めませんでした');
+    showCorrupt();
   });
 
   root.ADV_APP = {
     view, go, state, summary, hasKotowaza, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, onCover, covered,
-    nextStop, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, clock, demo, demoScene, demoState, motion, celebrate
+    nextStop, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, cloud, onAdopt, clock, demo, demoScene, demoState, motion, celebrate
   };
   // ほかの画面のファイルが全部読まれてから始める
   if (doc.readyState === 'complete') boot();

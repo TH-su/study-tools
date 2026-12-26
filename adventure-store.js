@@ -28,10 +28,13 @@
 //   dropped 'conflict' の時に、書けずに貯めていて捨てた出来事の数（ほかは 0）
 //   backup  1つ前の控え・その日の控えを書けなかった時だけ false（本体が書けていれば ok は true）
 // pending() → 書けずに貯めている出来事の数
-// replace(state, now, why:'reset'|'import'|'restore') → {ok, state, problem:null|'invalid'|'full'|'newer'}
+// replace(state, now, why:'reset'|'import'|'restore'|'sync') → {ok, state, problem:null|'invalid'|'full'|'newer'}
 //   丸ごと置き換える（新しい saveId・やりかけは消す）。前の版と、今ある bak・day の控えを prev へ残してから置き換える（同じ記録が prev にあれば増やさない）。
 //   残せない時は置き換えない。prev は新しい方から8つまで（古い順に押し出す）
 //   storage が使えない間（open が 'unavailable'）は、メモリの中だけ置き換えて problem:'full'
+//   'sync' はクラウドの続きの自動の取り込み（adventure-sync.js）だけが使う。端末の記録がクラウドの昔の版か空の時だけなので、
+//   prev・day・bak を動かさない（毎日の取り込みで、前からある控えを押し出さない）。書けない時はメモリの中も置き換えない
+// keepCopy(state, now) → {ok, problem:null|'invalid'|'full'}   今の記録は変えずに、渡した記録を prev に残す（数の上限と、同じ記録の扱いは replace と同じ）
 // backups() → [{source, at, level, xp, name}]   読める控えの全部。同じ記録は1つだけ。新しい順。source はそのまま restoreFrom へ渡す（'bak'・'day'・'prev:<時刻>'）
 //   at は控えを取った時刻の ms（分からない時は null で、いちばん後ろ）
 // restoreFrom(source, now) → replace と同じ形（無い・読めない時は problem:'none'）。'prev' は prev の中でいちばん新しい物。now を忘れると 'invalid'
@@ -332,26 +335,33 @@
     function replace(nextState, now, why) {
       const no = problem => ({ ok: false, state, problem });
       const checked = stateOf(deps).validateState(nextState, deps);
-      if (!checked.ok || !Number.isFinite(now) || !['reset', 'import', 'restore'].includes(why)) return no('invalid');
+      if (!checked.ok || !Number.isFinite(now) || !['reset', 'import', 'restore', 'sync'].includes(why)) return no('invalid');
+      const copy = why !== 'sync';   // 控えを動かすか
       const next = { ...checked.state, saveId: newId(now) };
       const main = read(MAIN);
       const cur = main.ok ? parse(main.text) : { kind: 'none' };
       if (cur.kind === 'newer') return no('newer');
 
       // 控えは古い順（day → bak → 今の版）に移す。上限で押し出されるのは古い方から
-      if (![DAY, BAK].every(key => saveCopy(key, now))) return no('full');
-      if (cur.kind === 'ok' && !keepPrev(cur.text, now)) return no('full');
+      if (copy && ![DAY, BAK].every(key => saveCopy(key, now))) return no('full');
+      if (copy && cur.kind === 'ok' && !keepPrev(cur.text, now)) return no('full');
       if (cur.kind === 'broken' && !keep(CORRUPT, main.text, now, CORRUPT_KEEP)) return no('full');
       // 保存が消えた・壊れた後は、メモリにある分が最後の正しい版
-      if (cur.kind !== 'ok' && state && !neverSaved && !keepPrev(JSON.stringify(state), now)) return no('full');
+      if (copy && cur.kind !== 'ok' && state && !neverSaved && !keepPrev(JSON.stringify(state), now)) return no('full');
       const written = main.ok && write(MAIN, JSON.stringify(next));
-      if (!written && !neverSaved) return no('full');
+      if (!written && (!neverSaved || !copy)) return no('full');
       adopt(next);
       status = 'ok';
       neverSaved = !written;
       swapped = !written;
       if (written) remove(SESSION);
       return { ok: written, state, problem: written ? null : 'full' };
+    }
+
+    function keepCopy(copyState, now) {
+      const checked = stateOf(deps).validateState(copyState, deps);
+      if (!checked.ok || !Number.isFinite(now)) return { ok: false, problem: 'invalid' };
+      return wrote(Boolean(storage) && keepPrev(JSON.stringify(checked.state), now));
     }
 
     function restoreFrom(source, now) {
@@ -412,7 +422,7 @@
       set: name => (VIEWS.includes(name) ? wrote(write(VIEW, name)) : { ok: false, problem: 'invalid' })
     };
 
-    return { open, get: () => state, commit, pending: () => queue.length, replace, backups, restoreFrom, exportText, importCheck, session, viewName, externalChange };
+    return { open, get: () => state, commit, pending: () => queue.length, replace, keepCopy, backups, restoreFrom, exportText, importCheck, session, viewName, externalChange };
   }
 
   const api = { ...create(), create, memoryStorage, PREV_KEEP };

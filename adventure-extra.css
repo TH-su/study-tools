@@ -16,7 +16,7 @@
 .adv-pick-one input:checked + span::before { content: "✓"; }
 .adv-pick-one input:focus-visible + span { outline: 3px solid var(--adv-focus); outline-offset: 3px; }
 .adv-pick-one:hover span { border-color: var(--adv-ink); }
-.adv-pick > input, .adv-text textarea, .adv-find select {
+.adv-pick > input, .adv-text textarea, .adv-text input, .adv-find select {
   width: 100%; min-height: 52px; padding: 8px 14px; border: 2px solid var(--adv-sub); border-radius: var(--adv-r); background: var(--adv-face); color: var(--adv-ink); font: inherit;
 }
 .adv-pick > input { margin: 6px 0 4px; font-size: var(--adv-fs-l); }
@@ -55,7 +55,12 @@
 .adv-text { display: grid; gap: 8px; margin-top: 12px; }
 .adv-text .adv-btn { justify-self: start; }
 .adv-text textarea { resize: vertical; line-height: 1.5; }
-.adv-msg { margin: 8px 0; padding: 10px 14px; border: 2px solid var(--adv-land-ink); border-radius: var(--adv-r); color: var(--adv-land-ink); font-weight: 700; }
+.adv-sync { scroll-margin-top: 16px; }
+.adv-sync h2:focus { outline: none; }
+.adv-sync-state { -webkit-text-stroke: .032em currentColor; margin-top: 12px; font-weight: 700; }
+.adv-sync-apart:not([hidden]) ~ .adv-acts { margin-top: 24px; }
+.adv-sync .adv-swap { margin-top: 10px; }
+.adv-msg, .adv-sync-wrong { margin: 8px 0; padding: 10px 14px; border: 2px solid var(--adv-land-ink); border-radius: var(--adv-r); color: var(--adv-land-ink); font-weight: 700; }
 .adv-btn--danger { border-color: var(--adv-land-ink); color: var(--adv-land-ink); }
 .adv-past { display: grid; gap: 10px; margin-top: 10px; }
 .adv-past .adv-btn { width: 100%; }
