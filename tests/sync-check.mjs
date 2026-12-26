@@ -67,8 +67,45 @@ const saysState = (p, re) => p.page.waitForFunction(([s, f]) => new RegExp(s, f)
 const bandText = (p, text) => p.page.locator('.adv-band', { hasText: text });
 const toastText = (p, text) => p.page.locator('.adv-toast', { hasText: text });
 const earn = p => p.page.evaluate(() => window.ADV_APP.commit({ type: 'runEnd', mode: 'stage', land: 'pf', stage: 1, cleared: true, stars: 2, xp: { first: 100, retry: 0, bonus: 0, total: 100 }, firstCount: 5, comboMax: 5, ms: 60000 }));
+// もう1台が、クラウドの続きから1回ぶん進めて書いた事にする。進んだ後の経験値を返す（指紋と送る形は、開いている画面の本物の部品で作る）
+async function elsewhere(p, cloud) {
+  const next = STATE.applyEvent(cloud.state, { eid: `hoka:${cloud.cur.rev}`, type: 'runEnd', mode: 'stage', land: 'pf', stage: 1, cleared: true, stars: 2, xp: { first: 100, retry: 0, bonus: 0, total: 100 }, firstCount: 5, comboMax: 5, ms: 60000 }, now).state;
+  const made = await p.page.evaluate(s => ({ fp: window.ADV_SYNC.fingerprint(s), state: window.ADV_SYNC.payload(s) }), next);
+  cloud.cur = gas.api.judge_(cloud.cur, { t: TOKEN, action: 'write', base: cloud.cur.rev, by: 'hoka', shape: 1, ...made }, TOKEN).next;
+  return next.xp;
+}
+// 画面を隠す・出す（出す時に、隠れていた長さを決める）
+const HIDER = () => {
+  let hidden = false, skew = 0;
+  const real = Date.now;
+  Date.now = () => real() + skew;
+  Object.defineProperty(document, 'hidden', { get: () => hidden });
+  Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
+  window.setHidden = (v, ms) => { skew += ms || 0; hidden = v; document.dispatchEvent(new Event('visibilitychange')); };
+};
+// 本物の戦いの画面で、かけ算の峠の1問に指で答える
+const phaseOf = p => p.page.evaluate(() => document.querySelector('.adv-view')?.dataset.phase || '');
+async function solve(p) {
+  if (await p.page.locator('.adv-play-intro').count()) await p.page.locator('.adv-play-intro').click({ force: true });
+  const { run } = await p.page.evaluate(() => window.ADV_APP.session.get());
+  for (const d of String(run.q.answer)) await button(p, d).click();
+  await button(p, 'こたえる').click();
+  await p.page.waitForFunction(() => ['after', 'result'].includes(document.querySelector('.adv-view')?.dataset.phase), null, { timeout: 6000 });
+}
+async function onward(p) {
+  await p.page.waitForTimeout(400);   // 出たばかりの「つぎへ」は、二度押しよけで効かない
+  await p.page.locator('.adv-play-acts .adv-btn--main').click();
+}
+const FIGHT = { mode: 'stage', land: 'mul', stage: 1 };
 const SAVED = /^保存済み（\d+時\d\d分）$/;
-const APART = 'ほかの たんまつの きろくと ちがうみたい。おうちの人に 見せてね', NEXT = 'ほかの たんまつの つづきから はじめるよ';
+const APART = 'ほかの スマホや タブレットと きろくが ちがうみたい。おうちの人に 見せてね', NEXT = 'ほかの スマホや タブレットの つづきから はじめるよ';
+// 食い違いを選ぶ。確かめの窓まで進めて、答える
+async function pickSide(p, name, answer) {
+  await button(p, name).click();
+  const text = await p.page.locator('dialog[open]').textContent();
+  await inDialog(p, answer).click();
+  return text;
+}
 const untilTrue = async (fn, ms = 9000) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 50))) if (await fn()) return true;
   return false;
@@ -77,8 +114,8 @@ const untilTrue = async (fn, ms = 9000) => {
 await runChecks(async ({ open, check, checkPage, settled }) => {
   // 最初は必ず未設定で開き、受け口を差し替えてから、端末の中身を入れて開き直す
   async function device(cloud, storage, more) {
-    const { hash = '', init, wait = true } = more || {};
-    const p = await open('', { init: STUB, block });
+    const { hash = '', init, wait = true, real } = more || {};   // real は、戦いの画面を本物にする
+    const p = await open('', real ? {} : { init: STUB, block });
     p.said = [];
     p.page.on('console', m => p.said.push(m.text()));
     await p.page.route('https://script.google.com/**', route => cloud.answer(route));
@@ -120,17 +157,25 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     const s = await p.page.evaluate(() => ({ keys: Object.keys(localStorage), small: [...document.querySelectorAll('.adv-sync *')].filter(e => e.checkVisibility() && e.textContent.trim() && parseFloat(getComputedStyle(e).fontSize) < 15).length, top: document.querySelector('.adv-sync').getBoundingClientRect().top }));
     check(name + ': 端末に何も書かない・字15px以上・区画が見えている', s.keys.join() === 'advcfg_sync' && s.small === 0 && s.top >= 0 && s.top < 300, s);
     if (scene === 'parent-sync') check(name + ': 保存済み', SAVED.test(await line(p).textContent()));
-    else check(name + ': 2つの要点と2つのボタン', await button(p, 'この端末の記録で続ける').isVisible() && await button(p, 'クラウドの記録で続ける').isVisible() && (await panel(p).textContent()).match(/経験値\d+/g).length === 2);
+    else check(name + ': 2つの要点と2つのボタン', await button(p, 'この端末の記録で続ける').isVisible() && await button(p, 'クラウドの記録で続ける').isVisible() && (await panel(p).textContent()).match(/経験値\d+/g).length === 2 && /クラウドの方が経験値が 340 多い/.test(await panel(p).textContent()));
+    check(name + ': 冒頭の知らせは食い違いの時だけ', await button(p, '選ぶ所へ').isVisible() === (scene === 'parent-sync-conflict'));
+    if (scene === 'parent-sync-conflict') {
+      const far = await p.page.evaluate(() => { const b = n => [...document.querySelectorAll('.adv-sync button')].find(e => e.textContent === n).getBoundingClientRect(); return b('クラウド保存をやめる').top - b('クラウドの記録で続ける').bottom; });
+      check(name + ': やめるボタンは選ぶ所から40px以上はなす', far >= 40, far);
+    }
     await p.close();
   }
 
   /* ほかの状態の見た目。文が出ていて、はみ出さず、押す所が足りている */
   for (const o of [{ width: 375, theme: 'day' }, { width: 320, theme: 'night' }, { width: 320, theme: 'day', fontScale: 2 }]) {
     const p = await open(`#demo=parent-sync&still=1${o.theme === 'night' ? '&theme=night' : ''}`, { ...o, dark: o.theme === 'night' });
-    for (const kind of ['idle', 'busy', 'wait', 'err', 'token', 'newer', 'broken', 'bad', 'size', 'full', 'off']) {
+    for (const kind of ['idle', 'busy', 'wait', 'err', 'token', 'newer', 'broken', 'bad', 'rejected', 'size', 'full', 'off']) {
       await p.page.evaluate(k => window.ADV_APP.cloud.show({ kind: k, at: null, conflict: null }), kind);
       await checkPage(p, `状態 ${kind} ${o.width} ${o.theme} ${o.fontScale || ''}`);
       check(`状態 ${kind}: 文がある`, await line(p).isVisible() === (kind !== 'off') && (kind === 'off' || (await line(p).textContent()).length > 3));
+      const want = { idle: ['今すぐ保存'], busy: ['今すぐ保存'], wait: ['今すぐ保存'], err: ['今すぐ保存'], newer: ['読み込み直す'], rejected: ['読み込み直す'], full: ['読み込み直す'], broken: ['この端末の記録でクラウドを作り直す'], bad: ['この端末の記録でクラウドを作り直す'], token: ['設定する'], off: ['設定する'] }[kind] || [];
+      const shown = await p.page.evaluate(() => [...document.querySelectorAll('.adv-sync button')].filter(b => b.checkVisibility()).map(b => b.textContent));
+      check(`状態 ${kind}: 効くボタンだけを出す`, shown.join() === [...want, ...(kind === 'off' ? [] : ['クラウド保存をやめる'])].join(), shown);
     }
     await p.close();
   }
@@ -172,7 +217,7 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     check('設定済み: 説明と置き場所の文が替わる', text.split('学習の記録を、この端末とクラウド（ご家庭の Google スプレッドシート）に保存しています。名前と設定は送りません。').length === 3 && !text.includes('外へは送りません'));
     check('設定済み: 貼り付けの欄を出さない', !await p.page.locator('#adv-sync-link').isVisible());
     await earn(p);
-    await saysState(p, /^送信待ち（端末には保存済み）$/);
+    await saysState(p, /^送信待ち（端末には保存済み・あとで自動で送ります）$/);
     await button(p, '今すぐ保存').click();
     await saysState(p, SAVED);
     check('今すぐ保存: クラウドが新しくなる', cloud.state.xp === (await stateOf(p)).xp && cloud.state.xp > X(3), cloud.state.xp);
@@ -201,7 +246,14 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     const last = (await stateOf(p)).xp;
     await go(p, 'home');
     await p.page.waitForTimeout(3600);
-    check('やめる: 設定の鍵が消え・記録は残り・もう送らない', !Object.keys(await storageOf(p)).some(k => k.startsWith('advcfg_sync')) && last > before.xp && cloud.asked.length === asked && cloud.state.xp === before.xp);
+    const left = await storageOf(p);
+    check('やめる: 設定が消え・記録は残り・もう送らない', !('advcfg_sync' in left) && last > before.xp && cloud.asked.length === asked && cloud.state.xp === before.xp);
+    check('やめる: 合言葉と保存先の URL は、どこにも残らない', !Object.values(left).some(v => v.includes(TOKEN) || v.includes('script.google.com')));
+    await go(p, 'parent');
+    await p.page.locator('#adv-sync-link').fill(LINK);
+    await button(p, '設定する').click();
+    await saysState(p, SAVED);
+    check('やめた後に同じリンク: 食い違いにならず、その間の分も送る', cloud.state.xp === last);
     noErrors(p, 'リンク');
     await p.close();
   }
@@ -257,21 +309,16 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     check('2台目: 進んだ分が、押さなくてもクラウドに入る', far > X(3) && await untilTrue(() => cloud.state.xp === far));
     await b.close();
     const a2 = await device(cloud, aStore);
-    check('1台目へ戻る: 続きから・帯・画面はそのまま', (await stateOf(a2)).xp === far && (await stateOf(a2)).name === 'ハル' && await bandText(a2, NEXT).count() === 1 && await viewOf(a2) === 'zukan', await viewOf(a2));
+    check('1台目へ戻る: 続きから・帯・ホームから', (await stateOf(a2)).xp === far && (await stateOf(a2)).name === 'ハル' && await bandText(a2, NEXT).count() === 1 && await viewOf(a2) === 'home', await viewOf(a2));
     await go(a2, 'play', { mode: 'stage', land: 'pf', stage: 1 });
     check('続きの帯は、戦いに入ると消える', await bandText(a2, NEXT).count() === 0);
     noErrors(a2, '2台');
-    // 遊んでいる間に、ほかの端末が進む。戦いの間は取り込まず、ホームへ戻ってから
-    const more = await stateOf(a2), ahead = STATE.applyEvent(more, { eid: 'x', type: 'runEnd', mode: 'stage', land: 'pf', stage: 1, cleared: true, stars: 2, xp: { first: 100, retry: 0, bonus: 0, total: 100 }, firstCount: 5, comboMax: 5, ms: 60000 }, now).state;
-    const pure = await a2.page.evaluate(s => ({ fp: window.ADV_SYNC.fingerprint(s), state: window.ADV_SYNC.payload(s) }), ahead);
-    cloud.cur = gas.api.judge_(cloud.cur, { t: TOKEN, action: 'write', base: cloud.cur.rev, by: 'hoka', shape: 1, ...pure }, TOKEN).next;
+    // 遊んでいる間に、ほかの端末が進む。返事が届いたら、その場で取り込んでホームへ
+    const ahead = await elsewhere(a2, cloud);
     await a2.page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await a2.page.waitForTimeout(3600);
-    check('戦いの間は取り込まない', (await stateOf(a2)).xp === far && await viewOf(a2) === 'play');
-    await go(a2, 'map', { land: 'pf' });
     await bandText(a2, NEXT).waitFor({ timeout: 9000 });
     await waitView(a2, 'home');
-    check('静かになったら取り込んで、ホームへ戻す', ahead.xp > far && (await stateOf(a2)).xp === ahead.xp);
+    check('戦いの間でも、続きを取り込んでホームへ戻す', ahead > far && (await stateOf(a2)).xp === ahead);
     await a2.close();
   }
 
@@ -285,6 +332,51 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     check('まっさらな端末: # が消える', await p.page.evaluate(() => location.hash === ''));
     await hidden(p, 'まっさらな端末');
     noErrors(p, 'まっさらな端末');
+    await p.close();
+  }
+  /* クラウドに続きがある時の貼り付け: その場で取り込む。画面は「おうちの方へ」のまま */
+  {
+    const cloud = makeCloud(), first = await device(cloud, linked(played(3)));
+    await untilTrue(() => cloud.state);
+    await first.close();
+    const p = await device(cloud, alone(record()));
+    await go(p, 'parent');
+    await p.page.locator('#adv-sync-link').fill(LINK);
+    await button(p, '設定する').click();
+    await bandText(p, NEXT).waitFor({ timeout: 9000 });
+    await saysState(p, SAVED);
+    check('続きがある貼り付け: すぐ取り込み、画面はそのまま', (await stateOf(p)).xp === X(3) && await viewOf(p) === 'parent' && (await p.page.locator('.adv-lead').first().textContent()).includes(`レベル${CORE.levelFromXp(X(3)).level}`));
+    await hidden(p, '続きがある貼り付け');
+    noErrors(p, '続きがある貼り付け');
+    await p.close();
+  }
+  /* 直された記録・1つ前の控えで始まった時: それでクラウドを上書きせず、クラウドの続きに戻る */
+  for (const how of ['一部がこわれた記録', '1つ前の控えに戻った記録']) {
+    const cloud = makeCloud(), first = await device(cloud, linked(played(3)));
+    await untilTrue(() => cloud.state);
+    await go(first, 'parent');
+    await saysState(first, SAVED);
+    const store = await storageOf(first), dented = JSON.parse(store.adv_state_v1);
+    await first.close();
+    dented.days = 'こわれた';
+    const hurt = how === '一部がこわれた記録' ? { adv_state_v1: JSON.stringify(dented) } : { adv_state_v1: '{こわれた', adv_state_v1_bak: JSON.stringify(played(2)) };
+    const text = cloud.cur.text, p = await device(cloud, { ...store, ...hurt });
+    await go(p, 'home');
+    await p.page.waitForTimeout(3600);
+    const s = await stateOf(p), days = x => Object.keys(x.days).length;
+    check(how + ': クラウドはそのまま・端末はクラウドの続きに戻る', cloud.cur.text === text && s.xp === X(3) && days(s) === days(JSON.parse(text)) && days(s) > 0, [s.xp, days(s)]);
+    noErrors(p, how);
+    await p.close();
+  }
+  /* 作り直せなかった時は、どの理由でも文が出る */
+  {
+    const p = await open('#demo=parent-sync&still=1');
+    for (const why of ['err', 'none', 'conflict', 'full', 'token', 'newer', 'broken', 'bad', 'size', 'rejected', 'wait']) {
+      await p.page.evaluate(k => { const { cloud } = window.ADV_APP; cloud.repair = () => Promise.resolve({ ok: false, problem: k }); cloud.show({ kind: 'broken', at: null, conflict: null }); }, why);
+      await button(p, 'この端末の記録でクラウドを作り直す').click();
+      await inDialog(p, '作り直す').click();
+      check(`作り直せない（${why}）: 理由の文が出る`, await untilTrue(async () => (await p.page.locator('.adv-sync-wrong').textContent()).length > 8, 2000));
+    }
     await p.close();
   }
   /* 部品が欠けて始められない時も、合言葉を URL に残さない */
@@ -309,15 +401,25 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     check(name + ': 帯は1回の起動に1度', await bandText(p, APART).count() === 0);
     await go(p, 'parent');
     const text = await panel(p).textContent();
-    check(name + ': 文と2つの要点', text.includes('この端末の記録と、クラウドの記録が食い違っています。続ける方を選んでください。選ばなかった方は、下の「前の記録」に残ります。') && text.includes(`経験値${X(3)}・`) && text.includes(`経験値${X(5)}・`) && !await button(p, '今すぐ保存').isVisible());
+    check(name + ': 文と2つの要点', text.includes('この端末の記録と、クラウドの記録が食い違っています。続ける方を選んでください。選ばなかった方は、下の「前の記録へ戻す」に残ります。') && text.includes(`クラウドの方が経験値が ${X(5) - X(3)} 多い`) && text.includes(`経験値${X(3)}・`) && text.includes(`経験値${X(5)}・`) && !await button(p, '今すぐ保存').isVisible());
+    await p.page.evaluate(() => window.scrollTo(0, 0));
+    await button(p, '選ぶ所へ').click();
+    check(name + ': 「選ぶ所へ」で区画が見え、フォーカスも移る', await p.page.evaluate(() => { const t = document.querySelector('.adv-sync').getBoundingClientRect().top; return t >= 0 && t < 120 && document.activeElement.textContent === 'クラウド保存'; }));
+    const label = which === 'device' ? 'この端末の記録で続ける' : 'クラウドの記録で続ける';
+    {
+      const before = JSON.stringify(await storageOf(p)), rev = cloud.cur.rev, asks = await pickSide(p, label, 'やめる');
+      check(name + ': 確かめの窓に、残る記録と控えに回る記録', asks.includes(`残る記録（${label.slice(0, -4)}）`) && /控えに回る記録/.test(asks) && asks.includes(`経験値${X(3)}・`) && asks.includes(`経験値${X(5)}・`), asks);
+      check(name + ': 少ない方を残す時だけ、その事を書く', asks.includes(`経験値が ${X(5) - X(3)} 少ない方を残します。`) === (which === 'device'));
+      check(name + ': 取り消すと何も変わらない', JSON.stringify(await storageOf(p)) === before && cloud.cur.rev === rev && await button(p, label).isVisible());
+    }
     if (which === 'device') {   // つながらない時は、何も変えずに理由を言う
       cloud.mode = 'off';
-      await button(p, 'この端末の記録で続ける').click();
+      await pickSide(p, label, '続ける');
       await p.page.locator('.adv-sync-wrong').waitFor();
       check(name + ': つながらないと選べない', /まだ選べていません/.test(await p.page.locator('.adv-sync-wrong').textContent()) && cloud.state.xp === X(5));
       cloud.mode = 'ok';
     }
-    await button(p, which === 'device' ? 'この端末の記録で続ける' : 'クラウドの記録で続ける').click();
+    await pickSide(p, label, '続ける');
     await p.page.locator('.adv-toast').waitFor();
     await saysState(p, SAVED);
     const mine = which === 'device' ? X(3) : X(5), dropped = which === 'device' ? X(5) : X(3);
@@ -332,8 +434,14 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
 
   /* やり直しの後は、保護者が選ぶまで自動でクラウドを変えない */
   {
-    const cloud = makeCloud(), p = await device(cloud, linked(played(4)));
+    const cloud = makeCloud(), before = await device(cloud, linked(played(4)));
     await untilTrue(() => cloud.state);
+    await go(before, 'parent');
+    await saysState(before, SAVED);
+    const otherStore = await storageOf(before);
+    await before.close();
+    // もう1台は、別の端末の番号でそろっていた事にする
+    const p = await device(cloud, { ...otherStore, advcfg_sync_dev: 'dbetsu' });
     await go(p, 'parent');
     await saysState(p, SAVED);
     await button(p, 'やり直しに進む').click();
@@ -345,7 +453,18 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     await waitView(p, 'home');
     await bandText(p, APART).waitFor({ timeout: 9000 });
     check('やり直し: クラウドはそのまま・食い違いになる', cloud.state.xp === X(4) && (await stateOf(p)).xp === 0);
+    await go(p, 'parent');
+    await pickSide(p, 'この端末の記録で続ける', '続ける');
+    await saysState(p, SAVED);
+    check('やり直し: 選ぶと、最初からの記録がクラウドに入る', cloud.state.xp === 0);
     await p.close();
+    const other = await device(cloud, otherStore);
+    await go(other, 'home');
+    await other.page.waitForTimeout(3600);
+    check('やり直し: もう1台を開いても、前の記録がクラウドへ戻らない', cloud.state.xp === 0 && (await stateOf(other)).xp === 0, [cloud.state.xp, (await stateOf(other)).xp]);
+    check('やり直し: もう1台の前の記録は、その端末の控えに残る', (await prevs(other)).some(t => t.includes(`"xp":${X(4)}`)));
+    noErrors(other, 'やり直しのもう1台');
+    await other.close();
   }
 
   /* 壊れたクラウドを作り直す・新しい版 */
@@ -354,10 +473,16 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     cloud.cur = { ...gas.api.blank_(), rev: 3, broken: true };
     const p = await device(cloud, linked(played(2)));
     await go(p, 'parent');
-    await saysState(p, /^クラウドの記録が読めません$/);
+    await saysState(p, /^クラウドの記録が読めません。この端末の記録で作り直せます。$/);
     await button(p, 'この端末の記録でクラウドを作り直す').click();
     await inDialog(p, 'やめる').click();
     check('作り直す: やめると変わらない', cloud.cur.broken);
+    await button(p, 'この端末の記録でクラウドを作り直す').click();
+    cloud.mode = 'off';
+    await inDialog(p, '作り直す').click();
+    await p.page.locator('.adv-sync-wrong').waitFor();
+    check('作り直す: つながらない時は理由を言い、ボタンが残る', /まだ作り直せていません/.test(await p.page.locator('.adv-sync-wrong').textContent()) && await button(p, 'この端末の記録でクラウドを作り直す').isVisible() && cloud.cur.broken);
+    cloud.mode = 'ok';
     await button(p, 'この端末の記録でクラウドを作り直す').click();
     await inDialog(p, '作り直す').click();
     await saysState(p, SAVED);
@@ -387,8 +512,15 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     await button(p, 'クラウドの記録から戻す').click();
     await toastText(p, 'つながらなかったよ').waitFor();
     cloud.mode = 'ok';
+    const off = () => p.page.locator('.adv-trouble button').evaluateAll(list => list.map(b => b.disabled));
+    check('読めない: だめだった後は、また押せる', await untilTrue(async () => (await off()).every(x => !x)));
+    let release;
+    cloud.wait = new Promise(done => { release = done; });
     await button(p, 'クラウドの記録から戻す').click();
+    check('読めない: 待つ間は、ほかのボタンも止まる', (await off()).every(Boolean) && (await off()).length === 4);
+    release();
     await waitView(p, 'home');
+    check('読めない: 戻した後に、名前と設定の帯', await bandText(p, 'なまえと せっていを たしかめてね').count() === 1);
     check('読めない: クラウドから戻る', (await stateOf(p)).xp === X(6));
     noErrors(p, '読めない');
     await p.close();
@@ -405,12 +537,10 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     await untilTrue(() => cloud.state);
     const saved = await storageOf(first);
     await first.close();
-    const pure = JSON.parse(cloud.cur.text), next = STATE.applyEvent(pure, { eid: 'y', type: 'runEnd', mode: 'stage', land: 'pf', stage: 1, cleared: true, stars: 2, xp: { first: 100, retry: 0, bonus: 0, total: 100 }, firstCount: 5, comboMax: 5, ms: 60000 }, now).state;
     let release;
     cloud.wait = new Promise(done => { release = done; });
     const p = await device(cloud, saved, { wait: false }), from = Date.now();
-    const made = await p.page.evaluate(s => ({ fp: window.ADV_SYNC.fingerprint(s), state: window.ADV_SYNC.payload(s) }), next);
-    cloud.cur = gas.api.judge_(cloud.cur, { t: TOKEN, action: 'write', base: cloud.cur.rev, by: 'hoka', shape: 1, ...made }, TOKEN).next;
+    const ahead = await elsewhere(p, cloud);
     await p.page.waitForTimeout(1200);
     check('待つ間は「よみこみ中」のまま', await p.page.locator('#adv-boot-title').textContent() === 'よみこみ中…');
     await p.page.keyboard.press('Enter');
@@ -420,20 +550,15 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     check('待つ間のキーでも落ちない', await p.page.locator('.adv-band').count() === 0);
     release();
     await bandText(p, NEXT).waitFor({ timeout: 9000 });
-    check('始めた後に届いた続きを取り込む', (await stateOf(p)).xp === next.xp && next.xp > X(5));
+    check('始めた後に届いた続きを取り込む', (await stateOf(p)).xp === ahead && ahead > X(5));
     noErrors(p, '起動の待ち');
     await p.close();
   }
 
-  /* 隠す時に送る・60秒より長く隠れていたら読み直す */
+  /* 隠す時に送る・15秒より長く隠れていたら読み直す */
   {
     const cloud = makeCloud(), p = await device(cloud, linked(played(2)), {
-      init: () => {
-        let hidden = false;
-        Object.defineProperty(document, 'hidden', { get: () => hidden });
-        Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
-        window.setHidden = v => { hidden = v; document.dispatchEvent(new Event('visibilitychange')); };
-      }
+      init: HIDER
     });
     await untilTrue(() => cloud.state && cloud.state.xp === X(2));
     await go(p, 'home');
@@ -446,9 +571,134 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     await p.page.evaluate(() => window.setHidden(false));
     await p.page.waitForTimeout(400);
     check('すぐ戻った時は読まない', count() === before);
-    await p.page.evaluate(() => { window.setHidden(true); const real = Date.now; Date.now = () => real() + 61000; window.setHidden(false); });
+    await p.page.evaluate(() => { window.setHidden(true); window.setHidden(false, 16000); });
     check('長く隠れて戻った時は読む', await untilTrue(() => count() > before, 3000));
     noErrors(p, '隠す・戻る');
+    await p.close();
+  }
+
+  /* 2台を閉じずに交互に: 隠す → もう1台で遊ぶ → 戻って、返事が届く前に1問 → 食い違いにならず、続きになる */
+  for (const [where, away] of [['問題の途中', 120000], ['結果の画面', 120000], ['ホーム', 120000], ['ホーム', 50000]]) {
+    const name = `交互に（${where}・${away / 1000}秒）`;
+    const cloud = makeCloud(), p = await device(cloud, linked(played(3), { advcfg_howto: JSON.stringify(CORE.LANDS) }), { init: HIDER, real: true });
+    await untilTrue(() => cloud.state);
+    await p.page.waitForFunction(() => window.ADV_SYNC.status().kind === 'ok', null, { timeout: 9000 });
+    if (where !== 'ホーム') {
+      await go(p, 'play', FIGHT);
+      await solve(p);
+      await onward(p);
+      for (let i = 0; where === '結果の画面' && i < 12 && await phaseOf(p) !== 'result'; i++) { await solve(p); await onward(p); }
+    }
+    const mine = (await stateOf(p)).xp;
+    await p.page.evaluate(() => window.setHidden(true));
+    check(name + ': 隠す時に送る', await untilTrue(() => cloud.state.xp === mine && JSON.stringify(cloud.state.days) === JSON.stringify(JSON.parse(cloud.cur.text).days), 3000));
+    await p.page.waitForTimeout(400);
+    const ahead = await elsewhere(p, cloud);
+    let release;
+    cloud.wait = new Promise(done => { release = done; });
+    await p.page.evaluate(ms => window.setHidden(false, ms), away);
+    for (let i = 0; i < 20 && await p.page.locator('.adv-cel--big').count(); i++) { await p.page.keyboard.press('Enter'); await p.page.waitForTimeout(150); }
+    if (where !== '問題の途中') await go(p, 'play', FIGHT);
+    await solve(p);
+    release();
+    await bandText(p, NEXT).waitFor({ timeout: 9000 });
+    await waitView(p, 'home');
+    check(name + ': 食い違いにならず、続きになる', (await stateOf(p)).xp === ahead && await bandText(p, APART).count() === 0 && await p.page.evaluate(() => window.ADV_SYNC.status().conflict) === null, [(await stateOf(p)).xp, ahead]);
+    check(name + ': 答えた分は控えに残る', (await prevs(p)).some(t => JSON.parse(t).xp === mine || JSON.parse(t).state?.xp === mine));
+    check(name + ': やりかけを残さない', await p.page.evaluate(() => window.ADV_APP.session.get()) === null);
+    noErrors(p, name);
+    await p.close();
+  }
+  /* 取り込む前の自動の控え: ふつうの控えが8つある端末でも押し出さずに並び、選ぶと戻る */
+  {
+    const full = Object.fromEntries([...Array(8)].map((_, i) => [`adv_state_v1_prev_${now - (i + 1) * 3600000}`, JSON.stringify(played(10 + i))]));
+    const cloud = makeCloud(), p = await device(cloud, linked(played(3), { ...full, advcfg_howto: JSON.stringify(CORE.LANDS) }), { real: true });
+    await untilTrue(() => cloud.state);
+    await p.page.waitForFunction(() => window.ADV_SYNC.status().kind === 'ok', null, { timeout: 9000 });
+    await go(p, 'play', FIGHT);
+    await solve(p);
+    const mine = await stateOf(p), ahead = await elsewhere(p, cloud);
+    await p.page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await bandText(p, NEXT).waitFor({ timeout: 9000 });
+    await waitView(p, 'home');
+    const kept = await storageOf(p);
+    check('自動の控え: ふつうの控え8つを押し出さない', Object.entries(full).every(([k, v]) => kept[k] === v) && (await prevs(p)).length === 9, (await prevs(p)).length);
+    await go(p, 'parent');
+    const row = p.page.locator('.adv-past .adv-copy', { hasText: '入れかえる前の記録' }).filter({ hasText: `経験値${mine.xp}` });
+    check('自動の控え: 一覧に1つ並ぶ', await row.count() === 1, await row.count());
+    await row.click();
+    const asks = await p.page.locator('dialog[open]').textContent();
+    check('自動の控え: 戻す窓に中身が出る', asks.includes(`経験値${mine.xp}いまの記録`) && asks.includes(`経験値${ahead}・`), asks);
+    await inDialog(p, '戻す').click();
+    await toastText(p, '選んだ記録に戻しました').waitFor();
+    const back = await stateOf(p);
+    check('自動の控え: 選ぶと、取り込む前に答えた分まで戻る', ahead > mine.xp && back.xp === mine.xp && JSON.stringify(back.days) === JSON.stringify(mine.days));
+    noErrors(p, '自動の控え');
+    await p.close();
+  }
+  /* 受け口が遅い新しい端末: 始めて1問答えた後に届いても、続きになる */
+  {
+    const cloud = makeCloud(), first = await device(cloud, linked(played(3)));
+    await untilTrue(() => cloud.state);
+    await first.close();
+    let release;
+    cloud.wait = new Promise(done => { release = done; });
+    const p = await device(cloud, { advcfg_howto: JSON.stringify(CORE.LANDS) }, { hash: LINK, real: true });
+    check('遅い受け口の新しい端末: 案内から始まる', await viewOf(p) === 'onboard');
+    await button(p, 'とばす').click();
+    await go(p, 'play', FIGHT);
+    await solve(p);
+    release();
+    await bandText(p, NEXT).waitFor({ timeout: 9000 });
+    await waitView(p, 'home');
+    check('遅い受け口の新しい端末: 続きになる', (await stateOf(p)).xp === X(3) && await bandText(p, APART).count() === 0);
+    noErrors(p, '遅い受け口の新しい端末');
+    await p.close();
+  }
+  /* 起動で取り込んだ時は、最後の画面が素数スピードでも、ホームから・帯が出る */
+  {
+    const cloud = makeCloud(), first = await device(cloud, linked(played(20)), { real: true });
+    await untilTrue(() => cloud.state);
+    await first.page.waitForFunction(() => window.ADV_SYNC.status().kind === 'ok', null, { timeout: 9000 });
+    await go(first, 'speed');
+    const store = await storageOf(first);
+    await elsewhere(first, cloud);
+    await first.close();
+    const p = await device(cloud, store, { real: true });
+    check('最後が素数スピード: ホームから・帯が出る', store.advcfg_view === 'speed' && await viewOf(p) === 'home' && await bandText(p, NEXT).count() === 1, [store.advcfg_view, await viewOf(p)]);
+    await p.close();
+  }
+  /* 「おうちの方へ」で窓を開いている間に取り込みが来る: 窓を閉じて描き直す。その後に戻すと、選んだ控えが戻る */
+  {
+    const cloud = makeCloud(), p = await device(cloud, linked(played(3)));
+    await untilTrue(() => cloud.state);
+    await earn(p);
+    await go(p, 'parent');
+    await button(p, '今すぐ保存').click();
+    await saysState(p, SAVED);
+    const row = p.page.locator('.adv-past .adv-copy', { hasText: `経験値${X(3)}` }).first();
+    await row.click();
+    await p.page.locator('dialog[open]').waitFor();
+    const ahead = await elsewhere(p, cloud);
+    await p.page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await bandText(p, NEXT).waitFor({ timeout: 9000 });
+    check('窓の間の取り込み: 窓が閉じ、画面はそのまま新しくなる', await p.page.locator('dialog').count() === 0 && await viewOf(p) === 'parent' && (await stateOf(p)).xp === ahead);
+    await row.click();
+    check('窓の間の取り込み: 次の窓の「いまの記録」が新しい', (await p.page.locator('dialog[open]').textContent()).includes(`経験値${ahead}・`));
+    await inDialog(p, '戻す').click();
+    await toastText(p, '選んだ記録に戻しました').waitFor();
+    check('窓の間の取り込み: 選んだ控えが戻る', (await stateOf(p)).xp === X(3));
+    noErrors(p, '窓の間の取り込み');
+    await p.close();
+  }
+  /* 食い違いの時に開くと読み直して、今の数を見せる */
+  {
+    const cloud = makeCloud(), first = await device(cloud, linked(played(5)));
+    await untilTrue(() => cloud.state);
+    await first.close();
+    const p = await device(cloud, linked(played(3))), ahead = await elsewhere(p, cloud);
+    await go(p, 'parent');
+    check('食い違い: 開いた時に読み直す', await untilTrue(async () => (await panel(p).textContent()).includes(`経験値${ahead}・`)));
     await p.close();
   }
 });

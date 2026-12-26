@@ -32,7 +32,7 @@ node tests/e2e.mjs
 | `play-check.mjs` | 戦いの画面（4つの国・ボス・解説・結果・たからばこ・ちからだめし・塔・リベンジ） |
 | `speed-check.mjs` | 素数スピード（相手えらび・対戦・結果・ひとり） |
 | `extra-check.mjs` | 図鑑・むげんの塔の入口・せってい・おうちの方へ |
-| `sync-check.mjs` | クラウド保存（専用リンク・おうちの方へ の区画・2台での続き・食い違いを選ぶ・起動の待ち）。受け口は偽物で、返事は本物の `gas/adventure-sync.js` の `judge_` が決める。外へは通信しない。合言葉と URL は架空の物 |
+| `sync-check.mjs` | クラウド保存（専用リンク・おうちの方へ の区画・2台での続き・食い違いを選ぶ・やり直しの後・読めない記録から戻す・起動の待ち）。受け口は偽物で、返事は本物の `gas/adventure-sync.js` の `judge_` が決める。外へは通信しない。合言葉と URL は架空の物 |
 | `entry-check.mjs` | 今あるアプリ（`index.html`・`prime-factorization.html`・`distributive-law.html`）から冒険モードへ入るリンクと、今までの動きが変わっていない事 |
 | `lib.mjs` | 共通の道具（Chrome の始めと片づけ・横のはみ出しと押す所の大きさの測り・合否の数え・動きが終わるのを待つ `settled`）。使い方はファイルの頭 |
 | `serve.mjs` | 試験用の配信。127.0.0.1 の空いている番号で配る。`node tests/serve.mjs` で URL を1行出し、Ctrl-C で止まる |

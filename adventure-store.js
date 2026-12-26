@@ -34,7 +34,8 @@
 //   storage が使えない間（open が 'unavailable'）は、メモリの中だけ置き換えて problem:'full'
 //   'sync' はクラウドの続きの自動の取り込み（adventure-sync.js）だけが使う。端末の記録がクラウドの昔の版か空の時だけなので、
 //   prev・day・bak を動かさない（毎日の取り込みで、前からある控えを押し出さない）。書けない時はメモリの中も置き換えない
-// keepCopy(state, now) → {ok, problem:null|'invalid'|'full'}   今の記録は変えずに、渡した記録を prev に残す（数の上限と、同じ記録の扱いは replace と同じ）
+// keepCopy(state, now, auto?) → {ok, problem:null|'invalid'|'full'}   今の記録は変えずに、渡した記録を prev に残す（数の上限と、同じ記録の扱いは replace と同じ）
+//   auto が true なら、自動の取り込みの前の版。prev の数に入れず1つだけ持ち、次の自動の控えと置きかえる（ほかの控えは押し出さない）
 // backups() → [{source, at, level, xp, name}]   読める控えの全部。同じ記録は1つだけ。新しい順。source はそのまま restoreFrom へ渡す（'bak'・'day'・'prev:<時刻>'）
 //   at は控えを取った時刻の ms（分からない時は null で、いちばん後ろ）
 // restoreFrom(source, now) → replace と同じ形（無い・読めない時は problem:'none'）。'prev' は prev の中でいちばん新しい物。now を忘れると 'invalid'
@@ -53,6 +54,7 @@
   const MAIN = 'adv_state_v1';
   const BAK = MAIN + '_bak', DAY = MAIN + '_day';
   const TIMES = MAIN + '_times';   // bak・day を取った時刻 {bak, day}
+  const AUTO = MAIN + '_prevauto';   // 自動の取り込みの前の版が、どの prev か（鍵の名前）
   const PREV = MAIN + '_prev_', CORRUPT = MAIN + '_corrupt_';
   const PREV_KEEP = 8, CORRUPT_KEEP = 3;
   const SESSION = 'adv_session_v1', VIEW = 'advcfg_view';
@@ -156,15 +158,30 @@
       const twins = keys.filter(k => sameRecord(read(k).text, text));
       if (!write(PREV + stampAfter(PREV, keys, now), text)) return false;
       twins.forEach(remove);
-      keys.filter(k => !twins.includes(k)).slice(PREV_KEEP - 1).forEach(remove);
+      const auto = read(AUTO).text;
+      keys.filter(k => !twins.includes(k) && k !== auto).slice(PREV_KEEP - 1).forEach(remove);
+      return true;
+    }
+    // 自動の取り込みの前の版を残す。前の自動の控えとだけ置きかえる。残せたら true
+    function keepAuto(text, now) {
+      const keys = stamped(PREV);
+      if (!keys) return false;
+      if (keys.some(k => sameRecord(read(k).text, text))) return true;
+      const key = PREV + stampAfter(PREV, keys, now), old = read(AUTO).text;
+      if (!write(key, text)) return false;
+      if (!write(AUTO, key)) {   // 印の無い控えは、次から置きかえられない
+        remove(key);
+        return false;
+      }
+      if (keys.includes(old)) remove(old);
       return true;
     }
     // bak・day は次の保存で上書きされるので、その前に prev へ移しておく。読めない物と、prev にもう同じ記録がある物は何もしない。残せたら true
     function saveCopy(key, now) {
       const { text } = read(key);
       if (parse(text).kind !== 'ok') return true;
-      const keys = stamped(PREV);
-      return Boolean(keys) && (keys.some(k => sameRecord(read(k).text, text)) || keepPrev(text, now));
+      const keys = stamped(PREV), auto = read(AUTO).text;   // 自動の控えは次の取り込みで消えるので、残してある物に数えない
+      return Boolean(keys) && (keys.some(k => k !== auto && sameRecord(read(k).text, text)) || keepPrev(text, now));
     }
 
     // 文字を記録として読む。kind は 'none' 無い・'ok'・'newer'・'broken'
@@ -358,10 +375,10 @@
       return { ok: written, state, problem: written ? null : 'full' };
     }
 
-    function keepCopy(copyState, now) {
+    function keepCopy(copyState, now, auto) {
       const checked = stateOf(deps).validateState(copyState, deps);
       if (!checked.ok || !Number.isFinite(now)) return { ok: false, problem: 'invalid' };
-      return wrote(Boolean(storage) && keepPrev(JSON.stringify(checked.state), now));
+      return wrote(Boolean(storage) && (auto ? keepAuto : keepPrev)(JSON.stringify(checked.state), now));
     }
 
     function restoreFrom(source, now) {

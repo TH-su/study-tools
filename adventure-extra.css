@@ -56,10 +56,14 @@
 .adv-text .adv-btn { justify-self: start; }
 .adv-text textarea { resize: vertical; line-height: 1.5; }
 .adv-sync { scroll-margin-top: 16px; }
+.adv-trouble .adv-btn:disabled { opacity: .5; cursor: default; }
 .adv-sync h2:focus { outline: none; }
 .adv-sync-state { -webkit-text-stroke: .032em currentColor; margin-top: 12px; font-weight: 700; }
-.adv-sync-apart:not([hidden]) ~ .adv-acts { margin-top: 24px; }
-.adv-sync .adv-swap { margin-top: 10px; }
+.adv-sync-apart > p { margin-top: 12px; }
+.adv-sync-apart:not([hidden]) ~ .adv-acts { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--adv-line); }
+.adv-sync-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 16px; padding: 10px 14px; border: 2px solid var(--adv-sub); border-radius: var(--adv-r); font-weight: 700; }
+.adv-sync-notice p { flex: 1 1 15em; }
+.adv-sync .adv-text { margin-bottom: 12px; }
 .adv-msg, .adv-sync-wrong { margin: 8px 0; padding: 10px 14px; border: 2px solid var(--adv-land-ink); border-radius: var(--adv-r); color: var(--adv-land-ink); font-weight: 700; }
 .adv-btn--danger { border-color: var(--adv-land-ink); color: var(--adv-land-ink); }
 .adv-past { display: grid; gap: 10px; margin-top: 10px; }

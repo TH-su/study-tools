@@ -181,15 +181,26 @@ test('decide: 表の11行と境目（上の行が勝つ）', () => {
   assert.equal(put({ cloud: { shape: 0 } }), 'push');
   assert.equal(put({ cloud: { bad: true, state: null } }), 'bad');
   // 4
-  for (const state of [null, none]) {
-    assert.equal(put({ cloud: { state }, local: empty }), 'idle');
-    assert.equal(put({ cloud: { state } }), 'push');
-    assert.equal(put({ cloud: { state }, seen: swapped }), 'push');
-  }
+  for (const state of [null, none]) assert.equal(put({ cloud: { state }, local: empty }), 'idle');
+  assert.equal(put({ cloud: { state: null } }), 'push');
+  assert.equal(put({ cloud: { state: null }, seen: swapped }), 'push');
+  // 空の記録がある時は「無い」と分け、下の行へ流す
+  assert.equal(put({ cloud: { state: none } }), 'push');   // 最後にそろった時のまま
+  assert.equal(put({ cloud: { state: none }, seen: swapped }), 'conflict:swapped');
+  assert.equal(put({ cloud: { state: none }, seen: old }), 'conflict:fork');
+  assert.equal(put({ cloud: { state: none }, seen: old, local: { fp: 'A' } }), 'adopt');
   // 5 → 6 → 7
   assert.equal(put({ local: { fp: 'C' }, seen: swapped }), 'same');
   assert.equal(put({ seen: swapped }), 'conflict:swapped');
   assert.equal(put({ local: empty, seen: swapped }), 'conflict:swapped');
+  // 直された記録の印（6と同じ場所）
+  assert.equal(put({ local: { fp: 'C' }, hold: 'L' }), 'same');
+  assert.equal(put({ hold: 'L' }), 'adopt');
+  assert.equal(put({ hold: 'L', seen: swapped }), 'adopt');   // 取り込む前の控えに戻ると、記録の番号も前の物になる
+  assert.equal(put({ hold: 'L', seen: old }), 'conflict:swapped');
+  assert.equal(put({ hold: 'naosareta' }), 'conflict:swapped');   // 直された後に進んだ
+  assert.equal(put({ hold: 'L', seen: null, local: { ...empty, fp: 'L' } }), 'conflict:swapped');
+  assert.equal(put({ hold: 'L', cloud: { by: 'me' }, seen: old }), 'conflict:swapped');
   assert.equal(put({ local: empty }), 'adopt');
   assert.equal(put({ local: empty, seen: null }), 'adopt');
   // 足した行（この端末は進んでいない）: 入れかえた時は swapped が先。並び（hist）に無くても続きになる
@@ -210,6 +221,71 @@ test('decide: 表の11行と境目（上の行が勝つ）', () => {
   assert.equal(put({ local: { fp: 'A' }, seen: null }), 'adopt');
   assert.equal(put({ seen: old }), 'conflict:fork');
   assert.equal(put({ seen: null }), 'conflict:fork');
+});
+
+test('decide: seen・端末の経験値・クラウドの経験値・指紋・最後に書いた端末の組み合わせ', () => {
+  // 端末の指紋: S 最後にそろった時のまま ・ L 変わった（この端末にしか無い進み） ・ H クラウドの並びにある
+  const ask = ({ base, up, diff, fp, by, cloudFp = 'C', saveId = 's', hold = null, sent = [] }) => {
+    const xp = (base || 0) + (up ? 50 : 0);
+    const cloud = { rev: 9, fp: cloudFp, by, shape: 1, hist: ['H', 'C'], state: { xp: xp + diff, days: { d: { solved: 1, plays: 1 } } } };
+    const r = SYNC.decide({ cloud, local: { fp, xp, empty: false, saveId: 's' }, seen: base === null ? null : { rev: 3, fp: 'S', saveId, xp: base }, sent, dev: 'me', shape: 1, hold });
+    return r.act + (r.kind ? ':' + r.kind : '');
+  };
+  // 答えの並びは、クラウドの経験値が端末より 多い・同じ・少ない
+  const F = 'conflict:fork', L = 'conflict:lower', mine = [L, 'push', 'push'];
+  const table = [
+    // seen, 経験値が増えた, 指紋, 自分が最後に書いた, ほかの端末が最後に書いた
+    [100, false, 'S', ['adopt', 'adopt', 'push'], ['adopt', 'adopt', F]],        // 7b
+    [100, false, 'L', mine, ['adopt', 'adopt', F]],                             // 8 ／ 8b
+    [100, false, 'H', mine, ['adopt', 'adopt', 'adopt']],                       // 8 ／ 8b・9
+    [100, true, 'L', mine, [F, F, F]],                                          // 8 ／ 10
+    [100, true, 'H', mine, ['adopt', 'adopt', 'adopt']],                        // 8 ／ 9
+    [null, false, 'L', [L, 'push'], ['adopt', 'adopt']],                        // seen が無い端末の基準は 0（クラウドが 0 より少ない事は無い）
+    [null, false, 'H', [L, 'push'], ['adopt', 'adopt']],
+    [null, true, 'L', mine, [F, F, F]],
+    [null, true, 'H', mine, ['adopt', 'adopt', 'adopt']]
+  ];
+  for (const [base, up, fp, byMe, byOther] of table) for (const [by, want] of [['me', byMe], ['other', byOther]]) {
+    assert.deepEqual([10, 0, -10].slice(0, want.length).map(diff => ask({ base, up, diff, fp, by })), want, [base, up, fp, by].join(' '));
+  }
+  // 守り: 入れかえた・印・送る・黙って取り込む の決まりを、全部の組み合わせで見る
+  let n = 0;
+  for (const base of [100, null]) for (const up of [false, true]) for (const diff of [10, 0, -10]) for (const fp of ['S', 'L', 'H']) for (const by of ['me', 'other'])
+    for (const cloudFp of ['C', 'S']) for (const saveId of ['s', 'mae']) for (const hold of [null, 'L', 'betsu']) {
+      const x = { base, up, diff, fp, by, cloudFp, saveId, hold }, act = ask(x), why = JSON.stringify(x);
+      n++;
+      if (fp === cloudFp) { assert.equal(act, 'same', why); continue; }
+      const still = base !== null && cloudFp === 'S';   // クラウドは最後にそろった時のまま
+      if (hold) { assert.equal(act, still && hold === fp ? 'adopt' : 'conflict:swapped', why); continue; }
+      if (base !== null && saveId === 'mae') { assert.equal(act, 'conflict:swapped', why); continue; }
+      if (act === 'push') assert.ok((still || by === 'me') && diff <= 0, why);
+      if (act === 'adopt') assert.ok(!still && (fp === 'H' || (diff >= 0 && (!up || fp === 'S'))), why);
+      if (base !== null) {   // seen に経験値が無い時（8b が効かない時）と比べ、変わるのは fork が取り込みになる所だけ
+        const cloud = { rev: 9, fp: cloudFp, by, shape: 1, hist: ['H', 'C'], state: { xp: base + (up ? 50 : 0) + diff, days: { d: { solved: 1, plays: 1 } } } };
+        const before = SYNC.decide({ cloud, local: { fp, xp: base + (up ? 50 : 0), empty: false, saveId: 's' }, seen: { rev: 3, fp: 'S', saveId, xp: null }, dev: 'me', shape: 1, hold });
+        const was = before.act + (before.kind ? ':' + before.kind : '');
+        if (was !== act) assert.deepEqual([was, act, up, fp, by], [F, 'adopt', false, 'L', 'other'], why);
+      }
+    }
+  assert.equal(n, 864);
+  // 送って返事の無い物: 並びにあれば（または今のクラウドなら）、その指紋と経験値が基準。無い時・記録の番号が違う時は、無いのと同じ
+  let m = 0;
+  for (const base of [100, null]) for (const up of [false, true]) for (const diff of [10, 0, -10]) for (const fp of ['S', 'L', 'H']) for (const by of ['me', 'other'])
+    for (const cloudFp of ['C', 'S']) for (const saveId of ['s', 'mae']) for (const hold of [null, 'L']) for (const same of [true, false]) {
+      const x = { base, up, diff, fp, by, cloudFp, saveId, hold }, xp = (base || 0) + (up ? 50 : 0) + (same ? 0 : -5), plain = ask(x);
+      for (const sent of [[{ fp: 'todokazu', xp, saveId: 's' }], [{ fp: 'H', xp, saveId: 'betsu' }]]) assert.equal(ask({ ...x, sent }), plain, JSON.stringify(x));
+      for (const at of ['H', 'C']) {
+        if (at === 'C' && cloudFp !== 'C') continue;
+        const act = ask({ ...x, sent: [{ fp: at, xp, saveId: 's' }, { fp: 'todokazu', xp: 1, saveId: 's' }] }), why = JSON.stringify({ ...x, at, same });
+        m++;
+        if (fp === cloudFp) assert.equal(act, 'same', why);
+        else if (hold) assert.equal(act, at === cloudFp && fp === hold ? 'adopt' : 'conflict:swapped', why);
+        else if (base !== null && saveId === 'mae') assert.equal(act, 'conflict:swapped', why);
+        else if (at === cloudFp || by === 'me') assert.ok(act === (diff > 0 ? L : 'push') || (fp === at && diff >= 0 && act === 'adopt'), why + act);
+        else assert.equal(act, fp === 'H' || (same && diff >= 0) ? 'adopt' : F, why);
+      }
+    }
+  assert.equal(m, 1728);
 });
 
 test('記録の形の番号: newState の項目が変わったら、adventure-sync.js の SHAPE を1つ上げてから、この一覧を直す', () => {
@@ -371,24 +447,168 @@ test('通し7: 新しい端末は聞かずにクラウドの続きになる。�
   assert.deepEqual([c.xp(), c.store.get().name, c.kind(), c.adopts], [100, 'きい', 'ok', ['auto']]);
 });
 
-test('通し8: 遊びの途中は取り込まない。静かになったら判定からやり直す（進んでいたら fork）', async () => {
+test('通し8: 遊びの途中でも、返事が届いたその場で取り込む。待つ間に経験値が増えていたら fork（黙って捨てない）', async () => {
   for (const moved of [false, true]) {
-    const { w, a, b } = await pair();
+    const { w, a, b } = await pair(), n = b.prevs().length;
     a.play(50); await w.pass(5000);
     b.quiet = false;
-    await b.sync.syncNow(); await w.pass(20000);
-    assert.deepEqual([b.kind(), b.xp()], ['wait', 100]);
+    let release;
+    w.mode = () => new Promise(done => { release = done; });
+    const reading = b.sync.syncNow(); await settle();
     if (moved) b.play(7);
-    const calls = w.calls.length;
-    b.quiet = true; b.sync.touch(); await settle();
-    assert.deepEqual([b.kind(), b.xp(), w.calls.length], moved ? ['conflict', 107, calls] : ['ok', 150, calls]);
-    assert.deepEqual(b.adopts.slice(1), moved ? [] : ['auto']);
+    w.mode = () => 'ok'; release('ok'); await reading;
+    assert.deepEqual([b.kind(), b.xp(), b.adopts.slice(1), b.prevs().length - n], moved ? ['conflict', 107, [], 0] : ['ok', 150, ['auto'], 0]);
+    if (moved) assert.equal(b.sync.status().conflict.kind, 'fork');
   }
-  // 窓を閉じただけで touch が来ない時も、少し後に取り込む
+});
+
+// 端末 A を隠し、その間に B が続きを進めた所から、A に戻って1問答える（回は終わっていないので経験値は増えない）
+async function returned() {
+  const p = await pair(), { w, a, b } = p;
+  a.sync.flush(); a.quiet = false;
+  await b.boot(); b.play(20); await w.pass(5000);
+  p.answer = () => { assert.equal(a.store.commit(answerEv(), w.now).ok, true); a.sync.touch(); };
+  p.solved = s => Object.values(s.days).reduce((n, d) => n + d.solved, 0);
+  return p;
+}
+test('隠す → もう1台で遊ぶ → 戻って1問答える: 食い違いにならず続きになり、答えた分は prev に残る', async () => {
+  const { w, a, b, answer, solved } = await returned();
+  let release;
+  w.mode = () => new Promise(done => { release = done; });
+  const reading = a.sync.syncNow(); await settle();
+  answer();
+  w.mode = () => 'ok'; release('ok'); await reading;
+  assert.deepEqual([a.kind(), a.xp(), a.adopts.at(-1)], ['ok', b.xp(), 'auto']);
+  assert.ok(a.prevs().some(p => p.xp === 100 && solved(p) === 1));
+  assert.equal(a.seen().saveId, a.store.get().saveId);
+  a.quiet = true; a.play(5); await w.pass(5000);   // 次の判定が「入れかえた」にならない
+  assert.deepEqual([a.kind(), w.state().xp], ['ok', a.xp()]);
+});
+
+test('戻った時の読み取りに失敗したら「保存済み」と見せず、次の touch で（遊びの途中でも）先に読んで取り込む', async () => {
+  const { w, a, b, answer, solved } = await returned();
+  w.mode = () => 'offline';
+  await a.sync.syncNow();
+  a.quiet = true; a.sync.touch(); await w.pass(5000);   // 何も進んでいない touch でも 'ok' に戻らない
+  assert.equal(a.kind(), 'err');
+  a.quiet = false; w.mode = () => 'ok';
+  const n = w.calls.length;
+  answer(); await w.pass(5000);
+  assert.equal(w.calls[n].body.action, 'read');
+  assert.equal(w.writes().filter(c => w.calls.indexOf(c) >= n).length, 0);
+  assert.deepEqual([a.kind(), a.xp()], ['ok', b.xp()]);
+  assert.ok(a.prevs().some(p => solved(p) === 1));
+});
+
+test('隠す → もう1台 → 戻って1問 をくり返しても、保護者の控えは押し出されない。自動の控えは1つだけ', async () => {
   const { w, a, b } = await pair();
-  a.play(50); await w.pass(5000);
-  b.quiet = false; await b.sync.syncNow(); b.quiet = true; await w.pass(3000);
-  assert.equal(b.xp(), 150);
+  // やり直しなどの前の版で、控えがいっぱいになっている
+  for (let i = 0; i < 8; i++) a.store.keepCopy({ ...S.newState(T0, 'x'), xp: 4000 + i }, w.now);
+  const parents = () => a.prevs().map(p => p.xp).filter(xp => xp >= 4000).sort();
+  for (let i = 0; i < 10; i++) {
+    a.sync.flush(); await b.boot(); b.play(10); await w.pass(5000);
+    a.store.commit(answerEv(), w.now);
+    const mine = JSON.stringify(a.store.get().days);
+    await a.sync.syncNow();
+    assert.deepEqual([a.kind(), a.xp(), parents().length, a.prevs().length], ['ok', b.xp(), 8, 9]);
+    assert.ok(a.prevs().some(p => JSON.stringify(p.days) === mine));   // 今の途中までの分
+    a.play(10); await w.pass(3600000);
+  }
+});
+
+test('閉じる時の送信が届いて返事だけ失う → もう1台が進める → 戻って1問: 続きになる。届いていなければ fork', async () => {
+  for (const [mode, second, want] of [['lost', null, 'ok'], ['offline', null, 'fork'], ['lost', 'offline', 'ok']]) {
+    const { w, a, b } = await pair();
+    a.store.commit(gain(10), w.now);
+    w.mode = () => mode; a.sync.flush(); await settle();
+    if (second) { a.store.commit(answerEv(), w.now); w.mode = () => second; a.sync.flush(); await settle(); }   // 2回目は届かない
+    w.mode = () => 'ok';
+    assert.equal(a.seen().xp, 100);
+    await b.boot(); b.play(20); await w.pass(5000);
+    a.quiet = false; a.store.commit(answerEv(), w.now);
+    const mine = a.xp();
+    await a.sync.syncNow();
+    if (want === 'ok') {
+      assert.deepEqual([a.kind(), a.xp(), a.storage.getItem('advcfg_sync_sent')], ['ok', b.xp(), null]);
+      assert.ok(a.prevs().some(p => p.xp === mine));
+    } else assert.deepEqual([a.sync.status().conflict.kind, a.xp()], ['fork', mine]);
+  }
+});
+
+test('返事を失った後、もう1台が動いていなければ、ふつうに続きを書ける。やり直した後は、送った控えを使わない', async () => {
+  for (const reset of [false, true]) {
+    const { w, a } = await pair();
+    a.store.commit(gain(10), w.now);
+    w.mode = () => 'lost'; a.sync.flush(); await settle();
+    w.mode = () => 'ok';
+    if (reset) a.store.replace(S.newState(w.now, 'x'), w.now, 'reset');
+    else a.store.commit(answerEv(), w.now);
+    await a.sync.syncNow();
+    if (reset) assert.deepEqual([a.sync.status().conflict.kind, w.state().xp], ['swapped', 110]);
+    else assert.deepEqual([a.kind(), SYNC.fingerprint(w.state())], ['ok', SYNC.fingerprint(a.store.get())]);
+  }
+});
+
+test('store の自動の控え: 数に入れず1つだけ。bak が自動の控えと同じでも、やり直しの時は別に残す', () => {
+  const w = world(), a = device(w, { linked: false }), rec = xp => ({ ...S.newState(T0, 'c'), xp });
+  for (let i = 0; i < 9; i++) assert.equal(a.store.keepCopy(rec(100 + i), w.now).ok, true);
+  for (const xp of [1, 2]) assert.equal(a.store.keepCopy(rec(xp), w.now, true).ok, true);
+  assert.deepEqual(a.prevs().map(p => p.xp).sort((x, y) => x - y), [2, 101, 102, 103, 104, 105, 106, 107, 108]);
+  a.store.keepCopy(rec(200), w.now);
+  assert.deepEqual([a.prevs().length, a.prevs().some(p => p.xp === 2)], [9, true]);
+  assert.equal(a.store.backups().some(b => b.xp === 2), true);
+  a.store.commit(gain(30), w.now); a.store.keepCopy(a.store.get(), w.now, true); a.store.commit(gain(5), w.now);   // bak ＝ 自動の控え
+  a.store.replace(rec(0), w.now, 'reset');
+  a.store.keepCopy(rec(3), w.now, true);
+  assert.deepEqual([30, 3].map(xp => a.prevs().some(p => p.xp === xp)), [true, true]);
+});
+
+test('待つ間にやり直し・読み込みをした記録は、経験値が基準と同じでも取り込まない', async () => {
+  const { w, a } = await returned();
+  let release;
+  w.mode = () => new Promise(done => { release = done; });
+  const reading = a.sync.syncNow(); await settle();
+  a.store.replace({ ...a.store.get(), onboarded: !a.store.get().onboarded }, w.now, 'import');
+  assert.equal(a.xp(), a.seen().xp);
+  w.mode = () => 'ok'; release('ok'); await reading;
+  assert.deepEqual([a.kind(), a.sync.status().conflict.kind, a.xp()], ['conflict', 'swapped', 100]);
+});
+
+test('控えの無い端末: 受け口が遅い間に1問答えただけなら取り込む。前から遊んでいた端末は fork', async () => {
+  for (const before of [false, true]) {
+    const { w, a } = await pair(), c = device(w, { name: 'きい' });
+    if (before) c.store.commit(gain(30), w.now);
+    let release, booted = null;
+    w.mode = () => new Promise(done => { release = done; });
+    c.open(); c.quiet = false;
+    c.sync.boot().then(r => { booted = r; });
+    await w.pass(4000);
+    assert.deepEqual(booted, { adopted: false });
+    c.store.commit(answerEv(), w.now); c.sync.touch(); await w.pass(2500);
+    w.mode = () => 'ok'; release('ok'); await settle();
+    if (before) assert.deepEqual([c.kind(), c.sync.status().conflict.kind, c.xp()], ['conflict', 'fork', 30]);
+    else {
+      assert.deepEqual([c.kind(), c.xp(), c.store.get().name, c.adopts], ['ok', a.xp(), 'きい', ['auto']]);
+      assert.equal(c.prevs().some(p => p.xp === 0 && p.name === 'きい'), true);
+    }
+  }
+});
+
+test('やめる → 1回遊ぶ → 同じリンク: 食い違いにならず続きを書く。やめている間にやり直した・直された記録は聞く', async () => {
+  const relink = async ({ w, a }) => { a.sync.takeLink(link()); await a.sync.syncNow(); await w.pass(5000); };
+  const p = await pair();
+  p.a.sync.stop(); p.a.play(10); await p.w.pass(5000);
+  assert.equal(p.w.state().xp, 100);
+  await relink(p);
+  assert.deepEqual([p.a.kind(), p.w.state().xp], ['ok', p.a.xp()]);
+  const q = await pair();
+  q.a.sync.stop(); q.a.store.replace(S.newState(q.w.now, 'x'), q.w.now, 'reset');
+  await relink(q);
+  assert.deepEqual([q.a.kind(), q.a.sync.status().conflict.kind, q.w.state().xp], ['conflict', 'swapped', 100]);
+  const u = await pair();
+  u.a.sync.stop(); spoilers['fixed あり'](u.a); u.a.open(); u.a.sync.localRepaired(); u.a.play(1);
+  await relink(u);
+  assert.deepEqual([u.a.kind(), u.a.sync.status().conflict.kind, u.w.state().xp], ['conflict', 'swapped', 100]);
 });
 
 test('通し9: 毎日交互に遊んでも、前からある prev の控えは押し出されない', async () => {
@@ -442,7 +662,7 @@ test('touch() の後の読み直しの間に遊び始めたら、書かずに待
   assert.deepEqual([w.writes().length, a.kind()], [1, 'ok']);
 });
 
-test('通し10: 保存先を替える・やめると seen と dev が消える。同じリンクの開き直しと、合言葉だけの替えでは消えない', async () => {
+test('通し10: 違う保存先になった時だけ seen と dev が消える。やめる・同じリンクの開き直し・合言葉だけの替えでは消えない', async () => {
   const { w, a } = await pair(), keys = () => ['', '_seen', '_dev'].map(k => a.storage.getItem('advcfg_sync' + k) !== null);
   const dev = a.storage.getItem('advcfg_sync_dev');
   assert.deepEqual(keys(), [true, true, true]);
@@ -450,12 +670,15 @@ test('通し10: 保存先を替える・やめると seen と dev が消える�
   assert.deepEqual([...keys(), a.storage.getItem('advcfg_sync_dev')], [true, true, true, dev]);
   a.sync.takeLink(link(PLACE, TOKEN + '-atarashii'));
   assert.equal(a.storage.getItem('advcfg_sync_dev'), dev);
-  a.sync.takeLink(link(PLACE2));
+  assert.ok(!a.storage.getItem('advcfg_sync_seen').includes('script.google.com') && a.seen().dest);
+  a.sync.stop();
+  assert.deepEqual([...keys(), a.kind()], [false, true, true, 'off']);
+  a.sync.takeLink(link(PLACE2));   // やめた後でも、違う保存先だと分かる
   assert.deepEqual(keys(), [true, false, false]);
   await a.sync.syncNow();
   assert.equal(w.calls.at(-1).url, PLACE2);
   a.sync.stop();
-  assert.deepEqual([...keys(), a.kind()], [false, false, false, 'off']);
+  assert.equal(a.kind(), 'off');
   const calls = w.calls.length;
   a.play(); a.sync.flush(); await a.sync.syncNow(); await w.pass(60000);
   assert.deepEqual([w.calls.length, a.xp() > 0], [calls, true]);
@@ -494,7 +717,7 @@ test('token・size・state・older・newer・bad は、止めて自動では送�
   const refuse = error => w => { w.mode = c => (c.body.action === 'write' ? { ok: false, error } : 'ok'); };
   const cloudIs = (more, text) => w => { w.row = G.pack_({ ...w.cur(), ...more, ...(text && { text: text(w.state()) }) }, 'x'); };
   const cases = [
-    ['token', w => { w.token = 'betsu-no-aikotoba-0123456789'; }], ['size', refuse('size')], ['bad', refuse('state')], ['newer', refuse('older')],
+    ['token', w => { w.token = 'betsu-no-aikotoba-0123456789'; }], ['size', refuse('size')], ['rejected', refuse('state')], ['rejected', refuse('action')], ['newer', refuse('older')],
     ['newer', cloudIs({ shape: 2 })], ['bad', cloudIs({}, s => JSON.stringify({ ...s, xp: 'x' }))], ['broken', w => { w.row = [...w.row.slice(0, 7), '_{']; }]
   ];
   for (const [kind, spoil] of cases) {
@@ -616,8 +839,184 @@ test('端末の記録が読めない（null）時は、自動では何もしな�
   assert.deepEqual(await c.sync.restoreFromCloud(), { ok: false, problem: 'none' });
 });
 
+/* ---------- 選んで入れた空の記録・直された記録・返事の順の入れかわり ---------- */
+test('やり直した記録（経験値0）を選んで入れた後: ほかの端末は、聞かずに前の記録を書き戻さない', async () => {
+  for (const moved of [false, true]) {
+    const { w, a, b } = await pair();
+    if (moved) b.store.commit(gain(1), w.now);
+    a.store.replace(S.newState(w.now, 'x'), w.now, 'reset');
+    await a.sync.syncNow();
+    assert.equal((await a.sync.choose('device')).ok, true);
+    assert.equal(w.state().xp, 0);
+    const n = w.writes().length;
+    assert.equal((await b.boot()).adopted, !moved);
+    b.sync.touch(); b.sync.flush(); await w.pass(5000);
+    assert.deepEqual([w.writes().length, w.state().xp], [n, 0]);
+    if (moved) assert.deepEqual([b.sync.status().conflict.kind, b.xp() > 100], ['fork', true]);
+    else {
+      assert.deepEqual([b.kind(), b.xp(), b.store.get().name], ['idle', 0, 'あお']);   // どちらも空
+      assert.ok(b.prevs().some(p => p.xp === 100 && p.name === 'あお'));   // 経験値が下がる取り込みは、前の版を残す
+    }
+    a.play(5); await w.pass(5000);
+    assert.deepEqual([a.kind(), w.state().xp], ['ok', a.xp()]);
+  }
+});
+
+test('クラウドに空の記録がある時につないだ新しい端末は、そこから進んでも食い違いにならない', async () => {
+  const { w, a } = await pair();
+  a.store.replace(S.newState(w.now, 'x'), w.now, 'reset');
+  await a.sync.syncNow(); await a.sync.choose('device');
+  const c = device(w, { name: 'きい' });
+  await c.boot();
+  assert.equal(c.kind(), 'idle');
+  c.play(10); await w.pass(5000);
+  assert.deepEqual([c.kind(), w.state().xp], ['ok', c.xp()]);
+});
+
+const spoilers = {
+  'fixed あり': d => { const s = JSON.parse(d.storage.getItem(MAIN)); s.primes = 'こわれた'; s.xp += 500; d.storage.setItem(MAIN, JSON.stringify(s)); },
+  restored: d => d.storage.setItem(MAIN, 'こわれた')
+};
+// 画面と同じ順で始める（open → localRepaired → boot）
+async function repairedBoot(d) {
+  d.open();
+  assert.ok(d.opened.status === 'restored' || d.opened.fixed.length > 0);
+  d.sync.localRepaired();
+  let r = null;
+  d.sync.boot().then(x => { r = x; }); await settle();
+  return r;
+}
+test('直された記録で起動した時は、黙って送らない。クラウドがそろった時のままなら取り込み、直された版は prev に残る', async () => {
+  for (const [name, spoil] of Object.entries(spoilers)) {
+    const { w, a } = await pair();
+    a.play(10); await w.pass(5000);
+    const good = w.state().xp, n = w.writes().length;
+    spoil(a);
+    assert.deepEqual(await repairedBoot(a), { adopted: true }, name);
+    assert.deepEqual([a.kind(), a.xp(), w.writes().length, a.storage.getItem('advcfg_sync_hold')], ['ok', good, n, null], name);
+    assert.ok(a.prevs().some(p => p.xp === (name === 'restored' ? 100 : good + 500)), name);
+    a.play(1); await w.pass(5000);
+    assert.deepEqual([a.kind(), w.state().xp], ['ok', a.xp()], name);
+  }
+});
+
+test('直された記録で起動した時、クラウドが進んでいれば保護者が選ぶ。印は開き直しても残り、選ぶと消える', async () => {
+  for (const [name, spoil] of Object.entries(spoilers)) {
+    const { w, a, b } = await pair();
+    a.play(10); await w.pass(5000);
+    await b.boot(); b.play(5); await w.pass(5000);
+    const n = w.writes().length;
+    spoil(a);
+    w.mode = () => 'offline';
+    await repairedBoot(a); a.play(1); a.sync.flush(); await w.pass(5000);
+    w.mode = () => 'ok';
+    assert.notEqual(a.storage.getItem('advcfg_sync_hold'), null, name);
+    a.open(); a.sync.flush(); await settle();   // 読む前に閉じても送らない
+    await a.boot(); a.sync.touch(); await w.pass(5000);
+    assert.deepEqual([a.kind(), a.sync.status().conflict.kind, w.cur().by === b.storage.getItem('advcfg_sync_dev')], ['conflict', 'swapped', true], name);
+    assert.ok(w.writes().length <= n + 1, name);   // 通信の無い時の flush だけ
+    assert.equal((await a.sync.choose('cloud')).ok, true, name);
+    assert.deepEqual([a.kind(), a.storage.getItem('advcfg_sync_hold')], ['ok', null], name);
+  }
+});
+
+test('直された記録で遊んだ後は、クラウドがそろった時のままでも黙って取り込まず、保護者が選ぶ。選ばなかった方は prev に残る', async () => {
+  for (const [name, spoil] of Object.entries(spoilers)) for (const which of ['device', 'cloud']) {
+    const { w, a } = await pair();
+    a.play(10); await w.pass(5000);
+    const good = w.state().xp, n = w.writes().length;
+    spoil(a);
+    w.mode = () => 'offline'; await repairedBoot(a);
+    a.play(7);
+    const mine = a.xp();
+    a.sync.localRepaired();   // もう一度直されても、進んだ事を忘れない
+    w.mode = () => 'ok'; await a.sync.syncNow();
+    assert.deepEqual([a.kind(), a.sync.status().conflict.kind, a.xp(), w.writes().length], ['conflict', 'swapped', mine, n], name);
+    assert.equal((await a.sync.choose(which)).ok, true, name);
+    const [kept, left] = which === 'device' ? [mine, good] : [good, mine];
+    assert.deepEqual([a.kind(), a.xp(), w.state().xp, a.storage.getItem('advcfg_sync_hold')], ['ok', kept, kept, null], name);
+    assert.ok(a.prevs().some(p => p.xp === left), name);
+  }
+});
+
+test('印の後に保護者が入れかえた記録には、印は効かない（やり直しが、聞かずに元へ戻らない）', async () => {
+  const { w, a } = await pair();
+  spoilers['fixed あり'](a);
+  w.mode = () => 'offline'; await repairedBoot(a);
+  a.store.replace(S.newState(w.now, 'x'), w.now, 'reset');
+  w.mode = () => 'ok'; await a.sync.syncNow();
+  assert.deepEqual([a.kind(), a.sync.status().conflict.kind, a.xp()], ['conflict', 'swapped', 0]);
+});
+
+test('読み取りの返事を待つ間に flush が先に済んだら、古い返事を捨てて読み直す', async () => {
+  const { w, a } = await pair();
+  let answered;
+  // 読み取りは今の中身で答え、その返事だけを遅らせる
+  w.mode = c => {
+    if (c.body.action !== 'read' || answered) return 'ok';
+    const old = JSON.parse(JSON.stringify(G.judge_(w.cur(), c.body, w.token).out));
+    return new Promise(done => { answered = () => done(old); });
+  };
+  const reading = a.sync.syncNow(); await settle();
+  a.store.commit(gain(10), w.now); a.sync.flush(); await settle();
+  a.store.commit(gain(10), w.now);
+  const xp = a.xp(), reads = w.calls.filter(c => c.body.action === 'read').length;
+  answered(); await reading;
+  assert.equal(w.calls.filter(c => c.body.action === 'read').length, reads + 1);
+  assert.deepEqual([a.kind(), a.xp(), w.state().xp, a.sync.status().conflict], ['ok', xp, xp, null]);
+});
+
+test('hidden と pagehide の2回の flush で、書くのは1件。届かなかった時は、次に閉じる時にまた送る', async () => {
+  const { w, a } = await pair(), n = w.writes().length;
+  a.store.commit(gain(10), w.now);
+  a.sync.flush(); a.sync.flush(); await settle(); a.sync.flush(); await settle();
+  assert.equal(w.writes().length, n + 1);
+  a.store.commit(gain(10), w.now);
+  w.mode = () => 'offline'; a.sync.flush(); await settle();
+  w.mode = () => 'ok'; a.sync.flush(); await settle();
+  assert.deepEqual([w.writes().length, w.state().xp], [n + 3, a.xp()]);
+});
+
+test('restoreFromCloud を待つ間に記録ができたら、取り込まない。読めている端末では何もしない', async () => {
+  const { w, a } = await pair();
+  assert.equal((await a.sync.restoreFromCloud()).problem, 'none');
+  a.storage.setItem(MAIN, 'x'); a.storage.setItem(MAIN + '_bak', 'x');
+  a.open();
+  assert.equal(a.store.get(), null);
+  let release;
+  w.mode = () => new Promise(done => { release = done; });
+  const waiting = a.sync.restoreFromCloud(); await settle();
+  a.store.replace(S.newState(w.now, 'x'), w.now, 'reset');
+  const id = a.store.get().saveId;
+  w.mode = () => 'ok'; release('ok');
+  assert.deepEqual(await waiting, { ok: false, problem: 'none' });
+  assert.deepEqual([a.store.get().saveId, a.xp()], [id, 0]);
+});
+
+test('bad・broken の作り直し: 失敗しても作り直す所が残り、つながれば直る', async () => {
+  const spoil = {
+    bad: w => { w.row = G.pack_({ ...w.cur(), text: JSON.stringify({ ...w.state(), xp: 'x' }) }, 'x'); },
+    broken: w => { w.row = [...w.row.slice(0, 7), '_{']; }
+  };
+  for (const kind of ['bad', 'broken']) {
+    const { w, a } = await pair();
+    spoil[kind](w);
+    await a.sync.syncNow();
+    assert.equal(a.kind(), kind);
+    for (const [mode, problem] of [['offline', 'err'], ['busy', 'err'], [{ ok: false, error: 'size' }, 'size']]) {
+      w.mode = () => mode;
+      assert.deepEqual([await a.sync.repair(), a.kind()], [{ ok: false, problem }, kind]);
+    }
+    w.mode = () => 'offline';
+    await a.sync.syncNow();
+    assert.equal(a.kind(), kind);
+    w.mode = () => 'ok';
+    assert.deepEqual([await a.sync.repair(), a.kind(), w.state().xp], [{ ok: true, problem: null }, 'ok', 100]);
+  }
+});
+
 /* ---------- 起動・送る形・未設定 ---------- */
-test('起動は4秒までに終わる。遅れて届いた続きは、静かな時に取り込む', async () => {
+test('起動は4秒までに終わる。遅れて届いた続きは、遊びの途中でもその場で取り込む', async () => {
   const { w, a, b } = await pair();
   a.play(50); await w.pass(5000);
   let release, result = null;
@@ -627,9 +1026,7 @@ test('起動は4秒までに終わる。遅れて届いた続きは、静かな�
   await w.pass(3999); assert.equal(result, null);
   await w.pass(1); assert.deepEqual(result, { adopted: false });
   release('ok'); await settle();
-  assert.deepEqual([b.kind(), b.xp()], ['wait', 100]);
-  w.mode = () => 'ok'; b.quiet = true; b.sync.touch(); await settle();
-  assert.deepEqual([b.xp(), b.adopts.at(-1)], [150, 'auto']);
+  assert.deepEqual([b.kind(), b.xp(), b.adopts.at(-1)], ['ok', 150, 'auto']);
 });
 
 test('起動は、書き込みの返事を待たない。つながらない時もすぐ始まる', async () => {
@@ -668,13 +1065,13 @@ test('送る間にやり直した時は、送れた後も「入れかえた」�
 });
 
 test('やめた後・保存先を替えた後に届いた前の返事は使わない', async () => {
-  const { w, a } = await pair();
+  const { w, a } = await pair(), before = a.seen();
   let release;
   w.mode = () => new Promise(done => { release = done; });
   a.play(10); await w.pass(3000);
   a.sync.stop();
   release('ok'); await settle();
-  assert.deepEqual([a.kind(), a.seen()], ['off', null]);
+  assert.deepEqual([a.kind(), a.seen()], ['off', before]);
 });
 
 test('通信の形: POST・text/plain・合言葉は本文だけ。閉じる時は keepalive（大きい時は付けない）', async () => {
@@ -738,7 +1135,7 @@ test('未設定の端末: 通信0件・控えを書かない・起動はすぐ�
   const w = world(), a = device(w, { linked: false });
   const { timers } = w;
   assert.deepEqual(await a.boot(), { adopted: false });
-  a.play(10); a.sync.flush(); assert.deepEqual(await a.sync.syncNow(), { kind: 'off', at: null, conflict: null });
+  a.play(10); a.sync.localRepaired(); a.sync.flush(); assert.deepEqual(await a.sync.syncNow(), { kind: 'off', at: null, conflict: null });
   assert.deepEqual([await a.sync.choose('device'), await a.sync.repair(), await a.sync.restoreFromCloud()].map(r => r.problem), ['none', 'none', 'none']);
   assert.equal(w.timers.length, timers.length);
   await w.pass(DAY_MS);

@@ -6,10 +6,10 @@
 // ADV_SYNC は1つの端末の分を受け持つ物。init(deps) で始める。create(deps) で別の1つを作れる（試験で2台目の代わりにする）。
 //   deps は {store, state, core, storage, fetch, now, setTimeout, clearTimeout, random, quiet, onAdopt, onStatus}
 //     storage   設定と控えの置き場。無い時は、いつも未設定（'off'）として動く
-//     quiet()   今、記録を入れかえてよいか（ホームか地図で、窓も演出も無い時に true）。省くと、いつもよい。touch() からの書き込みも、true の時だけ行う
+//     quiet()   今、touch() から自動で書いてよいか（ホームか地図で、窓も演出も無い時に true）。省くと、いつもよい。取り込みと、ほかの口からの書き込みには効かない
 //     onAdopt(kind)  端末の記録が入れかわった後に呼ぶ（図鑑の「NEW」の控え直しと、ホームへ戻す・帯を出すのは画面の仕事）。kind は
 //       'boot'    boot の中で取り込んだ（画面が始まる前。boot の答えも {adopted:true}）
-//       'auto'    遊んでいる間に、ほかの端末の続きを取り込んだ（quiet() が true の時だけ）
+//       'auto'    始めた後に、ほかの端末の続きを取り込んだ。遊びの途中でも来る（待つと、その間に進んで食い違いになる）。遊びを中断してホームへ戻す
 //       'choose'  choose('cloud') で保護者が選んだ
 //       'restore' restoreFromCloud()
 //       'tab'     この端末のほかの窓が記録を入れかえていたのを、ここが先に見つけた（store.externalChange の 'conflict' と同じ。遊びを中断してホームへ戻す）
@@ -20,31 +20,39 @@
 // configured() → 真偽
 // takeLink(text) → {ok, problem:null|'bad'|'full'}   専用リンク全体・'#sync=…'・中身だけ、のどれでもよい。URL の # は消さない（画面の仕事）
 //   'bad' は使えないリンク、'full' は設定を書けなかった時。どちらも前の設定のまま。すぐには通信しない（この後の boot・syncNow か、約3秒後に始まる）
-//   同じ保存先のリンクを開き直した時は、続きのまま（控えを消さない）
-// stop()  設定と控えを消す（端末の記録とクラウドの記録は消さない）
+//   控えを消すのは、最後にそろった保存先と違う保存先になった時だけ
+// stop()  設定だけを消す（端末の記録・クラウドの記録と、最後にそろった時の控えは残す。同じリンクをまた開くと続きになる）
 // status() → {kind, at, conflict}
-//   kind 'off' 未設定 ／ 'idle' まだ何もしていない・どちらも空 ／ 'busy' 通信中 ／ 'ok' 保存済み ／ 'wait' 送信待ち・取り込み待ち ／ 'err' つながらない（次のきっかけで送り直す）
+//   kind 'off' 未設定 ／ 'idle' まだ何もしていない・どちらも空 ／ 'busy' 通信中 ／ 'ok' 保存済み ／ 'wait' 送信待ち ／ 'err' つながらない（次のきっかけで送り直す）
 //     ／ 'conflict' 保護者が選ぶ ／ 'token' 合言葉が違う ／ 'newer' 新しい版の記録がある ／ 'broken' 保存済みが壊れている（repair で作り直せる）
-//     ／ 'bad' クラウドの記録か送った記録の形が合わない ／ 'size' 大きすぎて送れない ／ 'full' 端末がいっぱいで取り込めない
+//     ／ 'bad' クラウドの記録の形が合わず、この端末で読めない（repair で作り直せる） ／ 'rejected' 受け口がこの端末の記録を断った ／ 'size' 大きすぎて送れない ／ 'full' 端末がいっぱいで取り込めない
 //   at は最後に保存できた（クラウドと同じだと分かった）時刻の ms。この起動でまだ無ければ null
 //   conflict は null か {kind:'fork'|'swapped'|'lower', cloud}（cloud は端末の name・settings を重ねた記録）。
 //     食い違ったまま読み直している間（kind は 'busy'）も入っている。通信に失敗しても、食い違いは 'conflict' のまま残る
+// localRepaired()   store.open が 'restored' か fixed ありだった時に、boot の前に呼ぶ（一度もつないでいない・記録が読めない時は何もしない）。
+//   直された記録を、進んだ記録と取り違えて送らないための印を端末に残す。クラウドとそろう・取り込む・保護者が選ぶまで消えない。
+//   クラウドが最後にそろった時のままで、直された後に1つも進んでいなければ、クラウドの記録を取り込み（直された版は store の prev に残る）、そうでなければ 'conflict'（swapped）
 // boot() → Promise {adopted}   store.open の後、画面を始める前に1度。4秒までに必ず終わり、投げない
-// touch()   画面が変わった・記録を保存した時に何度呼んでもよい。3秒まとめてから、静かな時（quiet() が true）だけ判定して送る
-//   問題・対戦の途中は何もしない（1問ごとに送らない）。静かな画面に変わった時の touch() で、まとめて送る
+// touch()   画面が変わった・記録を保存した時に何度呼んでもよい。3秒まとめてから判定する。書くのは静かな時（quiet() が true）だけ
+//   問題・対戦の途中は書かない（1問ごとに送らない）。静かな画面に変わった時の touch() で、まとめて送る
+//   前の読み取りに失敗している時は、途中でも先に読む（古い控えで「保存済み」と見せない・ほかの端末の続きを見落とさない）
 // syncNow() → Promise status の答え   読み直してから判定する（今すぐ保存・画面が戻った時・online）。投げない
 // flush()   画面を隠す・閉じる時。送っていない進みがあれば、返事を待たずに送る
 // choose('device'|'cloud') → Promise {ok, problem}   食い違いを保護者が選ぶ。選ばなかった方は store の prev に残る
 //   problem は null・'none' もう食い違っていない・'conflict' その間にクラウドが変わった（新しい方を見せて選び直す）・'full' 控えを残せない／取り込めない・ほかは status の kind と同じ
-// repair() → Promise {ok, problem}   壊れたクラウドの記録を、この端末の記録で作り直す（problem は choose と同じ。壊れていなければ 'none'）
-// restoreFromCloud() → Promise {ok, problem}   端末の記録が読めない時に、クラウドの記録から始める（'none' はクラウドも空。ほかは choose と同じ）
+// repair() → Promise {ok, problem}   'broken'・'bad' のクラウドの記録を、この端末の記録で作り直す（problem は choose と同じ。どちらでもなければ 'none'）
+//   失敗しても、kind は 'broken'・'bad' のまま（何が起きたかは problem で分かる）
+// restoreFromCloud() → Promise {ok, problem}   端末の記録が読めない時に、クラウドの記録から始める（'none' はクラウドも空・端末の記録が読めている。ほかは choose と同じ）
 //   端末の名前と設定も読めない時は、名前は '' ・設定は始めの値になる
 // 純関数
 //   payload(state) → 送る形（name は ''、settings は始めの値、saveId は決まった文字）
 //   fingerprint(state) → 進みの指紋の文字。名前・設定・applied・遊んでいない日は入れない
 //   isEmpty(state) → 経験値が 0 で、どの日も遊んでいない
-//   decide({cloud, local:{fp, xp, empty, saveId}, seen, dev, shape}) → {act, kind}
+//   decide({cloud, local:{fp, xp, empty, saveId}, seen, sent, dev, shape, hold}) → {act, kind}
 //     cloud は受け口の答え {rev, fp, by, shape, hist, state} に、broken（保存済みが壊れている）か bad（importCheck を通らない）の印を足した物
+//     sent は、送ったが返事をまだ受け取っていない物 [{fp, xp, saveId}]（古い順）。クラウドの並びにあれば届いていたので、seen の fp・xp の代わりに基準にする
+//     hold は localRepaired の印を付けた時の指紋（印が無ければ null）
+//     seen は {rev, fp, saveId, xp, dest}（最後にクラウドとそろった時の物。dest は保存先の URL のハッシュ）か null
 //     act は 'broken'|'newer'|'bad'|'idle'|'push'|'same'|'adopt'|'conflict'。kind は conflict の時だけ 'fork'|'swapped'|'lower'（ほかは null）
 //   SHAPE   記録の形の番号。newState の項目を足す・変える時に1つ上げる
 (function (root) {
@@ -52,15 +60,17 @@
 
   const SHAPE = 1;
   const CONFIG = 'advcfg_sync', DEV = 'advcfg_sync_dev', SEEN = 'advcfg_sync_seen';
+  const SENT = 'advcfg_sync_sent', SENT_KEEP = 5;   // 送ったが返事をまだ受け取っていない物。隠した画面は止まり、返事を受け取れない事がある
+  const HOLD = 'advcfg_sync_hold';   // 直された記録の {saveId, fp}（番号と、印を付けた時の指紋）。その後に記録を入れかえた時は、印が無いのと同じ
   const URL_OK = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/, TOKEN_OK = /^[A-Za-z0-9_-]{24,}$/;
   const MAIN = 'adv_state_v1';   // ほかの窓の書き込みを読み直す時に store へ渡す名前
   const SAVE_ID = 'cloud';
   const BOOT_MS = 4000, TOUCH_MS = 3000, TIMEOUT_MS = 30000;
   const KEEPALIVE_MAX = 60000;   // ブラウザの上限は約64KB
   const HIST_KEEP = 200;         // 受け口と同じ
-  const STOPPED = ['token', 'newer', 'broken', 'bad', 'size'];   // 自動では送り直さない
+  const STOPPED = ['token', 'newer', 'broken', 'bad', 'size', 'rejected'];   // 自動では送り直さない
   // 受け口の断りの言葉 → 状態。ここに無い物（busy など）は、次のきっかけで送り直す
-  const REFUSED = { token: 'token', older: 'newer', size: 'size', state: 'bad', action: 'bad', broken: 'broken' };
+  const REFUSED = { token: 'token', older: 'newer', size: 'size', state: 'rejected', action: 'rejected', broken: 'broken' };
 
   function part(given, globalName, file) {
     if (given) return given;
@@ -84,29 +94,42 @@
     h = Math.imul(h ^ (h >>> 15), 2246822507);
     return ((h ^ (h >>> 13)) >>> 0).toString(16).padStart(8, '0');
   }
+  const twoHashes = text => [hash32(text, 2166136261), hash32(text, 805306457)];
   function fingerprint(state, deps) {
     const { applied, ...rest } = payload(state, deps);
     const text = JSON.stringify({ ...rest, days: Object.fromEntries(Object.entries(state.days).filter(([, d]) => played(d))) });
-    return [hash32(text, 2166136261), hash32(text, 805306457), text.length].join('-');
+    return [...twoHashes(text), text.length].join('-');
   }
 
-  function decide({ cloud, local, seen, dev, shape }) {
+  function decide({ cloud, local, seen, sent, dev, shape, hold }) {
     const say = (act, kind) => ({ act, kind: kind || null });
     if (cloud.broken) return say('broken');
     if (cloud.shape > shape) return say('newer');
     if (cloud.bad) return say('bad');
-    if (!cloud.state || isEmpty(cloud.state)) return say(local.empty ? 'idle' : 'push');
+    if (!cloud.state) return say(local.empty ? 'idle' : 'push');
+    // 空の記録は、保護者が選んで入れた物（やり直しなど）。何も無いのとは分け、進んだ記録で聞かずに上書きしない
+    if (local.empty && isEmpty(cloud.state)) return say('idle');
     if (cloud.fp === local.fp) return say('same');
+    // 最後にそろった時の物。返事を失っていても、クラウドの並びにある物は届いている
+    const landed = (sent || []).filter(x => x.saveId === local.saveId && (x.fp === cloud.fp || cloud.hist.includes(x.fp))).pop();
+    const base = landed || seen;
+    if (hold) return base && cloud.fp === base.fp && local.fp === hold ? say('adopt') : say('conflict', 'swapped');
     if (seen && seen.saveId !== local.saveId) return say('conflict', 'swapped');
     if (local.empty) return say('adopt');
     // 最後にそろってから、この端末は進んでいない。長く開かず、指紋がクラウドの並び（hist）から押し出された後でも、続きになる
     // クラウドの方が経験値が少ない時は、壊れた後に古い記録で作り直された物かもしれない（この端末の分が最後の1つ）。ここでは決めず、下の行に任せる
-    if (seen && local.fp === seen.fp && local.xp <= cloud.state.xp) return say('adopt');
+    if (base && local.fp === base.fp && local.xp <= cloud.state.xp) return say('adopt');
     // クラウドは、この端末が最後に見た時のまま（または、返事を受け取れなかった自分の書き込み）
-    if ((seen && cloud.fp === seen.fp) || cloud.by === dev) return local.xp >= cloud.state.xp ? say('push') : say('conflict', 'lower');
+    if ((base && cloud.fp === base.fp) || cloud.by === dev) return local.xp >= cloud.state.xp ? say('push') : say('conflict', 'lower');
+    // 最後にそろってから、この端末の経験値は増えていない。経験値は回の終わりに入るので、この端末にしか無い進みは回の途中まで（取り込む時に prev へ残す）
+    // クラウドの方が少ない時は、作り直された物かもしれないので、ここでは決めない
+    if (local.xp === (base ? base.xp : 0) && cloud.state.xp >= local.xp) return say('adopt');
     if (cloud.hist.includes(local.fp)) return say('adopt');
     return say('conflict', 'fork');
   }
+
+  // 保存先が同じかを見分ける文字。URL そのものは控えに残さない
+  const placeMark = url => twoHashes(url).join('-');
 
   // 専用リンクの中身（base64url の JSON {u, t}）。使えなければ null
   function readLink(text) {
@@ -138,14 +161,16 @@
     let kind = 'idle';        // 通信と判定の結果。'off'・'wait' の一部は status() が今の記録から出す
     let at = null;
     let cloud = null;         // 最後に分かっているクラウドの記録
+    let mustRead = false;     // 最後の読み取りに失敗した。cloud は古いかもしれないので、次のきっかけで先に読む
     let known = null;         // cloud を控えた時の SEEN の文字。変わっていれば、ほかの窓が先に同期している（cloud は古い）
     let place = '';           // cloud を読んだ保存先
     let conflict = null;      // {kind, rev, cloud}
     let generation = 0;       // 保存先を替える・やめるたびに増える。前の保存先への返事を捨てるため
     let booting = false;      // boot が終わるまでは画面が無いので、quiet を見ずに取り込む
     let onDecided = null;     // boot が待っている「最初の判定が済んだ」
-    let devInMemory = '';
-    let touchTimer = null, quietTimer = null;
+    let devInMemory = '', heldInMemory = null;
+    let flushed = null;       // 閉じる時に送った物 {fp, saveId, at}。hidden と pagehide の両方から呼ばれても1度だけ送る
+    let touchTimer = null;
     let queued = null;        // 順番を待っている自動の1回
     let tail = Promise.resolve();
     let told = '';
@@ -194,18 +219,41 @@
     }
     function seen() {
       const s = readJson(SEEN);
-      return isObj(s) && Number.isInteger(s.rev) && typeof s.fp === 'string' && typeof s.saveId === 'string' ? s : null;
+      return isObj(s) && Number.isInteger(s.rev) && typeof s.fp === 'string' && typeof s.saveId === 'string' ? { ...s, xp: Number.isFinite(s.xp) ? s.xp : null } : null;
     }
     // 書けない時は消す。古い控えが残ると、次に「入れかえた」と取り違える
-    function remember(rev, fp, saveId) {
-      if (!write(SEEN, JSON.stringify({ rev, fp, saveId }))) forget(SEEN);
+    function remember({ rev, fp, saveId, xp }) {
+      const conf = config();
+      const text = JSON.stringify({ rev, fp, saveId, xp, dest: conf ? placeMark(conf.u) : '' });
+      if (read(SEEN) !== text && !write(SEEN, text)) forget(SEEN);
       known = read(SEEN);
+      // これより前に送った物は、もう基準にならない（後に送って返事を待っている物は残す）
+      const waiting = sentList();
+      writeSent(waiting.slice(waiting.findIndex(x => x.fp === fp && x.saveId === saveId) + 1 || waiting.length));
+      release();   // そろった・取り込んだ・選んだ
     }
+    function sentList() {
+      const list = readJson(SENT);
+      return Array.isArray(list) ? list.filter(x => isObj(x) && typeof x.fp === 'string' && Number.isFinite(x.xp) && typeof x.saveId === 'string') : [];
+    }
+    // 書けなくても送る（返事を受け取れれば困らない）
+    function writeSent(list) {
+      if (list.length) write(SENT, JSON.stringify(list.slice(-SENT_KEEP)));
+      else if (read(SENT) !== null) forget(SENT);
+    }
+    const sending = ({ fp, xp, saveId }) => writeSent([...sentList().filter(x => x.fp !== fp || x.saveId !== saveId), { fp, xp, saveId }]);
+    function release() {
+      heldInMemory = null;
+      if (read(HOLD) !== null) forget(HOLD);
+    }
+    const fresh = () => upToDate() && !mustRead;
     const upToDate = () => cloud !== null && read(SEEN) === known;
     function newPlace() {
       generation++;
       forget(SEEN);
       forget(DEV);
+      forget(SENT);
+      release();
       devInMemory = '';
       cloud = null;
     }
@@ -259,7 +307,11 @@
 
     /* ---------- 通信 ---------- */
     const bodyOf = (conf, more) => JSON.stringify({ t: conf.t, ...more });
-    const writeBody = (conf, state, base, more) => bodyOf(conf, { action: 'write', base, fp: measure(state).fp, by: device(), shape: SHAPE, state: payload(state, pure), ...more });
+    // 送る物。sent は、届いた時に控える分
+    function letter(conf, own, base, more) {
+      const { fp, saveId, xp } = measure(own), by = device(), state = payload(own, pure);
+      return { sent: { fp, saveId, xp, by, state }, body: bodyOf(conf, { action: 'write', base, fp, by, shape: SHAPE, state, ...more }) };
+    }
     const post = (conf, body, more) => send(conf.u, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body, redirect: 'follow', cache: 'no-store', ...more });
 
     // 答えの物か、{ok:false, error:'net'}。投げない（例外の文に URL が入る事があるので、中身は捨てて 'net' にまとめる）
@@ -283,9 +335,9 @@
       cancel(timer);
       return isObj(r) ? r : { ok: false, error: 'net' };
     }
-    // 受け口の答えをクラウドの記録として控える。形が合わなければ false
-    function keepCloud(r) {
-      known = read(SEEN);
+    // 受け口の答えをクラウドの記録として控える。before は送る前の SEEN の文字。形が合わなければ false
+    function keepCloud(r, before) {
+      known = before;
       if (r.error === 'broken') {
         cloud = { broken: true, rev: Number.isInteger(r.rev) ? r.rev : 0 };
         return true;
@@ -300,14 +352,20 @@
     }
     // 送れた時。送った時の指紋と記録の番号を控える（待つ間に進んだ・やり直した分は、次の判定で分かる）
     function delivered(sent, rev) {
-      remember(rev, sent.fp, sent.saveId);
+      remember({ ...sent, rev });
       if (!cloud || !(cloud.rev > rev)) cloud = { rev, fp: sent.fp, by: sent.by, shape: SHAPE, hist: [...((cloud && cloud.hist) || []), sent.fp].slice(-HIST_KEEP), state: sent.state, bad: false, broken: false };
     }
     // 断られた・つながらない。状態を変えて、その言葉を返す
-    function failed(r) {
+    // つながらないだけなら、保護者が押す所（選ぶ・作り直す）を消さない。作り直しは、どの理由で失敗しても消さない
+    function failed(r, repairing) {
       const next = REFUSED[r.error] || 'err';
-      set(next === 'err' && conflict ? 'conflict' : next);   // つながらないだけなら、選ぶ所を消さない
+      set((next === 'err' || repairing) && unreadable() || (next === 'err' && conflict ? 'conflict' : next));
       return next;
+    }
+    // 最後に分かっているクラウドの記録が、作り直すしかない形か
+    function unreadable() {
+      if (!cloud || (!cloud.broken && cloud.shape > SHAPE)) return null;
+      return cloud.broken ? 'broken' : cloud.bad ? 'bad' : null;
     }
     // 返事を待つ間に、保存先が替わった・やめた（ほかの窓で替えた時も）
     function moved(born, conf) {
@@ -317,19 +375,20 @@
 
     // 今の記録を送る。答えは null（送れた）・'gone'（保存先が替わった）・'again'（stale・lower。cloud は新しくなっている）・ほかは status の kind
     async function push(conf, own, more) {
-      const sent = { ...measure(own), by: device(), state: payload(own, pure) };
-      const born = generation;
+      const { sent, body } = letter(conf, own, cloud.rev, more);
+      const born = generation, before = read(SEEN), repairing = unreadable() !== null;
       set('busy');
-      const r = await ask(conf, writeBody(conf, own, cloud.rev, more));
+      sending(sent);
+      const r = await ask(conf, body);
       if (moved(born, conf)) return 'gone';
       if (r.ok === true && Number.isInteger(r.rev)) {
         delivered(sent, r.rev);
         saved();
         return null;
       }
-      if ((r.error === 'stale' || r.error === 'lower') && keepCloud(r)) return 'again';
-      if (r.error === 'broken') keepCloud(r);
-      return failed(r);
+      if ((r.error === 'stale' || r.error === 'lower') && keepCloud(r, before)) return 'again';
+      if (r.error === 'broken') keepCloud(r, before);
+      return failed(r, repairing);
     }
 
     /* ---------- 判定して動く ---------- */
@@ -337,75 +396,82 @@
       if (onDecided) onDecided(adopted);
       onDecided = null;
     }
-    const verdict = own => decide({ cloud, local: measure(own), seen: seen(), dev: device(), shape: SHAPE });
+    const verdict = own => decide({ cloud, local: measure(own), seen: seen(), sent: sentList(), dev: device(), shape: SHAPE, hold: held(own) });
+    // 今の記録に付いた印の指紋。無ければ null
+    function held(own) {
+      const mark = heldInMemory || readJson(HOLD);
+      return isObj(mark) && mark.saveId === own.saveId && typeof mark.fp === 'string' ? mark.fp : null;
+    }
 
     // 記録を入れかえる。why は store.replace と同じ
     function take(own, why, how) {
       const { rev, fp, state } = cloud;
       const r = store().replace(withLocal(state, own), now(), why);
       if (!r.ok) return r.problem;
-      remember(rev, fp, r.state.saveId);
+      remember({ rev, fp, saveId: r.state.saveId, xp: r.state.xp });
       saved();
       if (given.onAdopt) given.onAdopt(how);
       return null;
     }
-    function waitForQuiet() {
-      set('wait');
-      if (quietTimer === null) quietTimer = later(quietYet, TOUCH_MS);
-    }
-    function stopWaiting() {
-      if (quietTimer !== null) cancel(quietTimer);
-      quietTimer = null;
-    }
-    // 遊んでいる間は、記録を読み直す重い判定をせず、静かになったかだけを見る
-    function quietYet() {
-      stopWaiting();
-      if (quiet()) request('judge');
-      else quietTimer = later(quietYet, TOUCH_MS);
-    }
-
     // auto は touch() から始まった時。遊びの途中には書かない
-    async function act(conf, fresh, auto) {
+    async function act(conf, justRead, auto) {
       for (let tries = 0; ; tries++) {
+        // 返事を待つ間に、閉じる時の送信やほかの窓が先に済んでいた。付いてきた記録は古いかもしれない
+        if (!upToDate() && await fetchCloud(conf) !== null) return;
         const own = current();   // 待つ間に進んでいる事があるので、動く直前に毎回読み直す
         if (!own) return;
-        stopWaiting();
         const { act: todo, kind: why } = verdict(own);
         if (todo === 'push') {
           decided(false);
           if (auto && !quiet()) return set('wait');   // 返事を待つ間に遊び始めた
           if (tries > 1) return set('err');   // 送り直しは1度だけ。続きは次のきっかけで
           if (await push(conf, own) !== 'again') return;
-          fresh = true;
+          justRead = true;
           continue;
         }
         if (todo === 'adopt') {
-          if (!booting && !quiet()) return waitForQuiet();
           const early = booting;
-          const problem = take(own, 'sync', early ? 'boot' : 'auto');
+          // この端末にしか無い進みがある時・経験値が下がる時・直された記録の時は、端末の版を prev に残す
+          const mine = measure(own), last = seen();
+          const alone = !mine.empty && !(last && last.fp === mine.fp) && !cloud.hist.includes(mine.fp);
+          // 途中までの進みだけなら、自動の控えに1つだけ残す（毎日の取り込みで、保護者の控えを押し出さない）
+          const keep = held(own) || cloud.state.xp < mine.xp;
+          const kept = alone && !keep ? store().keepCopy(own, now(), true) : { ok: true };
+          const problem = kept.ok ? take(own, keep ? 'import' : 'sync', early ? 'boot' : 'auto') : kept.problem;
           if (problem) set(problem === 'full' || problem === 'newer' ? problem : 'bad');
           return decided(!problem);
         }
         if (todo === 'same') {
-          const last = seen(), mine = measure(own);
-          if (!last || last.rev !== cloud.rev || last.fp !== mine.fp || last.saveId !== mine.saveId) remember(cloud.rev, mine.fp, mine.saveId);
-          return fresh ? saved() : set('ok');
+          remember({ ...measure(own), rev: cloud.rev });
+          return justRead ? saved() : set('ok');
         }
         if (todo === 'conflict') {
           kind = 'conflict';
           conflict = { kind: why, rev: cloud.rev, cloud: withLocal(cloud.state, own) };
           return tell();
         }
+        // どちらも空。クラウドに空の記録がある時は、そこから始めたと控える（この後に進んだ分を、食い違いにしない）
+        if (todo === 'idle' && cloud.state) remember({ rev: cloud.rev, fp: cloud.fp, saveId: own.saveId, xp: cloud.state.xp });
         return set(todo);   // idle・newer・bad・broken
       }
     }
+    // クラウドを読む。待つ間に別の書き込みが済んでいたら、その返事は古いかもしれないので捨てて、1度だけ読み直す
     async function fetchCloud(conf) {
       const born = generation;
-      set('busy');
-      const r = await ask(conf, bodyOf(conf, { action: 'read' }));
-      if (moved(born, conf)) return 'gone';
-      if ((r.ok === true || r.error === 'broken') && keepCloud(r)) return null;
-      return failed(r);
+      mustRead = true;
+      for (let tries = 0; tries < 2; tries++) {
+        const before = read(SEEN);
+        set('busy');
+        const r = await ask(conf, bodyOf(conf, { action: 'read' }));
+        if (moved(born, conf)) return 'gone';
+        if (read(SEEN) !== before) continue;
+        if ((r.ok === true || r.error === 'broken') && keepCloud(r, before)) {
+          mustRead = false;
+          return null;
+        }
+        return failed(r);
+      }
+      return failed({ error: 'busy' });   // 2度とも重なった。次のきっかけで読む
     }
 
     async function work(mode) {
@@ -417,7 +483,7 @@
         conflict = null;
       }
       if (mode === 'judge' && STOPPED.includes(kind)) return;
-      const reading = mode === 'read' || !upToDate();
+      const reading = mode === 'read' || !fresh();
       if (reading && await fetchCloud(conf) !== null) return;
       await act(conf, reading, mode === 'judge');
     }
@@ -439,7 +505,7 @@
       mine.promise = inLine(() => {
         queued = null;
         return work(mine.mode);
-      }).catch(() => set('err')).then(() => {   // 思わぬ失敗でも、遊びと端末の保存は止めない。画面には「つながりません」と出る
+      }).catch(() => set(unreadable() || 'err')).then(() => {   // 思わぬ失敗でも、遊びと端末の保存は止めない。画面には「つながりません」と出る
         decided(false);
         return status();
       });
@@ -459,8 +525,9 @@
         if (before) write(CONFIG, JSON.stringify(before));
         return { ok: false, problem: 'full' };
       }
-      if (!before || before.u !== next.u) newPlace();
-      else if (before.t !== next.t) generation++;
+      const last = seen();
+      if (last && last.dest ? last.dest !== placeMark(next.u) : before && before.u !== next.u) newPlace();
+      else if (!before || before.t !== next.t) generation++;
       at = null;
       set('idle');
       touch();
@@ -468,11 +535,17 @@
     }
     function stop() {
       clearTouch();
-      stopWaiting();
       if (storage) forget(CONFIG);
-      newPlace();
+      generation++;
+      cloud = null;
       at = null;
       set('idle');
+    }
+    function localRepaired() {
+      const own = (configured() || seen()) && store().get();   // やめている間に直された物も、またつないだ時に黙って送らない
+      if (!own || held(own)) return;   // 前の印が残っていれば、そのまま（付け直すと、印の後に進んだ分が分からなくなる）
+      const mark = { saveId: own.saveId, fp: measure(own).fp };
+      heldInMemory = write(HOLD, JSON.stringify(mark)) ? null : mark;   // 書けない端末でも、この起動の間は効く
     }
     function boot() {
       if (!configured() || !store().get()) return Promise.resolve({ adopted: false });
@@ -494,14 +567,10 @@
     function touch() {
       if (!configured()) return;
       tell();
-      if (quietTimer !== null) {   // 取り込みを待っている。静かな画面に変わっていれば、すぐ判定からやり直す
-        if (quiet()) quietYet();
-        return;
-      }
       if (STOPPED.includes(kind) || touchTimer !== null) return;
       touchTimer = later(() => {
         touchTimer = null;
-        if (quiet()) request('judge');
+        if (quiet() || !fresh()) request('judge');
       }, TOUCH_MS);
     }
     function syncNow() {
@@ -518,24 +587,31 @@
       const mine = measure(own), last = seen();
       if (mine.empty || (last && last.fp === mine.fp)) return;
       // クラウドをまだ読めていない時は、最後に見た rev を元に送る。ほかの端末が書いていれば、受け口が断る
-      const sure = upToDate();
-      if (sure ? verdict(own).act !== 'push' : Boolean(last && last.saveId !== mine.saveId)) return;
-      const body = writeBody(conf, own, sure ? cloud.rev : last ? last.rev : 0);
-      const sent = { ...mine, by: device(), state: payload(own, pure) };
+      const sure = fresh();
+      if (sure ? verdict(own).act !== 'push' : held(own) || Boolean(last && last.saveId !== mine.saveId)) return;
+      if (flushed && flushed.fp === mine.fp && flushed.saveId === mine.saveId && now() - flushed.at < TIMEOUT_MS) return;
+      const mark = flushed = { fp: mine.fp, saveId: mine.saveId, at: now() };
+      const unmark = () => { if (flushed === mark) flushed = null; };   // 届かなかった物は、次に閉じる時にまた送る
+      const { sent, body } = letter(conf, own, sure ? cloud.rev : last ? last.rev : 0);
+      sending(sent);
       const born = generation;
       const small = new TextEncoder().encode(body).length <= KEEPALIVE_MAX;
       (async () => post(conf, body, { keepalive: small }))().then(r => r.json()).then(r => {
+        unmark();
         if (moved(born, conf) || !isObj(r) || r.ok !== true || !Number.isInteger(r.rev)) return;
         delivered(sent, r.rev);
         if (kind === 'busy') at = now();
         else saved();
-      }).catch(() => tell());   // 届いたか分からない時は「送信待ち」のまま。次の判定で送り直す
+      }).catch(() => {
+        unmark();
+        tell();
+      });   // 届いたか分からない時は「送信待ち」のまま。次の判定で送り直す
     }
 
     const answer = problem => ({ ok: problem === null, problem });
     // 保護者が押した1回。順番を待って行い、投げない
     const asked = job => inLine(job).catch(() => {
-      set('err');
+      set(unreadable() || 'err');
       return 'err';
     }).then(answer);
     // 送った結果を problem にする。stale・lower の時は、新しいクラウドの記録で判定し直した状態を返す
@@ -564,28 +640,33 @@
     function repair() {
       return asked(async () => {
         const conf = config(), own = conf && current();
-        if (!own || kind !== 'broken' || !cloud || !cloud.broken) return 'none';
-        return pushAsked(conf, own, { repair: true });
+        if (!own || !unreadable()) return 'none';
+        return pushAsked(conf, own, cloud.broken ? { repair: true } : { force: true });
       });
     }
     function restoreFromCloud() {
+      const unread = !store().get();
       return asked(async () => {
         const conf = config();
-        if (!conf) return 'none';
+        if (!conf || !unread || store().get()) return 'none';
         const problem = await fetchCloud(conf);
         if (problem !== null) return problem === 'gone' ? 'none' : problem;
+        if (store().get()) {   // 待つ間に、画面で新しく始めた・控えから戻した。その記録を入れかえない
+          set('idle');
+          return 'none';
+        }
         const trouble = cloud.broken ? 'broken' : cloud.shape > SHAPE ? 'newer' : cloud.bad ? 'bad' : null;
         if (trouble || !cloud.state) {
           set(trouble || 'idle');
           return trouble || 'none';
         }
-        const failure = take(store().get(), 'import', 'restore');
+        const failure = take(null, 'import', 'restore');
         if (failure) set(failure === 'full' || failure === 'newer' ? failure : 'bad');
         return failure;
       });
     }
 
-    return { configured, takeLink, stop, status, boot, touch, syncNow, flush, choose, repair, restoreFromCloud };
+    return { configured, takeLink, stop, status, localRepaired, boot, touch, syncNow, flush, choose, repair, restoreFromCloud };
   }
 
   const api = {

@@ -209,10 +209,14 @@
   /* ---------- おうちの方へ: クラウド保存 ---------- */
   const CLOUD_ABOUT = '学習の記録を、この端末とクラウド（ご家庭の Google スプレッドシート）に保存しています。名前と設定は送りません。';
   const CLOUD_STATES = {
-    idle: 'まだ保存する記録がありません', busy: '送信中…', wait: '送信待ち（端末には保存済み）', err: 'つながりません（端末には保存済み・あとで自動で送り直します）',
+    idle: 'まだ保存する記録がありません', busy: '送信中…', wait: '送信待ち（端末には保存済み・あとで自動で送ります）', err: 'つながりません（端末には保存済み・あとで自動で送り直します）',
     token: '合言葉が合いません。専用リンクを開き直してください', newer: '新しい版の記録がクラウドにあります。この画面を読み込み直してください',
-    broken: 'クラウドの記録が読めません', bad: 'クラウドの記録が読めません', size: '記録が大きすぎて送れません', full: 'この端末の保存がいっぱいで、取り込めません', conflict: ''
+    broken: 'クラウドの記録が読めません。この端末の記録で作り直せます。', bad: 'クラウドの記録が読めません。この端末の記録で作り直せます。',
+    rejected: 'この端末の記録を、クラウドが受け取れませんでした。この画面を読み込み直してください。', size: '記録が大きすぎて送れません。端末には保存されています。',
+    full: 'この端末の保存がいっぱいで、取り込めません。端末の空きを作ってから、この画面を読み込み直してください。', conflict: ''
   };
+  // 次に押す物。ここに無い状態では出さない（押しても変わらない物を見せない）
+  const CLOUD_ACTS = { save: ['idle', 'busy', 'ok', 'wait', 'err'], rebuild: ['broken', 'bad'], reload: ['newer', 'rejected', 'full'] };
   function cloudText({ kind, at }) {
     if (kind !== 'ok') return CLOUD_STATES[kind];
     const d = new Date(at);
@@ -223,9 +227,20 @@
     err: 'つながらなかったので、まだ選べていません。少し待ってから、もう一度選んでください。',
     ...Object.fromEntries(['full', 'newer', 'invalid'].map(k => [k, REPLACE_ERRORS[k] + KEPT]))
   };
-  // place は「記録の置き場所」の1行目。設定がある間だけ、クラウドにも保存している事を書く。
+  const REBUILD_ERRORS = {
+    err: 'つながらなかったので、まだ作り直せていません。少し待ってから、もう一度押してください。',
+    none: 'クラウドの記録が、その間に変わりました。作り直していません。', conflict: 'クラウドの記録が、その間に変わりました。作り直していません。',
+    full: CLOUD_ERRORS.full
+  };
+  const CLOUD_SIDES = { device: 'この端末の記録', cloud: 'クラウドの記録' };
+  // どちらが進んでいるかを1行で
+  function xpGap(own, other) {
+    const gap = other.xp - own.xp;
+    return gap ? `${gap > 0 ? 'クラウド' : 'この端末'}の方が経験値が ${Math.abs(gap)} 多い` : '経験値は同じです';
+  }
+  // place は「記録の置き場所」の1行目。設定がある間だけ、クラウドにも保存している事を書く。notice は画面の冒頭の空の箱で、食い違いの間だけ知らせを出す。
   // 部品は1度だけ作り、状態が変わったら出し入れする（貼っている途中の文字とフォーカスを失わない）
-  function cloudPanel(box, place) {
+  function cloudPanel(box, place, notice) {
     const { cloud } = A, atHome = place.textContent;
     let working = false;
     const button = (text, onclick) => h('button', { class: 'adv-btn', onclick }, text);
@@ -245,13 +260,14 @@
       draw();
     }
 
-    const mine = h('span'), other = h('span');
+    const mine = h('span'), other = h('span'), gap = h('p');
     const apart = h('div', { class: 'adv-sync-apart' },
-      h('p', { class: 'adv-sync-state' }, 'この端末の記録と、クラウドの記録が食い違っています。続ける方を選んでください。選ばなかった方は、下の「前の記録」に残ります。'),
-      h('p', { class: 'adv-swap' }, h('span', {}, h('b', {}, 'この端末の記録'), mine), h('span', {}, h('b', {}, 'クラウドの記録'), other)),
+      h('p', {}, 'この端末の記録と、クラウドの記録が食い違っています。続ける方を選んでください。選ばなかった方は、下の「前の記録へ戻す」に残ります。'),
+      h('p', { class: 'adv-swap' }, h('span', {}, h('b', {}, CLOUD_SIDES.device), mine), h('span', {}, h('b', {}, CLOUD_SIDES.cloud), other)),
+      gap,
       h('div', { class: 'adv-acts' },
-        button('この端末の記録で続ける', () => choose('device', 'この端末の記録で続けます')),
-        button('クラウドの記録で続ける', () => choose('cloud', 'クラウドの記録で続けます'))));
+        button('この端末の記録で続ける', () => choose('device')),
+        button('クラウドの記録で続ける', () => choose('cloud'))));
     // 押した後の返事を待つ間に、2度押しても1回だけ
     async function once(job) {
       if (working) return;
@@ -262,12 +278,28 @@
       } finally {
         working = false;
       }
-      if (box.isConnected) draw();
+      if (!box.isConnected) return;
+      draw();
+      if (doc.activeElement === doc.body) title.focus({ preventScroll: true });   // 押したボタンが引っこんだ時
     }
-    const choose = (which, done) => once(async () => {
+    const choose = which => once(async () => {
+      const { conflict } = cloud.status(), own = A.state();
+      if (!conflict) return;
+      const rest = which === 'device' ? 'cloud' : 'device', records = { device: own, cloud: conflict.cloud }, less = records[rest].xp - records[which].xp;
+      if (!await A.ask({
+        title: 'この記録で続けますか？', ok: '続ける', cancel: 'やめる', danger: true,
+        body: h('span', { class: 'adv-swap' },
+          h('span', {}, h('b', {}, `残る記録（${CLOUD_SIDES[which]}）`), digest(records[which])),
+          h('span', {}, h('b', {}, `控えに回る記録（${CLOUD_SIDES[rest]}）`), digest(records[rest])),
+          less > 0 ? h('span', {}, `経験値が ${less} 少ない方を残します。`) : null)
+      }) || !box.isConnected) return;
+      // 窓を見ている間にクラウドが変わっていたら、見せていない記録を選んだ事にしない
+      const latest = cloud.status().conflict;
+      if (!latest) return;
+      if (JSON.stringify(latest.cloud) !== JSON.stringify(conflict.cloud)) { tell(CLOUD_ERRORS.conflict); return; }
       const { ok, problem } = await cloud.choose(which);
-      if (!ok) { tell(CLOUD_ERRORS[problem] || ''); return; }   // ほかの理由は、状態の行に出ている
-      A.toast(done);
+      if (!ok) { tell(CLOUD_ERRORS[problem] || CLOUD_STATES[problem] || ''); return; }
+      A.toast(`${CLOUD_SIDES[which]}で続けます`);
       if (box.isConnected) A.go(A.state().onboarded ? 'parent' : 'onboard');   // 「前の記録」の並びも新しくする
     });
     const rebuild = () => once(async () => {
@@ -275,7 +307,8 @@
         title: 'クラウドを作り直しますか？', ok: '作り直す', cancel: 'やめる', danger: true,
         body: h('span', { class: 'adv-swap' }, h('span', {}, 'クラウドにある読めない記録を、この端末の記録に置きかえます。'), h('span', {}, h('b', {}, 'この端末の記録'), digest(A.state())))
       }) || !box.isConnected) return;
-      await cloud.repair();
+      const { ok, problem } = await cloud.repair();
+      if (!ok) tell(REBUILD_ERRORS[problem] || CLOUD_STATES[problem] || REBUILD_ERRORS.none);
     });
     const quit = () => once(async () => {
       if (!await A.ask({
@@ -290,6 +323,13 @@
     const now = button('今すぐ保存', () => once(() => cloud.syncNow()));
     const acts = h('div', { class: 'adv-acts' }, fix, reload, now, button('クラウド保存をやめる', quit));
 
+    const section = h('section', { class: 'adv-sync' }, title, about, state, linkBox, apart, wrong, acts);
+    notice.append(h('p', {}, 'この端末の記録と、クラウドの記録が食い違っています。'), button('選ぶ所へ', () => {
+      section.style.scrollMarginTop = `${doc.getElementById('adv-bands').offsetHeight + 16}px`;   // 上に残る帯の下から見せる
+      section.scrollIntoView();
+      title.focus({ preventScroll: true });
+    }));
+
     function draw() {
       const on = cloud.configured(), s = cloud.status(), text = on ? cloudText(s) : '';
       place.textContent = on ? CLOUD_ABOUT : atHome;
@@ -298,17 +338,19 @@
       state.hidden = !text;
       linkBox.hidden = on && s.kind !== 'token';
       acts.hidden = !on;
-      fix.hidden = s.kind !== 'broken';
-      reload.hidden = s.kind !== 'newer';
-      now.hidden = ['conflict', 'newer'].includes(s.kind);
-      apart.hidden = !on || !s.conflict;
+      fix.hidden = !CLOUD_ACTS.rebuild.includes(s.kind);
+      reload.hidden = !CLOUD_ACTS.reload.includes(s.kind);
+      now.hidden = Boolean(s.conflict) || !CLOUD_ACTS.save.includes(s.kind);
+      apart.hidden = notice.hidden = !on || !s.conflict;
       if (!s.conflict) return;
       mine.textContent = digest(A.state());
       other.textContent = digest(s.conflict.cloud);
+      gap.textContent = xpGap(A.state(), s.conflict.cloud);
     }
     cloud.watch(draw);
     draw();
-    return h('section', { class: 'adv-sync' }, title, about, state, apart, wrong, acts, linkBox);
+    if (cloud.status().conflict) cloud.syncNow();   // 選ぶ前に、クラウドの今の記録を読み直す
+    return section;
   }
 
   function backupPanel(box) {
@@ -509,8 +551,10 @@
     enter(box) {
       const s = A.state(), sum = A.summary(), { count, best, tickets } = sum.streak;
       const place = h('li', {}, '記録は、この端末のこのブラウザの中だけにあります。外へは送りません。');
+      const notice = h('div', { class: 'adv-sync-notice', hidden: true });
       box.append(pageHead('おうちの方へ', 'settings', 'せってい'), h('div', { class: 'adv-page adv-parent' },
         h('p', { class: 'adv-lead' }, `${s.name || 'お子さん'}は、いまレベル${sum.level}（${sum.rank}）。続けている日数は ${count}日、いちばん長くて ${best}日です。お休み券は ${tickets}枚あります。`),
+        notice,
         h('div', { class: 'adv-parent-cols' },
           h('div', {}, dailyRecord(s, sum.day), weakPoints(sum.weak, sum.day)),
           h('div', {}, landStats(s),
@@ -534,7 +578,7 @@
                 h('li', {}, '休んだ日は「お休み券」が連続日数を守ります。毎日でなくても大丈夫です。'))))),
         rulesForParents(),
         h('div', { class: 'adv-parent-cols' },
-          h('div', {}, A.cloud.ready() ? cloudPanel(box, place) : null, backupPanel(box)),
+          h('div', {}, A.cloud.ready() ? cloudPanel(box, place, notice) : null, backupPanel(box)),
           h('div', {},
             h('section', {},
               h('h2', {}, '記録の置き場所'),
