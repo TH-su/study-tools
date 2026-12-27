@@ -84,7 +84,7 @@
 .adv-rule .adv-tbl :is(th, td) { white-space: normal; word-break: keep-all; }
 .adv-rule .adv-weak { margin-top: 6px; }
 .adv-swap { display: grid; gap: 12px; }
-.adv-swap > span, .adv-swap b { display: block; }
+.adv-swap > span, .adv-swap b, .adv-swap-kami { display: block; }
 @media (min-width: 900px) {
   .adv-parent-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 72px; }
   .adv-rules-cols { columns: 2; column-gap: 72px; }

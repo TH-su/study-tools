@@ -213,6 +213,14 @@
     return `${s.name || '名前なし'}・レベル${root.ADV_CORE.levelFromXp(s.xp).level}・経験値${s.xp}・${last ? `最後に遊んだ日 ${last.slice(0, 4)}年${dayText(last)}` : 'まだ遊んでいない記録'}`;
   }
 
+  // 食い違いの2つの記録を見くらべる時だけ、神ハードの分を1行ずつ足す（選ばなかった方の神ハードの記録は、全部の端末から消えるため）。
+  // どちらにも神ハードの記録が無い時は [null, null]
+  const kamiPlayed = s => Array.from({ length: root.ADV_CORE.RULES.STAGES }, (_, i) => root.ADV_STATE.tierStage(s, 'kami', 'pf', i + 1)).filter(t => t.plays > 0);
+  function kamiDigests(...records) {
+    const played = records.map(kamiPlayed);
+    return played.map(list => (played.some(l => l.length) ? h('span', { class: 'adv-swap-kami' }, `神ハード ${list.length ? `クリア ${list.filter(t => t.clears > 0).length}` : 'まだ'}`) : null));
+  }
+
   // 残っている控えの見出しと要点。どれも同じレベルに見える時があるので、いつ・何の時の控えかを添える
   const copyKind = source => ({ bak: '最後に保存する、1つ前の記録', day: 'その日に遊び始める前の記録' }[source] || '入れかえる前の記録');
   const copyWhen = at => A.whenText(at, { week: true, unknown: '日時の分からない控え' });
@@ -310,12 +318,14 @@
       const { conflict } = cloud.status(), own = A.state();
       if (!conflict) return;
       const rest = which === 'device' ? 'cloud' : 'device', records = { device: own, cloud: conflict.cloud }, less = records[rest].xp - records[which].xp;
+      const [stays, goes] = kamiDigests(records[which], records[rest]), lost = Boolean(goes) && !kamiPlayed(records[which]).length;
       if (!await A.ask({
         title: 'この記録で続けますか？', ok: '続ける', cancel: 'やめる', danger: true,
         body: h('span', { class: 'adv-swap' },
-          h('span', {}, h('b', {}, `残る記録（${CLOUD_SIDES[which]}）`), digest(records[which])),
-          h('span', {}, h('b', {}, `控えに回る記録（${CLOUD_SIDES[rest]}）`), digest(records[rest])),
-          less > 0 ? h('span', {}, `経験値が ${less} 少ない方を残します。`) : null)
+          h('span', {}, h('b', {}, `残る記録（${CLOUD_SIDES[which]}）`), digest(records[which]), stays),
+          h('span', {}, h('b', {}, `控えに回る記録（${CLOUD_SIDES[rest]}）`), digest(records[rest]), goes),
+          less > 0 ? h('span', {}, `経験値が ${less} 少ない方を残します。`) : null,
+          lost ? h('span', {}, '神ハードの記録が無い方を残します。') : null)
       }) || !box.isConnected) return;
       // 窓を見ている間にクラウドが変わっていたら、見せていない記録を選んだ事にしない
       const latest = cloud.status().conflict;
@@ -367,8 +377,9 @@
       now.hidden = Boolean(s.conflict) || !CLOUD_ACTS.save.includes(s.kind);
       apart.hidden = notice.hidden = !on || !s.conflict;
       if (!s.conflict) return;
-      mine.textContent = digest(A.state());
-      other.textContent = digest(s.conflict.cloud);
+      const [ownKami, otherKami] = kamiDigests(A.state(), s.conflict.cloud);
+      mine.replaceChildren(digest(A.state()), ...(ownKami ? [ownKami] : []));
+      other.replaceChildren(digest(s.conflict.cloud), ...(otherKami ? [otherKami] : []));
       gap.textContent = xpGap(A.state(), s.conflict.cloud);
     }
     cloud.watch(draw);

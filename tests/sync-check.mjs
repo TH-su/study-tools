@@ -31,6 +31,12 @@ function played(n, over) {
   return s;
 }
 
+// 森を 鬼ハードの2まで進め、神ハードを2つクリアした続き（経験値は足さない）
+function withKami(s) {
+  const steps = [['stage', 3], ['ura', 3], ['oni', 2], ['kami', 2]].flatMap(([mode, top]) => Array.from({ length: top }, (_, i) => ({ mode, stage: i + 1 })));
+  return steps.reduce((x, { mode, stage }) => STATE.applyEvent(x, { eid: `kami:${mode}:${stage}`, type: 'runEnd', mode, land: 'pf', stage, cleared: true, stars: 2, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 60000 }, now - DAY).state, s);
+}
+
 const X = n => played(n).xp;   // その日のはじめのおまけも入るので、数を直に書かない
 
 /* 偽の受け口。答える前に wait（Promise）を待つ。mode で、つながらない・HTML を返す・壊れている、を選ぶ */
@@ -111,7 +117,7 @@ const untilTrue = async (fn, ms = 9000) => {
   return false;
 };
 
-await runChecks(async ({ open, check, checkPage, settled }) => {
+await runChecks(async ({ open, check, checkPage, settled, measure }) => {
   // 最初は必ず未設定で開き、受け口を差し替えてから、端末の中身を入れて開き直す
   async function device(cloud, storage, more) {
     const { hash = '', init, wait = true, real } = more || {};   // real は、戦いの画面を本物にする
@@ -429,6 +435,55 @@ await runChecks(async ({ open, check, checkPage, settled }) => {
     check(name + ': NEW だらけにしない', which === 'device' || await p.page.locator('.adv-new, .adv-tab-new').count() === 0);
     await hidden(p, name);
     noErrors(p, name);
+    await p.close();
+  }
+
+  /* 食い違いで、片方にだけ神ハードの記録がある（前の版のまま遊んだ端末と、新しい版の端末）。無い方を選んでも、「前の記録へ戻す」で戻る */
+  for (const lose of ['device', 'cloud']) {
+    const name = `食い違い・神ハードの無い方（${lose}）を選ぶ`, more = withKami(played(3)), less = played(5);
+    const cloud = makeCloud(), first = await device(cloud, linked({ ...(lose === 'device' ? more : less), name: 'よその子' }));
+    await untilTrue(() => cloud.state);
+    await first.close();
+    const p = await device(cloud, linked(lose === 'device' ? less : more)), kami = s => (s.tiers && s.tiers.kami ? JSON.stringify(s.tiers.kami) : null), want = kami(more);
+    await go(p, 'parent');
+    const swaps = () => p.page.locator('.adv-sync-apart .adv-swap > span').allTextContents(), at = ['device', 'cloud'].indexOf(lose);
+    await button(p, '選ぶ所へ').waitFor();
+    check(name + ': 両方に神ハードの行が出る', /神ハード まだ$/.test((await swaps())[at]) && /神ハード クリア 2$/.test((await swaps())[1 - at]), await swaps());
+    const m = await measure(p.page);
+    check(name + ': 横のはみ出し0・押す所44px', m.over === 0 && !m.small.length && !m.close.length, m);
+    const label = side => (side === 'device' ? 'この端末の記録で続ける' : 'クラウドの記録で続ける'), LOST = '神ハードの記録が無い方を残します。';
+    check(name + ': 有る方を選ぶ時は、注意を出さない', !(await pickSide(p, label(lose === 'device' ? 'cloud' : 'device'), 'やめる')).includes(LOST));
+    const asks = await pickSide(p, label(lose), '続ける');
+    check(name + ': 確かめの窓に、神ハードの行と注意', asks.includes(LOST) && /神ハード まだ/.test(asks) && /神ハード クリア 2/.test(asks), asks);
+    await p.page.locator('.adv-toast').waitFor();
+    await saysState(p, SAVED);
+    check(name + ': 端末からもクラウドからも、神ハードの記録が無くなる', kami(await stateOf(p)) === null && kami(cloud.state) === null);
+    await p.page.locator('.adv-past .adv-copy', { hasText: `経験値${more.xp}` }).first().click();
+    await inDialog(p, '戻す').click();
+    check(name + ': 「前の記録へ戻す」で、神ハードの記録が戻る', await untilTrue(async () => kami(await stateOf(p)) === want), kami(await stateOf(p)));
+    // 戻した記録とクラウドは また食い違うので、もういちど選ぶと、クラウドにも戻る
+    await button(p, '選ぶ所へ').waitFor({ timeout: 9000 });
+    check(name + ': 戻した後は、また選ぶ所が出る', /神ハード クリア 2$/.test((await swaps())[0]) && /神ハード まだ$/.test((await swaps())[1]) && kami(cloud.state) === null, await swaps());
+    await pickSide(p, label('device'), '続ける');
+    await saysState(p, SAVED);
+    check(name + ': 戻した方を選ぶと、クラウドにも戻る', kami(await stateOf(p)) === want && kami(cloud.state) === want);
+    noErrors(p, name);
+    await p.close();
+  }
+  /* 食い違いの2つに神ハードの記録が無い時は、文を1字も変えない */
+  {
+    const cloud = makeCloud(), first = await device(cloud, linked(played(5)));
+    await untilTrue(() => cloud.state);
+    await first.close();
+    const p = await device(cloud, linked(played(3)));
+    await go(p, 'parent');
+    await button(p, '選ぶ所へ').waitFor();
+    const says = n => `ハル・レベル${CORE.levelFromXp(X(n)).level}・経験値${X(n)}・まだ遊んでいない記録`;
+    const [mine, other] = await p.page.locator('.adv-sync-apart .adv-swap > span').evaluateAll(l => l.map(e => ({ text: e.textContent, tags: [...e.querySelectorAll('*')].map(x => x.tagName).join() })));
+    check('神ハードの無い食い違い: 要点は今までの1行だけ', mine.text === 'この端末の記録' + says(3) && other.text === 'クラウドの記録' + says(5) && mine.tags === 'B,SPAN' && other.tags === 'B,SPAN', [mine, other]);
+    const asks = await pickSide(p, 'この端末の記録で続ける', 'やめる');
+    check('神ハードの無い食い違い: 神ハードの字はどこにも出ない', ![mine.text, other.text, asks].some(t => t.includes('神ハード')), asks);
+    noErrors(p, '神ハードの無い食い違い');
     await p.close();
   }
 
