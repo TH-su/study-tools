@@ -7,6 +7,19 @@
 // ■ 公開する物
 // RIVALS[0..7]  {base, jitter, miss, dMin, dMax, hints}  反応の基準ms・ばらつき・おてつきの率・出る数の段の幅・体の印（つの・しっぽ・星）を出す相手か
 // ONI_BASE[0..7]  強さ「鬼」の時の、相手ごとの反応の基準ms（どの相手も「つよめ」の 0.75倍より速い。1人目の鬼は「つよめ」の4〜5人目なみ）
+// UPPER  上の強さ（oni 鬼・kami 神・zettai 絶対神）の、対戦の側の表 {xpMul 経験値の倍率, formula 式で出すか, reveals 1こ取られたら残りを見せるか}。開く条件と記録の場所は state の SPEED_TIERS
+// KAMI_THINK[0..7] / ZETTAI_NEXT[0..7]  神・絶対神の相手が最初の手を打つまでの ms（× 式の種類の重さ）／ 絶対神の相手の2こ目からの ms
+//
+// ■ 神（'kami'）と絶対神（'zettai'）。対戦（vs）だけ。ひとりに渡しても、今までの数が出る
+//   数は、かけ算・二乗の差などの「式のすがた」で出る。出る式は2つの強さで同じ（同じ相手・同じ種なら同じ列）。神は、その式でだれかが1こ取ると残りの数が見える。絶対神は最後まで見えない
+//   数と残り（n・rem）は、見せてよくなるまで、view にも fx にも出さない（null）。画面は state を直に読まず、speedView と fx だけを読む
+//   show  式のかけらの並び [{t:'num',v}・{t:'op',v:'×'|'＋'|'−'}・{t:'sq'}（前の数の右上の小さい 2）]。画面は、この順に組み立てる
+//   kind  式の種類 'product' かけ算 ／ 'bundle' くくる ／ 'sq1' 二乗ひく1 ／ 'sqdiff' 二乗の差 ／ 'repeat' くりかえし（3・4けた）／ 'repeat6' くりかえし（6けた）
+//   parts 途中の分け方 [[47,49]] のような並び（分けた順。もう素数まで分かれる時は []）     factors 素数の並び（小さい順）
+//   式の「正体」（n・parts・factors）が出るのは、数を割り切った時の fx clear と、対戦が終わった後の speedResult の list だけ
+// speedFormulas(rival) → その相手に出る式の全部 [{show, kind, n, parts, factors, chance（出る割合）}]（試験と難しさの表のための口。画面は使わない）
+// speedShowText(show) → 式の文字 '48²−1'（生き物の絵の種など）     speedThinkMs(rival, kind) → 相手の考える時間（ばらつきの前）
+// speedBook(rival) → 神のわざ（見ぬき方の書）。その相手に出る種類だけ [{kind, title, lines:[文…], examples:[{show, n}]}]。例と同じ数になる式は、対戦に出ない
 // GOAL / LIMIT_MS{vs,solo} / COUNT_MS / RESUME_COUNT_MS / GAP_MS / FREEZE_MS / GRACE_MS / MIN_REACTION_MS / MISS_GIFT_EVERY / MISS_GIFT / DOUBLE_TAP_MS / PAUSE_FREE / PAUSE_COST   決まりの値
 //   PAUSE_FREE       「とめる」が、ただで使える回数（1）。次からは、止めるたびに相手に PAUSE_COST こ（2）入る（ひとりの時は、自分の分が減る。0より下がらない）。
 //                    数を見て止め、かんたんな数が出るまで引き直すのを防ぐため。はじめの秒読み（まだ数を見ていない）で止めた分は数えない
@@ -19,7 +32,7 @@
 // 出る数には、同じ素数で3回以上続けて割れる数（8・24・54 など）は無い。7・8人目（ひとりの段7・8）は core の問題から、左のキーから順に押すだけで得をする数（36・60 など）も除いて出す
 // 1〜6人目（ひとりの段1〜6）は、EVEN_MIX の割合で出す（キーと「素数だ！」を決まった順に押すだけでは勝てない）
 //
-// speedInit({mode:'vs', rival:0..7, strength:'easy'|'normal'|'hard'|'oni', seed}, deps?) → state
+// speedInit({mode:'vs', rival:0..7, strength:'easy'|'normal'|'hard'|'oni'|'kami'|'zettai', seed}, deps?) → state（神・絶対神では deps の ownNumbers は使えない）
 // speedInit({mode:'solo', level:1..8, seed}, deps?) → state      phase は count（start が来るまで時間は進まない）
 //
 // speedStep(state, event, deps?) → {state, fx:[…], cpu:'replan'|null}
@@ -37,6 +50,7 @@
 //   {type:'number', n, step}                      新しい数が出た
 //   {type:'take', who, by, p, rem, point, step}   かけらを1こ取った。by は 'tap'|'declare'、p は取った素数、rem は残り、point は取った人の点
 //   {type:'clear', who, n}                        数 n を割り切った（最後の1こを取ったのが who）
+//     神・絶対神では: number は n が null で show・kind が付く。take・miss の rem は、残りを見せてよくなるまで null（神は1こ目の take から出る）。clear には show・kind・parts・factors が付く（n も出る）
 //   {type:'miss', who, by, p, rem}                おてつき。by が 'declare' の時 p は null
 //   {type:'gift', to:'you'|'cpu'|'none', taken}   おてつきの罰（miss のすぐ後）。to に1こ渡った。'none' はひとりの時で、1こ くだけて消える
 //                                                 taken は、おてつきした側の持ち分から実際に1こ減ったか（0この時は false）。渡して10こになれば続けて done。延長の間は無い
@@ -53,24 +67,28 @@
 //   手かげん（hard・oni では無し）は、コンピュータが3こ以上リードで 1.15、5こ以上で 1.3
 //   素数の倍率は、いちばん小さい割れる素数が 2・5 → 0.7／3 → 1.0／7 → 1.8／11 → 2.2／13以上 → 2.6。
 //   残りが素数の時は 2.6（ただし残りが 2・3・5・7 なら、その素数の倍率のまま）
+//   神・絶対神も、おてつき・手かげんなしで、ばらつきは鬼と同じ。式が出た時に考え終わる時刻を1つ決め（KAMI_THINK × 種類の重さ × ばらつき）、人が先に取っても、それまでは打たない
+//     2こ目からは、神は鬼と同じ反応、絶対神は ZETTAI_NEXT × ばらつき（素数の重さで変えない）
 //   delay は state の最後の出来事の時刻からの ms。speedStep のすぐ後に呼ぶ。打つ手が無い時（play 以外・solo）は null＝何も予約しない
 //
 // speedView(state, t) → {mode, rival, phase, hidden, n, rem, step, keys, me, cpu, freeze:{me,cpu}, timeLeft, overtime, countdown, pauseCosts}
 //   hidden が true の間（秒読み・止め）は数を出さない（n・rem は null）。freeze・timeLeft は ms。countdown は 3・2・1、秒読みでない時は 0
 //   pauseCosts は、つぎに止めると PAUSE_COST こ動くか（止めている画面の「つぎに とめると…」に使う）
 //   rival は RIVALS の番号（solo では level−1）
+//   神・絶対神では、さらに kami:{show, kind, taken:[{p, who}]}（taken は今の式で取られた順）。hidden の間は kami も null。n・rem は、神は1こ取られるまで、絶対神は最後まで null
 //
 // speedResult(state) → vs {done, won, me, cpu, margin, stars, timeUp, advice, ms} ／ solo {done, shards, ms}
 //   ms は対戦していた時間（整数。次の数までの間は含み、秒読みと止めていた時間は除く）。speedEnd.ms にそのまま渡す
 //   margin は me−cpu（負けはマイナス）。timeUp は90秒の打ち切り（延長を含む）で決まった時 true
+//   神・絶対神の vs には list も付く: 出た式を出た順に [{show, kind, n, parts, factors}]（とめて捨てた式と、割り切っていない最後の式も入る）。終わる前は null
 //   advice は 'easier'（4こ以上の差で負けた）・'harder'（6こ以上の差で勝った）・null。今の強さは見ない
 //
 // suggestStrength(record) → 'easy'|'normal'|'hard'   勧める強さ。record は state.speed.rivals[i]（まだ無ければ undefined でよい）
-//   勝ちが無い → easy ／ やさしめで勝った（どの強さで勝ったか分からない時も）→ normal ／ ふつう以上で勝った → hard（oni は勧めない）
+//   勝ちが無い → easy ／ やさしめで勝った（どの強さで勝ったか分からない時も）→ normal ／ ふつう以上で勝った → hard（上の強さは勧めない）
 //
 // speedXp({mode, rival, shards, won, firstWin, replayHalf, strength}) → 経験値（整数）。vs は勝った時だけで、負けは 0
-//   strength が 'oni' の時は、同じ式の 1.5倍（初勝利の 50 も掛ける前に足す）。replayHalf はほかの強さと同じ半分（端数は切り捨て）。
-//     鬼には★が無いので、いつ半分にするかは勝った回数で決める（state の ONI_HALF_WINS）
+//   strength が 'oni' の時は、同じ式の 1.5倍、'kami' は 2倍、'zettai' は 2.5倍（初勝利の 50 も掛ける前に足す）。replayHalf はほかの強さと同じ半分（端数は切り捨て）。
+//     上の強さには★が無いので、いつ半分にするかは勝った回数で決める（state の SPEED_TIERS の halfWins）
 (function (root) {
   'use strict';
 
@@ -98,10 +116,20 @@
     { base: 1440, jitter: 0.15, miss: 0.03, dMin: 6, dMax: 8, hints: false },
     { base: 1290, jitter: 0.12, miss: 0.02, dMin: 7, dMax: 9, hints: false },
   ].map(Object.freeze));
-  const STRENGTH = Object.freeze({ easy: 1.3, normal: 1.0, hard: 0.8, oni: 1.0 });
+  const STRENGTH = Object.freeze({ easy: 1.3, normal: 1.0, hard: 0.8, oni: 1.0, kami: 1.0, zettai: 1.0 });
   // 強さ「鬼」の時の、相手ごとの反応の基準ms（base の代わり）。どの相手も「つよめ」の 0.75倍より速い。前の方の相手ほど差を大きくして、1人目から わり算の要る相手にする。勝率は tests/hard-rates.mjs の表で確かめる
   const ONI_BASE = Object.freeze([1600, 1560, 1380, 1220, 1080, 960, 860, 774]);
-  const ONI_XP_MUL = 1.5;
+  // 「上の強さ」（対戦の側。開く条件と記録の場所は adventure-state.js の SPEED_TIERS。強さの名前は2つの表でそろえる）
+  //   xpMul 経験値の倍率 ／ formula 数を式のすがたで出すか ／ reveals 式の時に、1こ取られたら残りの数を見せるか
+  const UPPER = Object.freeze({
+    oni: Object.freeze({ xpMul: 1.5, formula: false, reveals: true }),
+    kami: Object.freeze({ xpMul: 2.0, formula: true, reveals: true }),
+    zettai: Object.freeze({ xpMul: 2.5, formula: true, reveals: false })
+  });
+  // 神・絶対神の相手が、式を見てから最初の手を打つまでの ms（× 式の種類の重さ × ばらつき）。勝率は tests/speed-kami-rates.mjs の表で確かめる
+  const KAMI_THINK = Object.freeze([4000, 3900, 3700, 3500, 3300, 3100, 2800, 2500]);
+  // 絶対神の相手の、2こ目からの手の ms（× ばらつき）。神の2こ目からは、鬼と同じ
+  const ZETTAI_NEXT = Object.freeze([1500, 1400, 1300, 1200, 1100, 1000, 900, 800]);
   // 人が解く時の手間に合わせた、反応の倍率（いちばん小さい割れる素数で決める）
   const FACTOR_WEIGHT = Object.freeze({ 2: 0.7, 3: 1.0, 5: 0.7, 7: 1.8, 11: 2.2 });
   const HARD_WEIGHT = 2.6;   // 13以上と、残りが素数の時
@@ -126,13 +154,18 @@
 
   /* ---------- 乱数 ---------- */
   // 途中の状態を持たず、種と通し番号から毎回作る。出る数と CPU の手は別の列にして、CPU の手番の数で出る数が変わらないようにする
-  const QUESTION = 1, CPU = 2;
+  const QUESTION = 1, CPU = 2, THINK = 3;
   function rngFor(seed, stream, no, C) {
     let h = Math.imul(seed ^ Math.imul(stream, 0x9e3779b1), 0x85ebca6b) ^ Math.imul(no, 0xc2b2ae35);
     h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
     return C.makeRng((h ^ (h >>> 13)) >>> 0);
   }
   const pick = (list, rng) => list[Math.floor(rng() * list.length)];
+  const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+  // 数を式のすがたで出す対戦か（神・絶対神。ひとりの時は、強さを渡されても今までどおり）
+  const withFormula = s => s.mode === 'vs' && Boolean((own(UPPER, s.strength) || {}).formula);
+  // 今の数と残りを、state の外へ出してよいか。式の時は、1こ取られるまで（絶対神は最後まで）出さない。view も fx も、ここだけで決める
+  const isOpen = s => !withFormula(s) || (UPPER[s.strength].reveals && s.lastTake !== null);
 
   /* ---------- 始まり ---------- */
   // 保存の鍵から来た文字の番号（'3'）をそのまま通すと、経験値の rival+1 が '31' になる
@@ -146,9 +179,13 @@
     needRival(rival);
     if (typeof STRENGTH[strength] !== 'number') throw new RangeError(`strength が正しくない: ${strength}`);
     if (!Number.isInteger(seed)) throw new RangeError(`seed が整数でない: ${seed}`);
+    const formula = withFormula({ mode, strength });
+    if (formula && core(deps).ownNumbers) throw new RangeError('ownNumbers は、式で出す強さ（神・絶対神）では使えない');
+    const keys = core(deps).pfKeysFor(RIVALS[rival].dMax).slice();
+    if (formula) formulaPool(rival, keys, core(deps));   // 作るのに時間がかかる物を、秒読みの前に済ませる
     return {
       mode, rival, strength, seed,
-      keys: core(deps).pfKeysFor(RIVALS[rival].dMax).slice(),
+      keys,
       phase: 'count',
       resumeTo: null,      // 止めた時の phase
       t: null,             // 最後の出来事の時刻。null は start の前
@@ -164,6 +201,8 @@
       freeAt: { me: 0, cpu: 0 },   // この時刻から手が打てる
       pauses: 0,           // 数を見てから止めた回数
       cpuTurn: 0, cpuFrom: 0,      // CPU の手番の番号と、考え始める時刻
+      // 式の対戦の時だけある項目。今の式（show・kind・parts）、この式で取られた素数、CPU が考え終わる時刻、出た式の全部（今の式も入る）
+      ...(formula && { kami: { show: null, kind: null, parts: null, taken: [], readyAt: null, past: [] } }),
     };
   }
 
@@ -234,21 +273,151 @@
     const { dMin, dMax } = RIVALS[s.rival];
     return C.genQuestion('pf', dMin + Math.floor(rng() * (dMax - dMin + 1)), rng, {}).n;
   }
-  function nextNumber(s, fx, C) {
+  /* ---------- 式のすがた（神・絶対神） ---------- */
+  // 式のかけら。画面は、この並びをそのまま組み立てる
+  const num = v => ({ t: 'num', v }), op = v => ({ t: 'op', v }), SQ = { t: 'sq' };
+  const speedShowText = show => show.map(x => (x.t === 'sq' ? '²' : String(x.v))).join('');
+  const upTo = (lo, hi) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+  // 数字の並びの形（A・B・C はちがう数字）に合う数の全部。'ABAB' → 1010・1212・…
+  function numbersOf(form) {
+    const size = new Set(form).size;
+    return upTo(10 ** (size - 1), 10 ** size - 1).map(String).filter(d => new Set(d).size === size).map(d => Number(form.replace(/[A-C]/g, ch => d[ch.charCodeAt(0) - 65])));
+  }
+  // くりかえしの数。units は、形 → [その形の数が必ず割れる数, それをさらに分けた物]
+  const repeats = units => () => Object.entries(units).flatMap(([form, [unit, more]]) => numbersOf(form).map(n => {
+    const a = n / unit;
+    return { form, show: [num(n)], n, parts: a === 1 ? [] : [[a, unit], ...(more ? [[a, ...more]] : [])] };
+  }));
+  // 式の種類。weight は考える時間の重さ、make は {show, n, parts（途中の分け方を、分けた順に。素数まで分けた物は入れない）} の全部
+  const KINDS = {
+    product: { weight: 0.8, make: () => upTo(12, 99).flatMap(a => upTo(12, a).map(b => ({ show: [num(a), op('×'), num(b)], n: a * b, parts: [] }))) },
+    bundle: {
+      weight: 1,
+      make: () => upTo(12, 99).flatMap(x => upTo(2, 12).flatMap(a => upTo(2, 12).filter(b => b !== a).flatMap(b => [['＋', a + b], ['−', a - b]].filter(([, k]) => k > 3)
+        .map(([sign, k]) => ({ show: [num(x), op('×'), num(a), op(sign), num(x), op('×'), num(b)], n: x * k, parts: [[x, k]] })))))
+    },
+    sq1: { weight: 0.9, make: () => upTo(12, 120).map(a => ({ show: [num(a), SQ, op('−'), num(1)], n: a * a - 1, parts: [[a - 1, a + 1]] })) },
+    sqdiff: { weight: 1, make: () => upTo(16, 120).flatMap(a => upTo(2, 12).map(b => ({ show: [num(a), SQ, op('−'), num(b), SQ], n: a * a - b * b, parts: [[a - b, a + b]] }))) },
+    repeat: { weight: 1, make: repeats({ AAA: [111], ABAB: [101], ABBA: [11], AABB: [11] }) },
+    repeat6: { weight: 1, make: repeats({ ABCABC: [1001, [7, 11, 13]], ABABAB: [10101, [3, 7, 13, 37]] }) }
+  };
+  // 相手ごとに出す式の割合（'種類/形' は、その形だけ）。1つの種類だけだと決まった素数を押すだけで取れるので、形が似ていて割れる素数のちがう物を混ぜる
+  const MIXED = { product: 1, bundle: 1, sq1: 1, sqdiff: 1, 'repeat/AAA': 0.1, 'repeat/ABAB': 0.5, 'repeat/ABBA': 0.4, 'repeat6/ABCABC': 0.8, 'repeat6/ABABAB': 0.2 };
+  const FORMULAS = [
+    { product: 1 },
+    { bundle: 1 },
+    { sq1: 0.7, sqdiff: 0.3 },
+    { sqdiff: 0.8, sq1: 0.2 },
+    { 'repeat/AAA': 0.1, 'repeat/ABAB': 0.5, 'repeat/ABBA': 0.2, 'repeat/AABB': 0.2 },
+    { 'repeat6/ABCABC': 0.4, 'repeat6/ABABAB': 0.1, 'repeat/AAA': 0.05, 'repeat/ABAB': 0.25, 'repeat/ABBA': 0.1, 'repeat/AABB': 0.1 },
+    MIXED, MIXED
+  ];
+  const SHOW_MAX = 11;                                  // 式の字数の上限（幅320 の1行に入る長さ）
+  const SHARD_SHARE = { 3: 1, 4: 0.4, 5: 0.12, 6: 0.04 };   // 1つの式から取れるかけらの数（3〜6こ）と、その割合。多いと、式を見ぬかずに「残りが見えてから割る」だけの人が有利になる
+  // どの素数も、割れる式の割合がこの値をこえないように重さを直す（当てずっぽうに押すと、おてつきで負けるように）。2 と 5 は、下の1けたを見るだけで分かるので、もっと少なくする
+  const hitMax = p => (p === 2 || p === 5 ? 0.2 : 0.42);
+  const EVEN_ROUNDS = 60;
+  const LAST_MAX = 200;                                 // キーに無い素数の上限。これより大きいと、最後に残った数が素数かどうかを、見て決められない
+  // 数 n を、小さい順の素数の並びにする。式に使えない数（かけらの数・同じ素数が3こ・キーに無い素数が2こ以上か大きすぎる）は null
+  function shardsOf(n, keys, C) {
+    const list = [];
+    for (let rem = n; rem > 1; rem /= list[list.length - 1]) list.push(C.smallestFactor(rem));
+    const others = list.filter(p => !keys.includes(p));
+    return SHARD_SHARE[list.length] && !hasTriple(n, C) && others.length <= 1 && others.every(p => p <= LAST_MAX) ? list : null;
+  }
+  const formulaPools = {};
+  // 相手に出す式の全部 list と、その重さ weights。中身は相手とキーだけで決まるので、1度作ったら使い回す
+  function formulaPool(rival, keys, C) {
+    const id = `${rival}:${keys.join()}`;
+    if (formulaPools[id]) return formulaPools[id];
+    const list = [], weights = [], known = {}, shown = speedBook(rival).flatMap(b => b.examples.map(x => x.n));
+    const factorsOf = n => (n in known ? known[n] : (known[n] = shardsOf(n, keys, C)));
+    for (const [name, share] of Object.entries(FORMULAS[rival])) {
+      const [kind, form] = name.split('/'), bySize = {};
+      for (const f of KINDS[kind].make()) {
+        const factors = !form || f.form === form ? factorsOf(f.n) : null;
+        if (!factors || shown.includes(f.n) || speedShowText(f.show).length > SHOW_MAX) continue;
+        const item = Object.freeze({ show: Object.freeze(f.show), kind, n: f.n, parts: Object.freeze(f.parts), factors: Object.freeze(factors) });
+        (bySize[factors.length] = bySize[factors.length] || []).push(item);
+      }
+      // かけらの数ごとの割合。10こに満たない組は、同じ式ばかり出ないように減らす
+      const sizes = Object.keys(bySize).map(size => ({ items: bySize[size], part: SHARD_SHARE[size] * Math.min(1, bySize[size].length / 10) }));
+      const all = sizes.reduce((sum, x) => sum + x.part, 0);
+      for (const { items, part } of sizes) for (const item of items) { list.push(item); weights.push(share * part / all / items.length); }
+    }
+    const hits = list.map(f => keys.map((p, k) => (f.factors.includes(p) ? k : -1)).filter(k => k >= 0));
+    const total = () => weights.reduce((a, b) => a + b, 0);
+    for (let round = 0; round < EVEN_ROUNDS; round++) {
+      const all = total(), rate = keys.map(() => 0);
+      hits.forEach((ks, i) => { for (const k of ks) rate[k] += weights[i] / all; });
+      const cut = rate.map((r, k) => Math.min(1, hitMax(keys[k]) / r));
+      hits.forEach((ks, i) => { for (const k of ks) weights[i] *= cut[k]; });
+    }
+    return (formulaPools[id] = { list, weights, total: total() });
+  }
+  function drawFormula(s, rng, C) {
+    const { list, weights, total } = formulaPool(s.rival, s.keys, C), used = s.kami.past.map(f => speedShowText(f.show));
+    let i;
+    // 同じ対戦では、なるべく同じ式を出さない。直前と同じ式は、どんな時も出さない
+    for (let tries = 0; tries < REDRAW_MAX; tries++) {
+      let x = rng() * total;
+      for (i = 0; i < list.length - 1 && x >= weights[i]; i++) x -= weights[i];
+      const at = used.lastIndexOf(speedShowText(list[i].show));
+      if (at < 0 || (tries >= REDRAW_MAX / 2 && at < used.length - 1)) break;
+    }
+    return list[i];
+  }
+  function speedFormulas(rival, deps) {
+    needRival(rival);
+    const C = core(deps), { list, weights, total } = formulaPool(rival, C.pfKeysFor(RIVALS[rival].dMax), C);
+    return list.map((f, i) => ({ ...f, chance: weights[i] / total }));
+  }
+  // 神のわざ（見ぬき方の書）。examples は文に出る例で、同じ数になる式は対戦に出さない
+  const example = (n, ...show) => ({ n, show });
+  const BOOKS = {
+    product: { title: 'かけ算の わざ', examples: [example(770, num(35), op('×'), num(22))], lines: ['かけ算は 計算しない。べつべつに 分ける', '35×22 は、35 ＝ 5×7、22 ＝ 2×11', 'だから 2、5、7、11 で われる'] },
+    bundle: {
+      title: 'くくる わざ', examples: [example(370, num(37), op('×'), num(6), op('＋'), num(37), op('×'), num(4)), example(333, num(37), op('×'), num(12), op('−'), num(37), op('×'), num(3))],
+      lines: ['同じ数が 2回 出てきたら、くくる', '37×6＋37×4 ＝ 37×(6＋4) ＝ 37×10', 'ひき算も 同じ。37×12−37×3 ＝ 37×(12−3) ＝ 37×9']
+    },
+    sq1: { title: '二乗ひく1の わざ', examples: [example(2303, num(48), SQ, op('−'), num(1))], lines: ['a²−1 は、1つ小さい数と 1つ大きい数の かけ算', '48²−1 ＝ 47×49', '49 ＝ 7×7 だから、7 で 2回 われる'] },
+    sqdiff: { title: '二乗の差の わざ', examples: [example(2695, num(52), SQ, op('−'), num(3), SQ)], lines: ['a²−b² は、ひいた数と たした数の かけ算', '52²−3² ＝ (52−3)×(52＋3) ＝ 49×55', '49 ＝ 7×7、55 ＝ 5×11'] },
+    repeat: {
+      title: 'くりかえしの わざ', examples: [777, 3434, 1221, 1155].map(n => example(n, num(n))),
+      lines: ['3つ 同じ数字は 111 で われる。777 ＝ 7×111、111 ＝ 3×37', '2けたの くりかえしは 101 で われる。3434 ＝ 34×101。101 は 素数', '1221 や 1155 の ならびは 11 で われる。1221 ＝ 11×111、1155 ＝ 11×105']
+    },
+    repeat6: {
+      title: '6けたの わざ', examples: [286286, 343434].map(n => example(n, num(n))),
+      lines: ['3けたの くりかえしは 7 と 11 と 13 で われる。286286 ＝ 286×1001、1001 ＝ 7×11×13', '2けたの くりかえしが 3回なら、343434 ＝ 34×10101、10101 ＝ 3×7×13×37']
+    }
+  };
+  function speedBook(rival) {
+    needRival(rival);
+    const kinds = [...new Set(Object.keys(FORMULAS[rival]).map(name => name.split('/')[0]))];
+    return kinds.map(kind => ({ kind, title: BOOKS[kind].title, lines: BOOKS[kind].lines.slice(), examples: BOOKS[kind].examples.map(({ show, n }) => ({ show, n })) }));
+  }
+  function drawNumber(s, rng, C) {
     const even = s.rival < EVEN_BANDS.length && !C.ownNumbers;
-    const rng = rngFor(s.seed, QUESTION, ++s.questionNo, C);
     let n;
     // 同じ数が続くと、数が変わったことに気づけない
     for (let i = 0; i < REDRAW_MAX; i++) {
       n = even ? evenNumber(s, rng, C) : bandNumber(s, rng, C);
       if (n !== s.n && (even || !mashable(s, n, C))) break;
     }
-    s.n = s.rem = n;
+    return n;
+  }
+  function nextNumber(s, fx, C) {
+    const rng = rngFor(s.seed, QUESTION, ++s.questionNo, C), formula = withFormula(s) ? drawFormula(s, rng, C) : null;
+    s.n = s.rem = formula ? formula.n : drawNumber(s, rng, C);
+    if (formula) {
+      const { show, kind, parts } = formula;
+      s.kami = { show, kind, parts, taken: [], readyAt: s.t + thinkTime(s, kind, C), past: [...s.kami.past, formula] };
+    }
     s.lastTake = null;
     s.phase = 'play';
     s.phaseEndsAt = null;
     const cpu = changeStep(s);
-    fx.push({ type: 'number', n, step: s.step });
+    fx.push(formula ? { type: 'number', n: null, step: s.step, show: formula.show, kind: formula.kind } : { type: 'number', n: s.n, step: s.step });
     return cpu;
   }
   // 先の時刻も過ぎた時刻も、同じだけ後ろへずらす（その間の時間は無かったことになる）
@@ -257,6 +426,7 @@
     s.stepAt += ms;
     s.freeAt.me += ms;
     s.freeAt.cpu += ms;
+    if (s.kami && s.kami.readyAt !== null) s.kami = { ...s.kami, readyAt: s.kami.readyAt + ms };
   }
   function finish(s, fx) {
     s.phase = 'done';
@@ -283,11 +453,12 @@
   function takeShard(s, fx, ev, p) {
     s.lastTake = { who: ev.who, p, from: s.rem };
     s.rem /= p;
+    if (s.kami) s.kami = { ...s.kami, taken: [...s.kami.taken, { p, who: ev.who }] };
     const point = ++s.points[ev.who];
     const cpu = changeStep(s);
-    fx.push({ type: 'take', who: ev.who, by: ev.type, p, rem: s.rem, point, step: s.step });
+    fx.push({ type: 'take', who: ev.who, by: ev.type, p, rem: isOpen(s) ? s.rem : null, point, step: s.step });
     if (s.rem === 1) {
-      fx.push({ type: 'clear', who: ev.who, n: s.n });
+      fx.push({ type: 'clear', who: ev.who, n: s.n, ...(s.kami && s.kami.past[s.kami.past.length - 1]) });
       s.phase = 'gap';
       s.phaseEndsAt = s.t + GAP_MS;
     }
@@ -321,7 +492,7 @@
     // 相手が取ったのと入れちがいに押した手（前の数なら正しかった手）だけは見のがす
     if (last && last.who !== ev.who && since < GRACE_MS && isRight(ev, last.from, C)) return passed();
     s.freeAt[ev.who] = s.t + FREEZE_MS;
-    fx.push({ type: 'miss', who: ev.who, by: ev.type, p: ev.type === 'tap' ? ev.p : null, rem: s.rem });
+    fx.push({ type: 'miss', who: ev.who, by: ev.type, p: ev.type === 'tap' ? ev.p : null, rem: isOpen(s) ? s.rem : null });
     giveShard(s, fx, ev.who);
     // 渡して決着した時は、予約してある CPU の手を捨てさせる
     return s.phase === 'done' ? giveCpuTurn(s) : passed();
@@ -407,14 +578,21 @@
     return wrong.length ? { type: 'tap', p: pick(wrong, rng) } : { type: 'declare' };
   }
   function mercy(s) {
-    if (s.strength === 'hard' || s.strength === 'oni') return 1;
+    if (s.strength === 'hard' || own(UPPER, s.strength)) return 1;
     const row = MERCY.find(([lead]) => s.points.cpu - s.points.me >= lead);
     return row ? row[1] : 1;
   }
-  // 鬼は、おてつきをせず、ばらつきが半分で、反応の基準が専用の表になる。出る数とキーは同じ
+  // 鬼・神・絶対神は、おてつきをせず、ばらつきが半分で、反応の基準が専用の表になる。鬼の、出る数とキーは同じ
   function opponentOf(s) {
     const rival = RIVALS[s.rival];
-    return s.strength === 'oni' ? { base: ONI_BASE[s.rival], jitter: rival.jitter / 2, miss: 0 } : rival;
+    if (!own(UPPER, s.strength)) return rival;
+    return { base: (UPPER[s.strength].reveals ? ONI_BASE : ZETTAI_NEXT)[s.rival], jitter: rival.jitter / 2, miss: 0 };
+  }
+  const speedThinkMs = (rival, kind) => KAMI_THINK[rival] * KINDS[kind].weight;
+  // 式が出てから、考え終わるまでの ms。式の番号だけで決め、手番の数では変わらない
+  function thinkTime(s, kind, C) {
+    const rng = rngFor(s.seed, THINK, s.questionNo, C);
+    return speedThinkMs(s.rival, kind) * (1 + (rng() * 2 - 1) * opponentOf(s).jitter);
   }
   function speedCpuPlan(s, deps) {
     if (s.mode !== 'vs' || s.phase !== 'play') return null;
@@ -422,12 +600,15 @@
     const rng = rngFor(s.seed, CPU, s.cpuTurn, C);
     const prime = C.isPrime(s.rem);
     const p = C.smallestFactor(s.rem);
-    const weight = prime && p > EASY_PRIME_MAX ? HARD_WEIGHT : FACTOR_WEIGHT[p] || HARD_WEIGHT;
+    const blind = withFormula(s) && !UPPER[s.strength].reveals;   // 残りの数を見せない絶対神では、相手の次の手も、素数の重さで変えない
+    const weight = blind ? 1 : prime && p > EASY_PRIME_MAX ? HARD_WEIGHT : FACTOR_WEIGHT[p] || HARD_WEIGHT;
     const wobble = 1 + (rng() * 2 - 1) * rival.jitter;
     const reaction = Math.max(MIN_REACTION_MS, rival.base * weight * STRENGTH[s.strength] * mercy(s) * wobble);
+    // 人が先に取った時も、考え終わるまでは打たない
+    const moveAt = Math.max(s.cpuFrom + reaction, withFormula(s) ? s.kami.readyAt : -Infinity);
     const right = prime ? { type: 'declare' } : { type: 'tap', p };
     return {
-      delay: Math.max(MIN_REACTION_MS, Math.round(s.cpuFrom + reaction - s.t)),
+      delay: Math.max(MIN_REACTION_MS, Math.round(moveAt - s.t)),
       action: rng() < rival.miss ? wrongHand(s, rng) : right,
       step: s.step,
     };
@@ -448,8 +629,8 @@
     if (phase === 'count') countdown = s.t === null ? COUNT_MS / 1000 : countdownAt(s, now);
     return {
       mode: s.mode, rival: s.rival, phase: s.phase, hidden,
-      n: hidden ? null : s.n,
-      rem: hidden ? null : s.rem,
+      n: hidden || !isOpen(s) ? null : s.n,
+      rem: hidden || !isOpen(s) ? null : s.rem,
       step: s.step,
       keys: s.keys,
       me: s.points.me, cpu: s.points.cpu,
@@ -458,6 +639,7 @@
       overtime: s.overtime,
       countdown,
       pauseCosts: s.pauses >= PAUSE_FREE,
+      ...(s.kami && { kami: hidden ? null : { show: s.kami.show, kind: s.kami.kind, taken: s.kami.taken } }),
     };
   }
 
@@ -471,7 +653,7 @@
     const margin = me - cpu;
     const won = done && margin > 0;
     const stars = !won ? 0 : margin >= 5 ? 3 : margin >= 2 ? 2 : 1;
-    return { done, won, me, cpu, margin, stars, timeUp: done && s.t >= s.deadline, advice: done ? adviceFor(margin) : null, ms };
+    return { done, won, me, cpu, margin, stars, timeUp: done && s.t >= s.deadline, advice: done ? adviceFor(margin) : null, ms, ...(s.kami && { list: done ? s.kami.past : null }) };
   }
   function adviceFor(margin) {
     if (margin <= -4) return 'easier';
@@ -486,12 +668,12 @@
     needRival(rival);
     if (!won) return 0;   // 負けても入ると、数を見ない連打だけでレベルが上がる
     const total = shards * (4 + 2 * (rival + 1)) + 30 + (firstWin ? 50 : 0);
-    return Math.floor(total * (strength === 'oni' ? ONI_XP_MUL : 1) * (replayHalf ? 0.5 : 1));
+    return Math.floor(total * (own(UPPER, strength) || { xpMul: 1 }).xpMul * (replayHalf ? 0.5 : 1));
   }
 
   const api = {
-    RIVALS, ONI_BASE, GOAL, LIMIT_MS, COUNT_MS, RESUME_COUNT_MS, GAP_MS, FREEZE_MS, GRACE_MS, MIN_REACTION_MS, MISS_GIFT_EVERY, MISS_GIFT, DOUBLE_TAP_MS, PAUSE_FREE, PAUSE_COST,
-    speedInit, speedStep, speedCpuPlan, speedView, speedResult, suggestStrength, speedXp,
+    RIVALS, ONI_BASE, UPPER, KAMI_THINK, ZETTAI_NEXT, GOAL, LIMIT_MS, COUNT_MS, RESUME_COUNT_MS, GAP_MS, FREEZE_MS, GRACE_MS, MIN_REACTION_MS, MISS_GIFT_EVERY, MISS_GIFT, DOUBLE_TAP_MS, PAUSE_FREE, PAUSE_COST,
+    speedInit, speedStep, speedCpuPlan, speedView, speedResult, suggestStrength, speedXp, speedFormulas, speedShowText, speedThinkMs, speedBook,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_SPEED = api;

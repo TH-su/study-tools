@@ -10,7 +10,6 @@ const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const CORE = require('../adventure-core.js');
 const KAMI = require('../adventure-kami.js');
-const SPEED = require('../adventure-speed.js');
 const STATE = require('../adventure-state.js');
 const STORE = require('../adventure-store.js');
 const SYNC = require('../adventure-sync.js');
@@ -418,11 +417,7 @@ test('core: ふつう・ハード・鬼・塔・ちからだめし・たから�
   assert.deepEqual([CORE.RULES, CORE.PRIMES.map(CORE.firstMeet)], [OLD.RULES, OLD.PRIMES.map(OLD.firstMeet)]);
 });
 
-test('speed: 素数スピードの部品は、前の版と同じ文字のまま', { skip }, () => {
-  const old = spawnSync('git', ['show', `${COMMIT}:adventure-speed.js`], { cwd: path.join(__dirname, '..'), encoding: 'utf8', maxBuffer: 1 << 24 });
-  assert.equal(old.status, 0);
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'adventure-speed.js'), 'utf8'), old.stdout);
-});
+// 素数スピードの今までの強さと ひとりが前の版と同じ動きをする事は、speed-kami.test.js の「前の版と同じ」で見る（対戦の神・絶対神を足したので、同じ文字のままではない）
 
 /* ---------- 記録 ---------- */
 const D = { tz: 540 }, T0 = '2026-12-25', at = day => Date.parse(day + 'T03:00:00Z');   // 日本時間の昼

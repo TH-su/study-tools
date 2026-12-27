@@ -120,12 +120,12 @@ function lands() {
 
 /* ---------- 素数スピード ---------- */
 const WEIGHT = { 2: 0.7, 3: 1.0, 5: 0.7, 7: 1.8, 11: 2.2 };   // 素数の重さ（adventure-speed.js の説明の表の写し）
-const weightOf = rem => {
+export const weightOf = rem => {
   const p = CORE.smallestFactor(rem);
   return p === rem && p > 7 ? 2.6 : WEIGHT[p] || 2.6;
 };
 // 人の模型: 反応 ＝ base × 素数の重さ × ばらつき 0.25・おてつき 3%
-const quickHand = base => (s, missed, rng) => {
+export const quickHand = base => (s, missed, rng) => {
   const wrong = s.keys.filter(p => s.rem % p !== 0), p = CORE.smallestFactor(s.rem);
   const move = wrong.length && rng() < 0.03 ? { type: 'tap', p: pickOne(wrong, rng) } : p === s.rem ? { type: 'declare' } : { type: 'tap', p };
   return [base * weightOf(s.rem) * (0.75 + 0.5 * rng()), move];
