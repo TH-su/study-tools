@@ -51,6 +51,8 @@
 //   open はこの控えと bak・day から、externalChange と commit はこの控えとこの窓が持つ分から戻す（state の keepTiers。同じ saveId の続きにだけ。
 //   本体へは次の commit で入る）。控えが壊れていて戻せなかった時は、open の fixed に 'tiers' が入る。
 //   壊れた控えは、その時に adv_tiers_v1_corrupt_<時刻> へ退避して片づけるので、知らせるのは1回だけ（退避できない端末では片づけず、次に開いた時も知らせる）
+//   神（tiers.kami）は、ハード・鬼だけを知る版の窓が、本体と adv_tiers_v1 の両方から消す。そのため神の記録のある時は、同じ形の控えを adv_tiers_v2 にも置き（前の版はこの鍵に触らない）、
+//   tiers が残って kami だけが無い記録には、上と同じ物から kami だけを戻す（state の restoreTiers）。書けない時・壊れていた時の扱いは adv_tiers_v1 と同じ（退避先は adv_tiers_v2_corrupt_<時刻>。知らせは同じ 'tiers'）
 // PREV_KEEP → 置き換える前の版（prev）を残す数。いま 8
 // memoryStorage() → 外へ何も書かない storage（見本・試験用）
 (function (root) {
@@ -59,7 +61,8 @@
   const MAIN = 'adv_state_v1';
   const BAK = MAIN + '_bak', DAY = MAIN + '_day';
   const TIERS = 'adv_tiers_v1';    // ハード・鬼の記録の控え {saveId, xp, tiers}
-  const TIERS_CORRUPT = TIERS + '_corrupt_';
+  const KAMI = 'adv_tiers_v2';     // 神の記録のある時の控え。形は TIERS と同じ。前の版の窓は、この鍵に触らない
+  const CORRUPT_MARK = '_corrupt_';
   const TIMES = MAIN + '_times';   // bak・day を取った時刻 {bak, day}
   const AUTO = MAIN + '_prevauto';   // 自動の取り込みの前の版が、どの prev か（鍵の名前）
   const PREV = MAIN + '_prev_', CORRUPT = MAIN + '_corrupt_';
@@ -227,10 +230,10 @@
       const cur = parse(main.text);
       if (cur.kind === 'ok') {
         const s = withTiers(cur.state, null, [bak.text, read(DAY).text]);
-        const { broken, text } = tiersCopy(s);
-        if (s.tiers || !broken) return result('ok', s, cur.fixed);   // tiers のある記録なら、次の保存で控えも書き直される
-        if (keep(TIERS_CORRUPT, text, now, CORRUPT_KEEP)) remove(TIERS);
-        return result('ok', s, [...cur.fixed, 'tiers']);
+        // 中身が記録にもうある控えは、壊れていても次の保存で書き直される
+        const lost = [[TIERS, s.tiers], [KAMI, s.tiers && s.tiers.kami]].filter(([key, have]) => !have && tiersCopy(s, key).broken);
+        for (const [key] of lost) if (keep(key + CORRUPT_MARK, read(key).text, now, CORRUPT_KEEP)) remove(key);
+        return result('ok', s, lost.length ? [...cur.fixed, 'tiers'] : cur.fixed);
       }
       if (cur.kind === 'newer') return result('newer', null);
 
@@ -253,29 +256,39 @@
       return result('restored', back, old.fixed);
     }
 
-    // ハード・鬼の記録の控えを読む。中の形は、記録に付けて validateState に通して確かめる。broken は、控えはあるのに読めない時
-    function tiersCopy(s) {
-      const { text } = read(TIERS);
+    // ハード・鬼の記録（key が KAMI なら神も）の控えを読む。中の形は、記録に付けて validateState に通して確かめる。broken は、控えはあるのに読めない時
+    function tiersCopy(s, key) {
+      const { text } = read(key), broken = { state: null, broken: true };
       if (text === null) return { state: null, broken: false };
       let box = null;
       try {
         box = JSON.parse(text);
       } catch (e) {
-        return { state: null, broken: true, text };
+        return broken;
       }
-      if (!box || typeof box.saveId !== 'string' || !Number.isFinite(box.xp)) return { state: null, broken: true, text };
+      if (!box || typeof box.saveId !== 'string' || !Number.isFinite(box.xp)) return broken;
       const { tiers } = stateOf(deps).validateState({ ...s, tiers: box.tiers }, deps).state;
-      return tiers ? { state: { saveId: box.saveId, xp: box.xp, tiers }, broken: false } : { state: null, broken: true, text };
+      return tiers && (key !== KAMI || tiers.kami) ? { state: { saveId: box.saveId, xp: box.xp, tiers }, broken: false } : broken;
     }
-    // 今の記録の tiers を控える。tiers の無い記録に置き換えた時は、前の控えを消す
-    const keepTiersCopy = s => (s.tiers ? write(TIERS, JSON.stringify({ saveId: s.saveId, xp: s.xp, tiers: s.tiers })) : remove(TIERS));
+    // 今の記録の tiers を控える（神の記録があれば KAMI にも）。両方書けたら true
+    function keepTiersCopy(s) {
+      if (!s.tiers) return true;
+      const text = JSON.stringify({ saveId: s.saveId, xp: s.xp, tiers: s.tiers }), ok = write(TIERS, text);
+      return (!s.tiers.kami || write(KAMI, text)) && ok;
+    }
+    // 丸ごと置き換えた後。その記録に無い分の、前の控えを消す
+    function swapTiersCopy(s) {
+      if (!s.tiers) remove(TIERS);
+      if (!s.tiers || !s.tiers.kami) remove(KAMI);
+      keepTiersCopy(s);
+    }
 
     // 前の版の窓が保存すると、本体から tiers（ハード・鬼の記録）が消える。残っている物（専用の控え・この窓の分 mine・控えの文字 texts）のうち、いちばん進んだ物から戻す
+    // ハード・鬼だけを知る版の窓が保存した時は、tiers は残って神（kami）だけが消える。その時も同じ物から、神だけを戻す
     function withTiers(s, mine, texts) {
-      if (s.tiers) return s;
+      if (s.tiers && s.tiers.kami) return s;
       const others = (texts || []).map(parse).filter(c => c.kind === 'ok').map(c => c.state);
-      const found = [tiersCopy(s).state, mine, ...others].filter(o => o && stateOf(deps).keepTiers(s, o) !== s).sort((a, b) => b.xp - a.xp);
-      return found.length ? stateOf(deps).keepTiers(s, found[0]) : s;
+      return stateOf(deps).restoreTiers(s, [tiersCopy(s, TIERS).state, tiersCopy(s, KAMI).state, mine, ...others]);
     }
 
     /* ---------- 出来事を当てる ---------- */
@@ -384,7 +397,7 @@
       state = next;
       queue = [];
       neverSaved = false;
-      if (next.tiers && !keepTiersCopy(next)) backup = false;
+      if (!keepTiersCopy(next)) backup = false;
       return answer({ ok: true, state, rewards: r.rewards, applied: r.applied, backup });
     }
 
@@ -413,7 +426,7 @@
       swapped = !written;
       if (written) {
         remove(SESSION);
-        keepTiersCopy(next);   // 書けなくても、番号の違う前の控えは使われない
+        swapTiersCopy(next);   // 書けなくても、番号の違う前の控えは使われない
       }
       return { ok: written, state, problem: written ? null : 'full' };
     }

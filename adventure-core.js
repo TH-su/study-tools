@@ -65,23 +65,26 @@
 //       ヒントを先に出さない・続けてまちがえても やさしくしない・assist は効かない
 //     鬼: いのち（おてつきできる回数の上限）が 0 になったら、その場で終わり（届かない）。最後の問題まで行けばクリア。おてつき0で★3、あれば★2。まもりは無い。
 //       まちがえた数はリベンジに残さない（items.missed は空）。経験値は1問が d＝12 の式、おまけは d＝12 の式の2倍（ボスは さらに2倍）
-//   stageRule({ mode:'stage'|'ura'|'oni', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数
+//     神（mode 'kami'・land は 'pf' だけ）: 数をつくる問題。問題と手の口・数の範囲・問題数・いのちは adventure-kami.js（この部品が無いと、神だけ始められない）。
+//       いのち・★・届かない時の決まりは鬼と同じ。おまけは鬼の1.5倍。リベンジにも図鑑（items.primes）にも残さず、キラは出ない。
+//       run.q は kamiQuestion の q、run.play は kamiStart の様子。結果の1問は built（置いた札・小さい順）も持つ
+//   stageRule({ mode:'stage'|'ura'|'oni'|'kami', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数
 //   missLimit(run) → 今の問題で、この回数まちがえたら解き方を見せる ／ missesLeft(run) → あと何回まちがえられるか ／ solvedByOf(run) → 今の問題の solvedBy
 //     どれも run.play.mistakes から毎回数える。今の問題が無い時は null
-//   startRun({ mode:'stage'|'ura'|'oni'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
+//   startRun({ mode:'stage'|'ura'|'oni'|'kami'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
 //     level は今のレベル（相棒のちからを決める。省くと 1）。assist は「やさしい回」（ステージだけ。全部の問題でヒントを先に出し、★は1まで）
-//     replayHalf（経験値を半分にする）は、その遊び方（ふつう・ハード・鬼）の★が もう3の時に true を渡す
+//     replayHalf（経験値を半分にする）は、その遊び方（ふつう・ハード・鬼・神）の★が もう3の時に true を渡す
 //     questions はリベンジの問題（前から REVIEW_QUESTIONS 問だけを使う）
 //   runNextQuestion(run, rng, ctx) → run      今の問題 run.q・途中の様子 run.play・run.kira・run.eased（ヒントを先に出す）を入れる。
 //                                             答えていない問題があればそのまま（再読み込みの後に呼んでも同じ問題）
 //     run.play は pf が pfStart の st、ほかは { mistakes }。画面が手のたびに { ...run, play } で入れ替えて保存する
 //   runAnswer(run, { solvedBy }) → run        今の問題の結果を足す（今の問題が無ければそのまま＝二度押しでも増えない）。
 //     足した1問は run.results の最後: { q, d, solvedBy, combo（今のコンボ）, xp, held:true, kira, eased, lowered（1段やさしくした） }
-//     鬼の時だけ mistakes（その問題の おてつきの数）も持つ。残りの いのちは保存せず、いつもここから数える。いのちが 0 なら、何を渡しても 'shown' になる
+//     鬼と神の時だけ mistakes（その問題の おてつきの数）も持つ。残りの いのちは保存せず、いつもここから数える。いのちが 0 なら、何を渡しても 'shown' になる
 //     xp は、クリアした時に入る分（コンボ・キラ・リベンジ・半分まで済み）。答えただけでは入らない
 //   runSummary(run) → { done, cleared, escaped, stars, firstCount, shownCount, needFirst, maxShown, answered, total, climb, combo, comboMax, xp, shields, shieldsLeft, items, lives, livesLeft, toGo }
-//     lives・livesLeft は いのちの上限と残り（鬼のほかは null。答える前の おてつきも引いてある） ／ needFirst は鬼では null
-//     toGo はクリアまで あとどれだけか。ハード { first: 足りない いっぱつ, shown: 見すぎた解き方, questions: null }・鬼 { first: null, shown: null, questions: まだ解いていない問題 }・ほかは null
+//     lives・livesLeft は いのちの上限と残り（鬼と神のほかは null。答える前の おてつきも引いてある） ／ needFirst は鬼と神では null
+//     toGo はクリアまで あとどれだけか。ハード { first: 足りない いっぱつ, shown: 見すぎた解き方, questions: null }・鬼と神 { first: null, shown: null, questions: まだ解いていない問題 }・ほかは null
 //     xp ＝ { first, retry, bonus, total }（いっぱつの分・2回目の分・クリアのおまけ・合計）。クリアしていない回と途中は全部 0。このまま runEnd・chest の xp に渡す
 //       リベンジは REVIEW_QUESTIONS 問に足りない回も 0（遊べるが、4択のまぐれで通りやすいので経験値は入らない）
 //     stars は 全部いっぱつ＝3・8割以上＝2・それ未満のクリア＝1（やさしい回は1まで）
@@ -644,7 +647,21 @@
   /* ---------- 出題の入口 ---------- */
   const MAKERS = { pf: genPf, mul: genMul, dl: genDl, kj: genKj };
   const MAX_REDRAW = 200;
-  function questionKey(q) {
+  // 神ハードの問題（「つくる」型）の部品。使う時に探す（ほかの遊び方だけなら無くても動く）
+  function kamiPart() {
+    if (root && root.ADV_KAMI) return root.ADV_KAMI;
+    if (typeof require === 'function') return require('./adventure-kami.js');
+    throw new Error('adventure-kami.js が読み込まれていません');
+  }
+  // 問題の型ごとの口: key 同じ問題かの印 ／ start はじめの様子 ／ result 結果の1問に足す物 ／ kira キラが出るか。「つくる」型（神）かどうかで分けるのは、ここだけ
+  const PLAIN_HAND = { key: plainKey, start: q => (q.land === 'pf' ? pfStart(q) : { mistakes: 0 }), result: () => ({}), kira: q => q.land === 'pf' };
+  const MAKE_HAND = {
+    key: q => kamiPart().kamiKey(q), start: q => kamiPart().kamiStart(q),
+    result: play => ({ built: play.built.slice().sort((a, b) => a - b) }), kira: () => false
+  };
+  const handOf = q => (q.kami ? MAKE_HAND : PLAIN_HAND);
+  const questionKey = q => handOf(q).key(q);
+  function plainKey(q) {
     if (q.land === 'pf') return `pf:${q.n}`;
     if (q.land === 'kj') return `kj:${q.t}`;
     return `${q.land}:${q.prompt}`;
@@ -670,6 +687,7 @@
     return oldest;
   }
   function questionRef(q) {
+    if (q.kami) return q;   // リベンジには残らない。作り直さずそのまま渡す
     if (q.land === 'pf') return { land: 'pf', d: q.d, n: q.n };
     if (q.land === 'kj') return { land: 'kj', d: q.d, t: q.t, form: q.form };
     return q;
@@ -791,7 +809,7 @@
     TOWER_QUESTIONS, TOWER_PASS, TOWER_GUARD_PASS, TOWER_GUARD_EVERY, TOWER_D_MAX, TOWER_SKIP: PLAIN.towerSkip
   });
   const KIRA_RATE = 1 / 20;
-  const STAGE_MODES = ['stage', 'ura', 'oni'];   // 国の地図の8つのステージを遊ぶ物
+  const STAGE_MODES = ['stage', 'ura', 'oni', 'kami'];   // 国の地図の8つのステージを遊ぶ物
 
   // ハード（mode は 'ura'）。問題の数は、ふつうと同じ
   const URA_DS = [null, [5], [6], [7], [8], [9], [10], [11], [10, 11, 12]];
@@ -799,6 +817,7 @@
   const URA_BOSS_NEED_FIRST = 9;
   const URA_SHIELDS_LESS = 2;    // まもりは、ふつうのボスよりこれだけ少ない
   const ONI_BONUS_MUL = 2;       // 鬼のクリアのおまけは、いちばん上の段の おまけの何倍か
+  const KAMI_BONUS_MUL = 1.5;    // 神のクリアのおまけは、鬼の おまけの何倍か
 
   // 塔の段は階だけで決まる（ちからでは決めない。下がると、のぼるほど難しいと言えなくなる）
   const TOWER_TOP_FROM = 4 * (TOWER_D_MAX - 1) + 1;   // ここから上は、ずっといちばん上の段
@@ -826,8 +845,9 @@
   // 遊び方ごとの決まり。遊び方で変わる所は、全部ここから読む（mode の名前で分けるのは、この表と、国と段を順に回す塔・鬼の出題だけ）
   //   total 問題の数（0 は始められない） ／ needFirst・maxShown クリアの線（null は決まり無し） ／ ds 出す段（2つ以上なら、その中から引く）
   //   boss ボスか ／ shields まもり ／ lives いのち（どちらも null は無し） ／ bonus クリアのおまけの元（相棒のちからを掛ける前）
-  //   stars ★の数え方（null は★なし） ／ easier 2問続けてまちがえたら1段やさしくするか ／ plainArt 絵で答えが分からない描き方にするか ／ review まちがいをリベンジへ残すか
-  const PLAN = { total: 0, needFirst: null, maxShown: null, ds: null, boss: false, shields: null, lives: null, bonus: 0, stars: null, easier: false, plainArt: false, review: true };
+  //   stars ★の数え方（null は★なし） ／ easier 2問続けてまちがえたら1段やさしくするか ／ plainArt 絵で答えが分からない描き方にするか ／ review まちがいをリベンジへ残すか ／ zukan 解いた数を図鑑の素数に数えるか
+  const PLAN = { total: 0, needFirst: null, maxShown: null, ds: null, boss: false, shields: null, lives: null, bonus: 0, stars: null, easier: false, plainArt: false, review: true, zukan: true };
+  const lifeStars = (firstCount, total) => (firstCount === total ? 3 : 2);   // いのちの遊び方の★
   const isStageNo = stage => Number.isInteger(stage) && stage >= 1 && stage <= STAGES;
   const PLANS = {
     stage(run, perk) {
@@ -849,7 +869,14 @@
       const { questions, lives } = ONI_RULES[stage], boss = stage === BOSS_STAGE;
       return {
         total: questions, maxShown: 0, ds: [MAX_D], boss, lives, bonus: clearBonus({ d: MAX_D, boss }) * ONI_BONUS_MUL,
-        stars: (firstCount, total) => (firstCount === total ? 3 : 2), plainArt: true, review: false
+        stars: lifeStars, plainArt: true, review: false
+      };
+    },
+    kami({ land, stage }) {
+      const { questions, lives } = (isStageNo(stage) && land === 'pf' && kamiPart().kamiStage(stage)) || {}, boss = stage === BOSS_STAGE;
+      return !questions ? {} : {
+        total: questions, maxShown: 0, ds: [MAX_D], boss, lives, bonus: clearBonus({ d: MAX_D, boss }) * ONI_BONUS_MUL * KAMI_BONUS_MUL,
+        stars: lifeStars, plainArt: true, review: false, zukan: false
       };
     },
     trial: ({ stage }) => ({ total: TRIAL_QUESTIONS, needFirst: TRIAL_QUESTIONS, ds: [stage] }),
@@ -920,15 +947,16 @@
     const recent = ((ctx && ctx.recent) || []).concat(run.results.map(r => questionKey(r.q)));
     const more = Object.assign({}, ctx, { recent });
     if (run.mode === 'oni') return genOniQuestion(run.stage, rng, more);
+    if (run.mode === 'kami') return kamiPart().kamiQuestion(run.stage, rng, { recent, past: run.results.map(r => r.q) });
     const [land, d] = nextLandAndD(run, rng, ctx), q = genQuestion(land, d, rng, more);
     return land === 'pf' && planOf(run).plainArt ? Object.assign({}, q, { hints: false }) : q;
   }
   function runNextQuestion(run, rng, ctx) {
     if (run.q || isDone(run)) return run;
     const q = drawRunQuestion(run, rng, ctx);
-    const isPf = q.land === 'pf', lowered = needsEasier(run);
+    const hand = handOf(q), lowered = needsEasier(run);
     return Object.assign({}, run, {
-      q, play: isPf ? pfStart(q) : { mistakes: 0 }, kira: isPf && rng() < KIRA_RATE, eased: lowered || !!run.assist, lowered
+      q, play: hand.start(q), kira: hand.kira(q) && rng() < KIRA_RATE, eased: lowered || !!run.assist, lowered
     });
   }
   const lastCombo = run => run.results.length ? run.results[run.results.length - 1].combo : 0;
@@ -941,7 +969,7 @@
     const xp = xpForAnswer({ d: q.d, attempt: solvedBy, combo, comboMul: perksOf(run).comboMul, review: run.mode === 'review', replayHalf: run.replayHalf, kira });
     return Object.assign({}, run, {
       q: null, play: null, kira: false, eased: false, lowered: false,
-      results: run.results.concat({ q, d: q.d, solvedBy, combo, xp, held: true, kira, eased, lowered: !!lowered, ...(withLives ? { mistakes: run.play.mistakes } : {}) })
+      results: run.results.concat({ q, d: q.d, solvedBy, combo, xp, held: true, kira, eased, lowered: !!lowered, ...(withLives ? { mistakes: run.play.mistakes } : {}), ...handOf(q).result(run.play) })
     });
   }
 
@@ -980,11 +1008,12 @@
     return { first, retry, bonus, total: first + retry + bonus };
   }
   function itemsOf(run) {
-    const items = { primes: {}, kiraPrimes: [], cards: [], missed: planOf(run).review ? run.results.filter(missedFirst).map(r => questionRef(r.q)) : [] };
+    const { review, zukan } = planOf(run);
+    const items = { primes: {}, kiraPrimes: [], cards: [], missed: review ? run.results.filter(missedFirst).map(r => questionRef(r.q)) : [] };
     for (const { q, solvedBy, kira } of run.results) {
       if (solvedBy === 'shown') continue;
       if (q.land === 'kj') items.cards.push(q.t);
-      if (q.land !== 'pf') continue;
+      if (q.land !== 'pf' || !zukan) continue;
       for (const p of q.factors) {
         items.primes[p] = (items.primes[p] || 0) + 1;
         if (kira && !items.kiraPrimes.includes(p)) items.kiraPrimes.push(p);

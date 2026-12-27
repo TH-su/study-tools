@@ -35,6 +35,8 @@
 //     how は遊び方の一言: やさしい回「ヒントつきで ちょうせん」、ボスの前の練習「ステージ5で れんしゅう」、回り道（detour）「さきに 分配の塔 ステージ3で ちからを ためよう」
 //     （reason が 'stars' なら「分配の塔 ステージ3で ★を ふやそう」）、ふつうは ''
 // tiers                                        国の地図の遊び方の名前 {stage: 'ふつう', ura: 'ハード', oni: '鬼ハード'}。鍵は play の mode と同じ
+// tierOf(mode) → 遊び方の決まり か null       その遊び方の空・相手の絵・いのちで戦うか など（TIER_TABLE の1行）。mode が国の地図の遊び方でない時は null
+// bookPage(kind, cube, more) → 要素         神ハードの「ひでんの書」の1枚。more は下に足す行の配列（無くてよい）。sumLine(文字) → 式の1行の中身（＝ の前後と、かっこの中・数の途中では折らない）
 // showTier(mode)                               次に国の地図を開いた時に見せる遊び方。この端末にも覚える（tiers に無い名前は ふつう）
 // milestone(level) → 要素 か null              道しるべの1行（印と「つぎは レベルnで 〇〇」）。レベル99では null。言葉だけなら milestoneText(level)（無い時は ''）
 // leave(name, params) → Promise<bool>          「ホームへ」「やめる」のボタン用。guardLeave に聞いてから go する（離れなかった時は false）
@@ -122,8 +124,32 @@
     home: 'ホーム', map: '国の地図', play: 'ぼうけん', zukan: 'ずかん', tower: 'むげんの塔', speed: '素数スピード',
     settings: 'せってい', parent: 'おうちの方へ', onboard: 'はじめての案内'
   };
-  const RUN_MODES = ['stage', 'ura', 'oni', 'trial', 'tower', 'review', 'chest'];
-  const TIERS = Object.freeze({ stage: 'ふつう', ura: 'ハード', oni: '鬼ハード' });   // 国の地図の遊び方。鍵は play の mode と同じ
+  const RUN_MODES = ['stage', 'ura', 'oni', 'kami', 'trial', 'tower', 'review', 'chest'];
+  // 国の地図の遊び方。遊び方で変わる所は、全部この表から読む（戦いの画面も tierOf で読む）。並びは切り替えのボタンの順・鍵は play の mode と同じ
+  //   lands ある国（省くと全部） ／ after この遊び方が開くまで、ボタンも出さない ／ lives いのちで戦うか ／ about 地図の上の1行 ／ sky 空（省くと時刻の空）
+  //   fresh 初めて開くまで「あたらしい」の印を出す物の、端末の鍵 ／ lock(国) 地図に出す開く条件 ／ lockTap(国) 閉じている物を押した時の文 ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
+  const TIER_TABLE = {
+    stage: { name: 'ふつう' },
+    ura: {
+      name: 'ハード', about: 'とき方を 見ずに、いっぱつで とこう', sky: 'yuu',
+      lock: () => `ステージ${STATE.URA_OPEN_AT - 1}を クリアすると ハードが ひらくよ`, lockTap: land => `ハードは ${LANDS[land].name}の ステージ${STATE.URA_OPEN_AT - 1}を クリアすると ひらくよ`
+    },
+    oni: {
+      name: '鬼ハード', lands: ['pf'], lives: true, about: 'いのちが なくなる前に ときぬこう', sky: 'oni', mark: () => ART.oniMark(), cry: 'boss', beast: mood => ART.oni({ mood }), beatenMood: 'sad',
+      lock: () => `ハードの ステージ${STATE.ONI_OPEN_AT}を クリアすると 鬼ハードが ひらくよ`, lockTap: () => `鬼ハードは ハードの ステージ${STATE.ONI_OPEN_AT}を クリアすると ひらくよ`
+    }
+  };
+  // 神ハード。問題の部品（adventure-kami.js）が読めない時は、行ごと無い（ほかの遊び方は そのまま遊べる）
+  const KAMI = root.ADV_KAMI;
+  if (KAMI) {
+    const lock = () => `神ハードは 鬼ハードの ステージ${STATE.KAMI_OPEN_AT}を クリアすると ひらくよ`;
+    TIER_TABLE.kami = {
+      name: '神ハード', lands: ['pf'], after: 'oni', lives: true, about: '素数を おいて、ぴったりの 数を つくろう', sky: 'kami', mark: () => ART.kamiMark(), cry: 'kira', beast: mood => ART.kami({ mood }), beatenMood: 'happy',
+      lock, lockTap: lock, fresh: 'advcfg_kami_new', lookTitle: 'さいごの 問題の つくり方'
+    };
+  }
+  const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
+  const TIERS = Object.freeze(Object.fromEntries(Object.entries(TIER_TABLE).map(([mode, t]) => [mode, t.name])));
   // 決まりの数と名前の持ち主は core と state。部品が欠けた時も、起動の知らせを出す所までは進めるようにする
   const RULES = (CORE && CORE.RULES) || {};
   const LAND_KEYS = CORE ? CORE.LANDS : [];
@@ -136,6 +162,7 @@
   const el = id => doc.getElementById(id);
   const main = el('adv-main'), over = el('adv-over');
   const pick = list => list[Math.floor(Math.random() * list.length)];
+  const own = (obj, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(obj, key);
 
   /* ---------- 部品 ---------- */
   function h(tag, attrs, ...children) {
@@ -166,7 +193,8 @@
 
   /* ---------- ふりがな ---------- */
   const READINGS = {
-    素因数: 'そいんすう', 素数: 'そすう', 分配法則: 'ぶんぱいほうそく', 分配: 'ぶんぱい', 峠: 'とうげ', 塔: 'とう', 里: 'さと', 森: 'もり',
+    素因数: 'そいんすう', 素数: 'そすう', 分配法則: 'ぶんぱいほうそく', 分配: 'ぶんぱい', 分解: 'ぶんかい', 約数: 'やくすう', 平方数: 'へいほうすう', 平方: 'へいほう', 立方数: 'りっぽうすう', 二乗の差: 'にじょうのさ', 倍数: 'ばいすう',
+    合体の間: 'がったいのま', 合体: 'がったい', わかちあいの間: 'わかちあいのま', 平方の間: 'へいほうのま', 約数の間: 'やくすうのま', ふたつの素数の間: 'ふたつのそすうのま', 二乗の差の間: 'にじょうのさのま', まぜまぜの間: 'まぜまぜのま', 神の間: 'かみのま', 神: 'かみ', 峠: 'とうげ', 塔: 'とう', 里: 'さと', 森: 'もり',
     番人: 'ばんにん', 鬼: 'おに', 相棒: 'あいぼう', 称号: 'しょうごう', 控え: 'ひかえ'
   };
   const HARD_WORDS = new RegExp(Object.keys(READINGS).sort((a, b) => b.length - a.length).join('|'), 'g');   // 長い語から当てる
@@ -360,7 +388,7 @@
         done(value);
       };
       closeDialog = close;
-      box.append(...build(close));
+      box.append(...build(close, box));
       box.addEventListener('cancel', e => { e.preventDefault(); close(null); });
       box.addEventListener('click', e => { if (e.target === box) close(null); });   // 窓の外を押したら閉じる
       doc.body.append(box);
@@ -998,7 +1026,7 @@
   }
   // ハードと鬼ハードの★。1回でも終えた国だけ、国の行の下に小さく出す
   function tierStars(tiers, land) {
-    const list = ['ura', 'oni'].filter(tier => tiers[tier][land] && tiers[tier][land].plays > 0);
+    const list = Object.keys(TIERS).filter(tier => tier !== 'stage' && tiers[tier][land] && tiers[tier][land].plays > 0);
     return list.length ? h('span', { class: 'adv-land-tiers' }, list.map(tier => h('span', { 'data-tier': tier }, h('b', {}, rt(TIERS[tier])), h('span', {}, art(ART.star(tiers[tier][land].stars > 0, 'ほし'), 'adv-inline'), `${tiers[tier][land].stars}`)))) : null;
   }
 
@@ -1096,7 +1124,6 @@
   /* ---------- 国の地図 ---------- */
   // 見ていた遊び方（ハード・鬼ハード）。覚えるのはこの端末だけで、ふつうの時は置かない。見本では読み書きしない
   const TIER_KEY = 'advcfg_tier';
-  const own = (obj, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(obj, key);
   let tierNow = null;   // 開いている間の値。端末に書けない時も、これで続く
   function wantedTier() {
     if (tierNow) return tierNow;
@@ -1108,9 +1135,29 @@
     }
     return own(TIERS, kept) ? kept : 'stage';
   }
+  // 「あたらしい」の印を出すか。開いていて、まだ1度も遊んでいない・開いてもいない時だけ。置くのは 'seen' の1つだけで、ほかの値は「まだ」と同じ。見本では読み書きしない
+  let seenNow = false;   // 端末に書けない時も、開いている間は2度出さない
+  function isFresh(tier, land) {
+    const { fresh } = tierOf(tier);
+    if (!fresh || demo || seenNow || STATE.tierOpen(state(), tier, land) === 0 || summary().tiers[tier][land].plays > 0) return false;
+    try {
+      return root.localStorage.getItem(fresh) !== 'seen';
+    } catch (e) {
+      return true;   // 読めない端末では、開くまで印が出るだけ
+    }
+  }
   function showTier(tier) {
     tierNow = own(TIERS, tier) ? tier : 'stage';
     if (demo) return;
+    const { fresh } = tierOf(tierNow);
+    if (fresh) {
+      seenNow = true;
+      try {
+        root.localStorage.setItem(fresh, 'seen');
+      } catch (e) {
+        // 書けない端末では、次に開いた時にもう一度 印が出るだけ
+      }
+    }
     try {
       if (tierNow === 'stage') root.localStorage.removeItem(TIER_KEY); else root.localStorage.setItem(TIER_KEY, tierNow);
     } catch (e) {
@@ -1119,26 +1166,26 @@
   }
   // 閉じている物・森に無い鬼ハードは、ふつうに戻して見せる（覚えた値は残すので、森へ戻れば また鬼ハード）
   const mapTier = land => { const tier = wantedTier(); return tier === 'stage' || STATE.tierOpen(state(), tier, land) > 0 ? tier : 'stage'; };
-  const tierOpenLine = (tier, land) => (tier === 'ura' ? `ハードは ${LANDS[land].name}の ステージ${STATE.URA_OPEN_AT - 1}を クリアすると ひらくよ` : `鬼ハードは ハードの ステージ${STATE.ONI_OPEN_AT}を クリアすると ひらくよ`);
   function tierSwitch(land, now) {
-    const list = Object.keys(TIERS).filter(tier => tier !== 'oni' || land === 'pf'), locked = tier => tier !== 'stage' && STATE.tierOpen(state(), tier, land) === 0;
+    const locked = tier => tier !== 'stage' && STATE.tierOpen(state(), tier, land) === 0;
+    const list = Object.keys(TIERS).filter(tier => { const { lands, after } = tierOf(tier); return (!lands || lands.includes(land)) && (!after || !locked(after)); });   // 神ハードは、鬼ハードが開いてから見せる
     const first = list.find(locked);
     return h('div', { class: 'adv-tiers' },
-      first ? h('p', { class: 'adv-tiers-lock' }, rt(first === 'ura' ? `ステージ${STATE.URA_OPEN_AT - 1}を クリアすると ハードが ひらくよ` : `ハードの ステージ${STATE.ONI_OPEN_AT}を クリアすると 鬼ハードが ひらくよ`)) : null,
+      first ? h('p', { class: 'adv-tiers-lock' }, rt(tierOf(first).lock(land))) : null,
       h('div', { class: 'adv-tiers-row', role: 'group', 'aria-label': 'むずかしさ' }, list.map(tier => h('button', {
         class: 'adv-tier', 'data-tier': tier === 'stage' ? null : tier, 'data-land': tier === 'stage' ? land : null, 'aria-pressed': String(tier === now), 'aria-disabled': locked(tier) ? 'true' : null,
         onclick: () => {
           sfx('tap');
-          if (locked(tier)) { toast(tierOpenLine(tier, land)); return; }
+          if (locked(tier)) { toast(tierOf(tier).lockTap(land)); return; }
           if (tier === now) return;
           showTier(tier);
           go('map', { land });
           const pressed = doc.querySelector('.adv-tier[aria-pressed="true"]');
           if (pressed) pressed.focus({ preventScroll: true });
-          if (tier === 'oni') sfx('boss');
+          if (tierOf(tier).cry) sfx(tierOf(tier).cry);
           say(`${TIERS[tier]}の 地図`);
         }
-      }, locked(tier) ? art(ART.lockIcon(), 'adv-tier-mark') : tier === 'oni' ? art(ART.oniMark(), 'adv-tier-mark') : null, rt(TIERS[tier])))));
+      }, locked(tier) ? art(ART.lockIcon(), 'adv-tier-mark') : tierOf(tier).mark ? art(tierOf(tier).mark(), 'adv-tier-mark') : null, rt(TIERS[tier]), isFresh(tier, land) ? h('span', { class: 'adv-tier-new' }, 'あたらしい') : null))));
   }
   const FORMS = { m2t: 'いみ → ことわざ', t2m: 'ことわざ → いみ', blank: 'れい文の 穴うめ', sim: 'にた いみ', opp: 'はんたいの いみ' };
   // どんな問題かは、core に作らせた1問から言う（段の決まりをここに写さない）
@@ -1161,10 +1208,11 @@
       const most = Math.max(...Array.from({ length: 12 }, (_, i) => CORE.genOniQuestion(stage, CORE.makeRng(100 * stage + i), { recent: [] }).n));
       return `れい  ${most}。${NO_HINT_ART}`;
     }
+    if (tier === 'kami') return KAMI.kamiStage(stage).line;
     return `${stageLine(land, Math.max(...ds))}${land === 'pf' ? `。${NO_HINT_ART}` : ''}`;
   }
   function tierRule(tier, { total, needFirst, maxShown, shields, lives }) {
-    if (tier === 'oni') return [`${total}問 ぜんぶ ときぬくと クリア`, lives === 1 ? 'いのちは 1こ。おてつき 1回で おしまい' : `いのちは ${lives}こ。おてつき 1回で 1こ われるよ`];
+    if (tierOf(tier).lives) return [`${total}問 ぜんぶ ときぬくと クリア`, lives === 1 ? 'いのちは 1こ。おてつき 1回で おしまい' : `いのちは ${lives}こ。おてつき 1回で 1こ われるよ`];
     if (shields) return [`ボスは ${total}問中 ${needFirst}問 いっぱつ ＋ まもりで クリア`, `まもりは ${shields}まい。とき方を 見ると 1まい われるよ`];
     return [`${total}問中 ${needFirst}問 いっぱつで クリア`, maxShown ? `とき方を 見て いいのは ${maxShown}問まで` : 'とき方を 見たら、クリアには ならないよ'];
   }
@@ -1210,18 +1258,65 @@
     });
   }
 
-  // ハード・鬼ハードの、始める前の窓。「ちからだめし」「ヒントつき」は無い
+  /* ---- ひでんの書（神ハード） ---- */
+  const keepSum = text => text.replace(/ ＝ /g, '\u00a0＝\u00a0');   // 「12 ＝ 2×2×3」を、＝ の前後で折らない
+  // 式の1行。「(2＋1)」と1つの数は途中で折らず、かっこに続く × の前で折れるようにする
+  const sumLine = text => keepSum(text).split(/(\([^()]*\)|\d+)/).map((t, i, list) => (i % 2 ? h('span', { class: 'adv-keep' }, t) : t ? [i && t[0] === '×' && list[i - 1][0] === '(' ? h('wbr') : null, rt(t)] : null));
+  const cubeIn = stage => Boolean((KAMI.KAMI_RULES[stage].forms.square || {}).cube);   // 立方数も出る間か
+  // 書の1枚。文は部品の kamiBook の物。more は下に足す行（手の説明など）
+  function bookPage(kind, cube, more) {
+    return h('div', { class: 'adv-book' },
+      h('ol', { class: 'adv-book-lines' }, KAMI.kamiBook(kind, cube).lines.map(t => h('li', {}, sumLine(t)))),
+      more && more.length ? h('ul', { class: 'adv-book-more' }, more.map(t => h('li', {}, rt(t)))) : null);
+  }
+  // 始める前の窓の中身を、書と入れ替える。閉じると（「もどる」・Esc・窓の外）、元の中身に戻る
+  function openBook(box, stage, opener) {
+    const { kinds } = KAMI.kamiStage(stage), sheet = [...box.childNodes];
+    const show = (title, ...nodes) => {
+      const head = h('h2', { id: 'adv-dialog-title', tabindex: -1 }, rt(title));
+      box.replaceChildren(head, ...nodes);
+      box.scrollTop = 0;
+      head.focus({ preventScroll: true });
+    };
+    const acts = (text, fn) => h('div', { class: 'adv-dialog-acts' }, h('button', { class: 'adv-btn adv-btn--main', onclick: () => { sfx('tap'); fn(); } }, text));
+    const back = () => {
+      box.onBack = null;
+      box.replaceChildren(...sheet);
+      opener.focus({ preventScroll: true });
+    };
+    const list = () => {
+      box.onBack = back;
+      show('ひでんの書', h('p', {}, 'どの ひでんを よむ？'),
+        h('div', { class: 'adv-book-list' }, kinds.map(kind => h('button', { class: 'adv-btn', 'aria-label': KAMI.kamiBook(kind).title, onclick: () => { sfx('tap'); page(kind, list); } }, rt(KAMI.kamiBook(kind).title)))), acts('もどる', back));
+    };
+    const page = (kind, leave) => {
+      box.onBack = leave;
+      show(KAMI.kamiBook(kind).title, bookPage(kind, cubeIn(stage)), acts('もどる', leave));
+    };
+    if (kinds.length > 1) list(); else page(kinds[0], back);
+  }
+  // 書を見ている間の Esc と窓の外は、窓を閉じずに1つ前へ戻す
+  function bookBack(box) {
+    const stop = e => { if (!box.onBack || (e.type === 'click' && e.target !== box)) return; e.preventDefault(); e.stopImmediatePropagation(); box.onBack(); };
+    box.addEventListener('cancel', stop);
+    box.addEventListener('click', stop);
+  }
+
+  // ハード・鬼ハード・神ハードの、始める前の窓。「ちからだめし」「ヒントつき」は無い
   function tierSheet(tier, land, stage) {
     const locked = stage > STATE.tierOpen(state(), tier, land), mine = STATE.tierStage(state(), tier, land, stage);
     const rule = CORE.stageRule({ mode: tier, land, stage, level: summary().level });
-    return openDialog(`adv-dialog--stage adv-dialog--${tier}`, close => {
+    const room = tier === 'kami' ? KAMI.kamiStage(stage).name : '';
+    return openDialog(`adv-dialog--stage adv-dialog--${tier}`, (close, box) => {
+      if (room) bookBack(box);
       const begin = e => { const from = centerOf(e.currentTarget); close(null); enterPlay({ mode: tier, land, stage }, from); };
-      const line = h('p', { class: 'adv-sheet-line' }, tierLine(tier, land, stage, rule));
+      const line = h('p', { class: 'adv-sheet-line' }, room ? rt(tierLine(tier, land, stage, rule)) : tierLine(tier, land, stage, rule));
       return [
-        h('h2', { id: 'adv-dialog-title' }, rt(`${TIERS[tier]} ${stageName(stage)}`)),
+        h('h2', { id: 'adv-dialog-title' }, rt(`${TIERS[tier]} ${stageName(stage)}`)), ...(room ? [h('p', { class: 'adv-sheet-room' }, rt(room))] : []),
         ...(locked ? [line, h('p', {}, 'まえの マスを クリアすると ひらくよ。')] : [
           starRow(mine.stars), h('p', { class: 'adv-sheet-rule' }, tierRule(tier, rule).map((t, i) => h(i ? 'span' : 'b', {}, t))), line,
-          mine.stars === 3 ? h('p', { class: 'adv-note' }, '★3を 取った 後は、けいけんちは はんぶん') : null].filter(Boolean)),
+          mine.stars === 3 ? h('p', { class: 'adv-note' }, '★3を 取った 後は、けいけんちは はんぶん') : null,
+          room ? h('button', { class: 'adv-btn adv-book-open', onclick: e => { sfx('tap'); openBook(box, stage, e.currentTarget); } }, 'ひでんの書を よむ') : null].filter(Boolean)),
         h('div', { class: 'adv-dialog-acts' }, h('button', { class: 'adv-btn', onclick: () => close(null) }, 'とじる'),
           locked ? null : h('button', { class: 'adv-btn adv-btn--main', onclick: begin }, 'はじめる'))];
     });
@@ -1232,6 +1327,7 @@
     const normal = state().lands[land], boss = stage === BOSS;
     const mine = tier === 'stage' ? normal.stages[stage] : STATE.tierStage(state(), tier, land, stage), locked = stage > (tier === 'stage' ? normal.open : STATE.tierOpen(state(), tier, land));
     const how = target ? howText(target) : '', hereText = !how ? 'いまここ' : target.detour ? 'まわりみち' : target.practice ? 'れんしゅう' : 'ヒントつき';
+    const { beast, beatenMood } = tierOf(tier);
     const words = [here ? how || `いまここ ${boss ? 'ボス' : stage}` : '', stageName(stage), locked ? 'まだ とじている' : mine.clears ? `クリア ほし${mine.stars}こ` : 'まだ クリアしていない',
       mine.chest === 'ready' ? 'たからばこ あり' : ''].filter(Boolean);
     return h('li', { class: 'adv-square', 'data-stage': stage }, h('button', {
@@ -1239,14 +1335,12 @@
       onclick: () => { sfx('tap'); if (tier === 'stage') stageSheet(land, stage); else tierSheet(tier, land, stage); }
     },
       here ? h('span', { class: 'adv-here' }, h('span', { class: 'adv-here-text' }, hereText), h('span', { class: 'adv-here-buddy' }, art(ART.companion(form, 'happy')))) : null,
-      boss ? art(tier === 'oni' ? ART.oni({ mood: mine.clears ? 'sad' : 'idle' }) : ART.boss(land, mine.clears ? 'happy' : 'idle'), 'adv-square-boss') : null,
+      boss ? art(beast ? beast(mine.clears ? beatenMood : 'idle') : ART.boss(land, mine.clears ? 'happy' : 'idle'), 'adv-square-boss') : null,
       h('span', { class: 'adv-disc' }, locked ? art(ART.lockIcon()) : boss ? 'ボス' : String(stage)),
       mine.chest === 'ready' ? art(ART.chest(false), 'adv-square-chest') : null,
       locked ? h('span', { class: 'adv-square-no' }, boss ? 'ボス' : String(stage)) : starRow(mine.stars)));
   }
 
-  const TIER_ABOUT = { ura: 'とき方を 見ずに、いっぱつで とこう', oni: 'いのちが なくなる前に ときぬこう' };
-  const TIER_SKY = { ura: 'yuu', oni: 'oni' };
   view('map', {
     enter(box, params) {
       const s = state(), sum = summary();
@@ -1265,9 +1359,9 @@
           h('button', { class: 'adv-btn adv-btn--back', onclick: () => { sfx('tap'); go('home'); } }, 'ホーム'),
           h('h1', {}, rt(LANDS[land].name)),
           h('p', { class: 'adv-head-stars' }, art(ART.star(true, 'ほし'), 'adv-inline'), `${stars}/${STAGES.length * 3}`),
-          h('p', { class: 'adv-map-about' }, params.trial ? 'とじている マスを おすと、ちからだめしが できるよ' : normal ? LANDS[land].about : TIER_ABOUT[tier])),
+          h('p', { class: 'adv-map-about' }, params.trial ? 'とじている マスを おすと、ちからだめしが できるよ' : normal ? LANDS[land].about : tierOf(tier).about)),
         h('div', { class: 'adv-map-top' },
-          h('div', { class: 'adv-vista', 'data-sky': normal ? skyPhase() : TIER_SKY[tier], 'aria-hidden': 'true' },
+          h('div', { class: 'adv-vista', 'data-sky': normal ? skyPhase() : tierOf(tier).sky, 'aria-hidden': 'true' },
             art(CLOUD, 'adv-cloud adv-cloud1'), art(CLOUD, 'adv-cloud adv-cloud2'),
             [1, 2, 3, 4, 5].map(i => art(PLACE[land], 'adv-vista-place adv-vista' + i))),
           tierSwitch(land, tier)),
@@ -1460,7 +1554,11 @@
   /* ---------- 記録を最初からにした時 ---------- */
   const starters = [];
   const onStartOver = fn => { starters.push(fn); };
-  onStartOver(() => showTier('stage'));
+  onStartOver(() => {
+    showTier('stage');
+    seenNow = false;
+    for (const { fresh } of Object.values(TIER_TABLE)) if (fresh) root.localStorage.removeItem(fresh);
+  });
   function startOver() {
     if (demo) return;   // 見本の「やり直し」で、本物の印を消さない
     for (const fn of starters) {
@@ -1639,6 +1737,8 @@
     uraStage: r => ({ name: `ハード ${stageName(r.stage)}`, line: 'つぎの マスへ すすもう', picture: ART.landEmblem(r.land) }),
     oni: () => ({ name: '鬼ハード', line: 'いのちが なくなったら おしまい。きみに ときぬけるかな？', picture: ART.oni({ mood: 'happy' }) }),
     oniStage: r => ({ name: `鬼ハード ${stageName(r.stage)}`, line: 'つぎの マスへ すすもう', picture: ART.oniMark() }),
+    kami: () => ({ name: '神ハード', line: '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
+    kamiStage: r => ({ name: `神ハード ${stageName(r.stage)}`, line: 'つぎの マスへ すすもう', picture: ART.kamiMark() }),
     speedOni: r => ({ name: `${ART.RIVALS[r.rival].name}の「鬼」`, line: 'ほんきの はやさで きょうそう できるよ', picture: ART.oniMark() })
   };
   const SECRETS = Object.freeze([
@@ -1849,7 +1949,7 @@
         r.ticketUsed ? `お休み券を ${r.ticketUsed}まい つかったよ` : '', r.ticketGained ? 'お休み券を 1まい もらったよ' : ''].filter(Boolean).join('・')
     })
   };
-  const isBig = r => ['levelup', 'evolve'].includes(r.type) || (r.type === 'unlock' && ['speed', 'trial', 'tower', 'solo', 'oni'].includes(r.what));
+  const isBig = r => ['levelup', 'evolve'].includes(r.type) || (r.type === 'unlock' && ['speed', 'trial', 'tower', 'solo', 'oni', 'kami'].includes(r.what));
   const MOST_CARDS = 3;
 
   // 札を1枚見せて、「つぎへ」か「とばす」まで待つ
@@ -1948,8 +2048,10 @@
       if (await present(BIG[cards[i].type](cards[i]), i < cards.length - 1) === 'skip') return;
     }
   }
+  // 神ハードの部品が読めない回は、地図にボタンが無いので「ひらいたよ」も出さない（次に読めた時は、ボタンの「あたらしい」で分かる）
+  const canShow = r => r.type !== 'unlock' || !['kami', 'kamiStage'].includes(r.what) || Boolean(tierOf('kami'));
   function celebrate(rewards) {
-    const round = celebrateRound, list = Array.isArray(rewards) ? rewards : [];
+    const round = celebrateRound, list = (Array.isArray(rewards) ? rewards : []).filter(canShow);
     // 演出の中で何か起きても、呼んだ画面の流れは止めない
     celebrateLine = celebrateLine.then(() => playRewards(list, round)).catch(e => { endCelebration(); reportError(e); });
     return celebrateLine;
@@ -2130,7 +2232,7 @@
 
   root.ADV_APP = {
     view, go, state, summary, hasKotowaza, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, onCover, covered,
-    nextStop, tiers: TIERS, showTier, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, cloud, onAdopt, clock, demo, demoScene, demoState, motion, celebrate
+    nextStop, tiers: TIERS, tierOf, bookPage, sumLine, showTier, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, cloud, onAdopt, clock, demo, demoScene, demoState, motion, celebrate
   };
   // ほかの画面のファイルが全部読まれてから始める
   if (doc.readyState === 'complete') boot();

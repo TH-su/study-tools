@@ -7,6 +7,8 @@
 //          late: ほかのまどが先に開けた たからばこだった（記録には入っていない）}
 //   params.assist は「やさしい回」（全部の問題でヒントが先に出る）。経験値は、クリアした回の終わりに1度だけ入る
 // ハード（mode 'ura'）と鬼ハード（'oni'）も同じ流れ。鬼ハードは「チャンス」の代わりに、その回ぜんぶで使う いのち を出す。
+// 神ハード（'kami'）は、素数の札を置いて数を「つくる」。いのちの出し方は鬼ハードと同じ。問題の n や factors は無い事があるので、
+//   種類で分ける所は全部 kindOf(q) を見る（神の問題は 'kami'）。文・判定・手は ADV_KAMI の口に任せる。
 // 流れ: enter → battle（ask 問題を出す → settle 答えが決まる → next）→ showResult。
 //   最後の答えが決まった時に終わりの記録まで済ませるので、結果を見る前に閉じてもクリアは消えない。
 //   A.commit が null を返したら、そこで終える（やりかけも書かない。殻がホームへ移す）。
@@ -14,7 +16,7 @@
 (function () {
   'use strict';
 
-  const A = window.ADV_APP, C = window.ADV_CORE, S = window.ADV_STATE, ART = window.ADV_ART;
+  const A = window.ADV_APP, C = window.ADV_CORE, S = window.ADV_STATE, ART = window.ADV_ART, K = window.ADV_KAMI;   // K（神ハードの問題）が無い時は、神ハードだけが無い
   if (!A || !C || !S || !ART) return;   // 足りない時は、殻が「読みこめませんでした」を出している
   const { h, art, rt } = A;
 
@@ -25,12 +27,13 @@
     dl: { boss: '塔の ぬし', ask: '□に 入る 数は いくつかな？' },
     kj: { boss: '里の ぬし', ask: '4つの 中から えらんでね' }
   };
+  const kindOf = q => (q.kami ? 'kami' : q.land);   // 問題の型。見せ方と入力は、これで引く
   const KJ_ASK = {
     m2t: 'この いみの ことばは どれ？', t2m: 'この ことばの いみは どれ？', blank: '〔　〕に 入る ことばは どれ？',
     sim: 'これと にた いみの ことばは どれ？', opp: 'これと はんたいの いみの ことばは どれ？'
   };
-  const MODES = ['stage', 'ura', 'oni', 'trial', 'tower', 'review', 'chest'];
-  const isTier = mode => mode === 'ura' || mode === 'oni';   // ハードと鬼ハード。名前は A.tiers
+  const MODES = ['stage', 'ura', 'oni', ...(K ? ['kami'] : []), 'trial', 'tower', 'review', 'chest'];
+  const isTier = mode => mode !== 'stage' && Boolean(A.tierOf(mode));   // ハード・鬼ハード・神ハード。名前は A.tiers、遊び方ごとの違いは A.tierOf
   const { BOSS_STAGE, REVIEW_QUESTIONS } = C.RULES, { stageName } = A;
   const DIGITS_MAX = 7;
   const PF_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'q', 'w', 'e', 'r', 't'];
@@ -117,6 +120,7 @@
   const needsKotowaza = ({ mode, params, run }) => !C.runSummary(run).done &&
     (params.land === 'kj' || (mode === 'review' && run.questions.slice(run.results.length).some(q => q.land === 'kj')));
   const CHEST_OPENED = closed('この たからばこは もう あけたよ', 'ほかの ステージで ★3を とると、また 出てくるよ。');
+  const KAMI_CLOSED = closed('神ハードは いまは あそべません', 'ページを ひらき直すと、あそべるように なるかも しれないよ。');
   const KJ_CLOSED = closed('ことわざの里は いまは あそべません', 'ページを ひらき直すと、入れるように なるかも しれないよ。');
 
   /* ---------- 共通の絵 ---------- */
@@ -138,8 +142,7 @@
   const perkMark = id => h('span', { class: 'adv-play-perk', role: 'img', 'aria-label': perkName(id) }, art(PERK_MARK[id]));
 
   /* ---------- ハード・鬼ハード ---------- */
-  const TIER_SKY = { ura: 'yuu', oni: 'oni' };
-  const skyOf = mode => TIER_SKY[mode] || sky();
+  const skyOf = mode => (isTier(mode) && A.tierOf(mode).sky) || sky();
   // 鬼ハードの いのち。われた物は、まん中から2つに割れて色がぬける
   const HEART = '<svg viewBox="0 0 24 22" aria-hidden="true" focusable="false"><path class="adv-life-l" d="M12 20C2 13 1 8 2 5.4C4 1 9.6 1 12 5.4L10 9.4L13.4 12.4L10.6 15.4Z"/><path class="adv-life-r" d="M12 20L10.6 15.4L13.4 12.4L10 9.4L12 5.4C14.4 1 20 1 22 5.4C23 8 22 13 12 20Z"/></svg>';
   const WHOLE = '<svg viewBox="0 0 24 22" aria-hidden="true" focusable="false"><path d="M12 20C2 13 1 8 2 5.4C4 1 9.6 1 12 5.4C14.4 1 20 1 22 5.4C23 8 22 13 12 20Z"/></svg>';
@@ -150,13 +153,17 @@
   // 番人でない階でも全問いっぱつが要る高さは「さいごの うでだめし」
   const isLastTower = floor => C.towerPass(C.isGuardFloor(floor) ? floor + 1 : floor) === C.RULES.TOWER_QUESTIONS;
   const formula = q => `${q.n}＝${q.factors.join('×')}`;
-  const answerLine = q => (q.land === 'pf' ? (q.isPrimeCreature ? `${q.n} は 素数` : formula(q)) : q.land === 'kj' ? q.explain.t : filled(q, q.answer));
+  // built は、神ハードで置いた札（答えが1つでない問題は、その子の答えを出す）
+  const ANSWER = { pf: q => (q.isPrimeCreature ? `${q.n} は 素数` : formula(q)), kj: q => q.explain.t, mul: q => filled(q, q.answer), dl: q => filled(q, q.answer), kami: (q, built) => K.kamiAnswer(q, built) };
+  const answerLine = (q, built) => ANSWER[kindOf(q)](q, built);
   // 式は ＝・＋・− の前でだけ折り返す（かっこの中では折らない）。素数がたくさん並ぶ時だけ × の前でも折る
   // （古い iPad は正規表現の後読みを読めないので、折る所に印を入れてから分ける）
   function formulaParts(text) {
     const marked = text.split('×').length > 6 ? text.replace(/[＝×]/g, '\n$&') : text.replace(/([)\d])(?=[＋−](?![^(]*\)))/g, '$1\n').replace(/＝/g, '\n＝');
     return marked.split('\n').filter(Boolean).map(t => h('span', {}, t));
   }
+  // 神ハードの式は、× と ＋ と ＝ の前で折る
+  const answerParts = (q, built) => (q.kami ? answerLine(q, built).replace(/ (?=[×＋＝])/g, '\n').split('\n').map(t => h('span', { class: 'adv-kami-part' }, t)) : formulaParts(answerLine(q)));
   const formulaSize = text => (text.length > 15 ? 'long' : text.length > 9 ? 'mid' : 'short');
 
   /* ---------- ことわざの読みと、折る所 ---------- */
@@ -204,8 +211,9 @@
       pf: () => (q.isPrimeCreature ? `${q.n} が 素数だと 見ぬけたね` : last(q.factors) >= 7 ? `${last(q.factors)}で われることに 気づけたね` : `${q.factors.length}つの 素数に わけられたね`),
       mul: () => '大きな かけ算を 自分の 力で けいさん できたね',
       dl: () => 'まとめて かける わざが つかえたね',
-      kj: () => 'ことばと いみが つながったね'
-    }[q.land]();
+      kj: () => 'ことばと いみが つながったね',
+      kami: () => 'ぴったりの 数を つくれたね'
+    }[kindOf(q)]();
     return [solvedBy === 'first' ? 'いっぱつ せいかい！' : 'せいかい！ よく 考えたね', what];
   }
 
@@ -213,7 +221,13 @@
     return h('article', { class: 'adv-play-card' },
       h('h2', {}, e.t), h('p', { class: 'adv-play-card-y' }, e.y), h('p', {}, e.m), h('p', { class: 'adv-play-card-e' }, `れい  ${e.e}`));
   }
+  // 神ハードの問い。数は大きく（「2回」「2つ」は決まり文句なので、そのまま）。いのち切れの後の解き方の上にも、同じ物を出す
+  function kamiAsk(q) {
+    const big = text => text.split(/(\d+)(?![\d回つ])/).map((t, i) => (i % 2 ? h('b', {}, t) : t ? rt(t) : null));
+    return h('div', { class: 'adv-kami-ask' }, q.prompt.map((line, i) => h('p', { 'data-sub': i && q.kind === 'pair' ? '1' : null }, big(line))), q.help ? h('p', { class: 'adv-kami-help' }, h('span', {}, 'ヒント'), q.help) : null);
+  }
   function solutionRows(q) {
+    if (q.kami) return K.kamiSolution(q).map(line => h('li', {}, A.sumLine(line)));
     if (q.land !== 'pf') return q.explain.map(line => h('li', {}, line));
     return C.pfSolution(q).rows.map(r => h('li', { class: 'adv-play-rung' },
       r.p ? art(ART.shard(r.p), 'adv-play-rung-p') : h('span', { class: 'adv-play-rung-p' }),
@@ -238,7 +252,7 @@
 
   const FOE_MIN = 50;   // 答えを画面に入れるために絵を小さくする時、これより低くなるなら出さない（px）
   const BIG_TEXT = 22;   // 端末の文字の大きさがこれ以上（px）の時は、たたんでも文節の所でだけ折る
-  const PAD_END = { pf: '.adv-play-declare', mul: '.adv-play-numbers', dl: '.adv-play-numbers', kj: '.adv-play-choices' };   // いちばん下の、答える物
+  const PAD_END = { pf: '.adv-play-declare', mul: '.adv-play-numbers', dl: '.adv-play-numbers', kj: '.adv-play-choices', kami: '.adv-kami-acts' };   // いちばん下の、答える物
   const TIGHT = [null, 'small', 'fold', 'fold-bare', 'fold-none'];   // 絵のたたみ方。後ろほど小さい（形は CSS の data-tight）
 
   /* ---------- あそびかた ---------- */
@@ -299,6 +313,10 @@
     HOW[land].picture(),
     h('ul', {}, HOW[land].lines.concat(chance, goal || []).map(t => h('li', {}, rt(t)))));
 
+  // 神ハードの「？」は、その問題の ひでんの書と、手の説明
+  const kamiHow = (q, chance, goal) => ({ title: rt(K.kamiBook(q.kind).title), body: A.bookPage(q.kind, q.form === 'cube', [K.KAMI_HOW, chance, goal]) });
+  const landHow = (q, chance, goal) => ({ title: rt(`${landName(q.land)}の あそびかた`), body: howBody(q.land, chance, goal) });
+
   /* ---------- 戦い ---------- */
   const HOLD_MS = 400, HOLD_MS_ONI = 600;   // 問題が出てから（その間に押されたら、最後の手から）この長さ 静かになるまで、答えの手を受け取らない。鬼ハードは1手で終わるので長め
   function battle(root, box, fresh) {
@@ -309,7 +327,7 @@
     let ui = {};                 // 今の問題の部品
     const buddyForm = A.summary().form;
     const guard = mode === 'tower' && C.isGuardFloor(params.floor), power = run.perks || C.perks(1), drill = isDrill(run, tally);
-    const oni = mode === 'oni';
+    const { lives: withLives, beast } = (isTier(mode) && A.tierOf(mode)) || {};   // いのちで戦うか・その遊び方だけの相手
     // 道をふさぐ相手（ボス・塔の番人）。番人は、どの国の物でもない専用の絵と色
     const stands = () => isBoss(run) || guard;
     const chiefName = () => (guard ? '番人' : LANDS[run.land].boss);
@@ -321,7 +339,7 @@
     }
 
     const lastTower = mode === 'tower' && isLastTower(params.floor);
-    const title = { stage: () => [landName(params.land), stageName(params.stage)], ura: () => [A.tiers.ura, stageName(params.stage)], oni: () => [A.tiers.oni, stageName(params.stage)], trial: () => ['ちからだめし', stageName(params.stage)], tower: () => [...(lastTower ? ['さいごの', 'うでだめし'] : ['むげんの塔']), `${params.floor}階`], review: () => ['リベンジ', ...(drill ? ['れんしゅう'] : [])], chest: () => ['たからばこ'] }[mode]();
+    const title = { stage: () => [landName(params.land), stageName(params.stage)], ura: () => [A.tiers.ura, stageName(params.stage)], oni: () => [A.tiers.oni, stageName(params.stage)], kami: () => [A.tiers.kami, stageName(params.stage)], trial: () => ['ちからだめし', stageName(params.stage)], tower: () => [...(lastTower ? ['さいごの', 'うでだめし'] : ['むげんの塔']), `${params.floor}階`], review: () => ['リベンジ', ...(drill ? ['れんしゅう'] : [])], chest: () => ['たからばこ'] }[mode]();
     const h1 = h('h1', { 'data-long': lastTower }, title.flatMap((t, i) => [i ? ' ' : null, h('span', {}, rt(t))]));
     const steps = h('p', { class: 'adv-play-steps' });
     const scene = h('div', { class: 'adv-play-scene', 'data-sky': skyOf(mode) });
@@ -384,7 +402,7 @@
     /* ---- あそびかた ---- */
     const goal = () => {
       const { total, needFirst, shields } = C.runSummary(run);
-      if (oni) return `${total}問 ぜんぶ ときぬくと クリア`;
+      if (withLives) return `${total}問 ぜんぶ ときぬくと クリア`;
       if (isBoss(run)) return `まもり ${shields}まいを のこして、${total}問中 ${needFirst}問 いっぱつで かてる`;
       if (mode === 'chest' || drill) return '';
       if (mode === 'review') return `${total}問とも いっぱつで リベンジ せいこう`;
@@ -392,12 +410,12 @@
     };
     const chance = () => {
       const { lives, livesLeft } = C.runSummary(run);
-      if (oni) return `いのちは あと ${livesLeft}こ（はじめは ${lives}こ）。おてつき 1回で 1こ われて、なくなると おしまい`;
+      if (withLives) return `いのちは あと ${livesLeft}こ（はじめは ${lives}こ）。おてつき 1回で 1こ われて、なくなると おしまい`;
       return `チャンスは ${C.MISS_LIMIT[ui.q.land]}回。 まちがえると ヒントが 出るよ`;
     };
-    const howTo = () => A.ask({ title: rt(`${landName(ui.q.land)}の あそびかた`), body: howBody(ui.q.land, chance(), goal()), ok: 'わかった', cancel: null }).then(holdAgain);
+    const howTo = () => A.ask({ ...(ui.q.kami ? kamiHow : landHow)(ui.q, chance(), goal()), ok: 'わかった', cancel: null }).then(holdAgain);
     // 「つぎへ」「はじめる」や登場の絵の二度押しが、次に出た問題の1手目に入らないよう、少しの間 答えの手を捨てる（いのち1つの鬼ハードでは、その1手で終わってしまう）
-    // data-hold は受け取らない物: 'all' 答えのボタンの全部 ／ 'send' 数を打つ国の「こたえる」だけ。data-dropped は、手を捨てた後（CSS が薄く見せる）
+    // data-hold は受け取らない物: 'all' 答えのボタンの全部 ／ 'send' 数を打つ国の「こたえる」・神ハードの「できた！」だけ。data-dropped は、手を捨てた後（CSS が薄く見せる）
     let holdNo = 0;
     function hold(what) {
       root.dataset.hold = what;
@@ -406,7 +424,7 @@
     }
     function waitQuiet() {
       const mine = ++holdNo;
-      A.after(oni ? HOLD_MS_ONI : HOLD_MS, () => { if (mine === holdNo) release(); });
+      A.after(withLives ? HOLD_MS_ONI : HOLD_MS, () => { if (mine === holdNo) release(); });
     }
     function release() {
       holdNo += 1;
@@ -419,8 +437,10 @@
     }
     // 「あそびかた」「やめる」の窓を閉じた後。数を打つ国は、打ってあった数の続きをすぐ打てるように、「こたえる」だけをよける
     function holdAgain() {
-      if (phase === 'ask') hold(['mul', 'dl'].includes(run.q.land) ? 'send' : 'all');
+      if (phase === 'ask') hold(['mul', 'dl', 'kami'].includes(kindOf(run.q)) ? 'send' : 'all');
     }
+    // 問題が出た直後。神ハードは札を置くだけでは終わらないので、「できた！」だけをよける
+    const holdFirst = () => hold(run.q.kami ? 'send' : 'all');
     function canAnswer() {
       if (phase !== 'ask') return false;
       if (!root.dataset.hold) return true;
@@ -439,6 +459,11 @@
     // はじめての国は、1問目の前に1回だけ出す
     function teachOnce() {
       const { land } = ui.q;
+      if (ui.q.kami) {   // はじめての間では、1問目の前に ひでんの書を出す（遊んだ事があるかは記録で決まるので、端末には何も置かない）
+        const { built, mistakes } = run.play;
+        if (!A.demo && !run.results.length && !built.length && !mistakes && !S.tierStage(A.state(), mode, land, params.stage).plays) later(calm() ? 0 : 480, howTo);
+        return;
+      }
       if (A.demo || seenHow().includes(land)) return;
       later(calm() ? 0 : 480, () => howTo().then(() => markHow(land)));
     }
@@ -451,7 +476,7 @@
         ...(run.assist ? [h('span', { class: 'adv-play-assist' }, 'ヒントつき')] : []));
     }
     function drawPips(broke) {
-      if (oni) {   // いのちは回ぜんぶの物なので、答えが決まった後も出しておく
+      if (withLives) {   // いのちは回ぜんぶの物なので、答えが決まった後も出しておく
         const sum = C.runSummary(run), row = lifeRow(sum), lost = row.children[sum.livesLeft];
         ui.pips.classList.add('adv-play-chip--lives');
         ui.pips.dataset.last = sum.livesLeft === 1 ? '1' : '0';
@@ -515,6 +540,7 @@
     const seedOf = q => run.results.length + Array.from(C.questionKey(q)).reduce((n, c) => (n * 31 + c.codePointAt(0)) % 99991, 7);
     function foeArt(q, play, mood) {
       if (bossIsFoe(q)) return chiefArt(mood, chiefName());
+      if (q.kami) return art(ART.kami({ mood, label: '神' }));
       if (q.land !== 'pf') return art(ART.creature({ land: q.land, n: 1, seed: ui.seed, mood, label: `${landName(q.land)}の 生き物` }));
       return art(ART.creature({ n: play.rem, seed: q.n, land: 'pf', hints: q.hints, flat: q.hints === false, shadow: q.shadow, kira: run.kira, showNumber: true, mood, label: `${play.rem} の 生き物` }));
     }
@@ -524,14 +550,14 @@
       if (ms) later(ms, () => foe.firstChild.replaceChildren(foeArt(q, ui.play, 'idle')));
     }
     // 鬼ハードで、横に立って見ている鬼の気持ち
-    function setOni(mood, ms) {
-      if (!ui.oni) return;
-      ui.oni.replaceChildren(...art(ART.oni({ mood })).childNodes);
-      if (mood === 'happy') move(ui.oni, CHEER, { duration: 620 });
-      if (ms) later(ms, () => ui.oni.replaceChildren(...art(ART.oni({ mood: 'idle' })).childNodes));
+    function setBeast(mood, ms) {
+      if (!ui.beast) return;
+      ui.beast.replaceChildren(...art(beast(mood)).childNodes);
+      if (mood === 'happy') move(ui.beast, CHEER, { duration: 620 });
+      if (ms) later(ms, () => ui.beast.replaceChildren(...art(beast('idle')).childNodes));
     }
     // 割るほど小さくなる（いちばん小さくても、体の数が読める大きさまで）
-    const bodySize = (q, rem) => (q.land === 'pf' ? 0.66 + 0.34 * Math.log(Math.max(2, rem)) / Math.log(q.n) : 1);
+    const bodySize = (q, rem) => (kindOf(q) === 'pf' ? 0.66 + 0.34 * Math.log(Math.max(2, rem)) / Math.log(q.n) : 1);
     function dropMarks(before) {
       const now = ui.foe.querySelector('svg');
       for (const mark of Object.keys(MARKS)) {
@@ -567,38 +593,42 @@
     }
 
     /* ---- 問題を出す ---- */
+    // 飛んでいる とちゅうの かけら・玉を片づける（次の画面の上に残さない）
+    const dropFlying = () => root.querySelectorAll('.adv-play-fly').forEach(x => x.remove());
     function ask(entering) {
+      dropFlying();
       run = C.runNextQuestion(run, Math.random, questionCtx());
       const q = run.q;
       phase = 'ask';
       root.dataset.land = guard ? 'guard' : q.land;
-      root.dataset.kind = q.land;
+      root.dataset.kind = kindOf(q);
       root.dataset.phase = 'ask';
-      hold('all');
+      holdFirst();
       ui = { q, play: run.play, seed: seedOf(q), foe: h('div', { class: 'adv-play-foe' }, h('span', { class: 'adv-play-size' })), combo: h('p', { class: 'adv-play-chip adv-play-combo' }), pips: h('p', { class: 'adv-play-chip' }), boss: h('div', { class: 'adv-play-boss' }), talk: h('div', { class: 'adv-play-talk' }) };
       ui.foe.firstChild.append(foeArt(q, run.play, 'idle'));
       ui.foe.style.setProperty('--adv-size', bodySize(q, run.play.rem));
       const behind = stands() && !bossIsFoe(q) ? chiefArt('idle') : mode === 'chest' ? art(ART.chest(false), 'adv-play-behind adv-play-behind--chest')
-        : oni ? art(ART.oni({ mood: 'idle' }), 'adv-play-behind adv-play-behind--oni') : null;
-      ui.oni = oni ? behind : null;
+        : beast && !q.kami ? art(beast('idle'), 'adv-play-behind adv-play-behind--oni') : null;   // 神は、横でなく まん中に立つ
+      ui.beast = beast && !q.kami ? behind : null;
       if (behind && stands()) behind.classList.add('adv-play-behind');
       scene.replaceChildren(...[backdrop(), behind,
         h('div', { class: 'adv-play-chips' }, ui.combo, run.kira ? h('p', { class: 'adv-play-chip' }, 'キラの 生き物！') : null, run.eased && !run.assist ? h('p', { class: 'adv-play-chip' }, 'ヒントつき') : null, ui.pips),
         stands() ? ui.boss : null, ui.foe].filter(Boolean));
       delete scene.dataset.foot;
-      scene.dataset.behind = !behind ? '' : stands() ? 'boss' : oni ? 'oni' : 'chest';
+      delete scene.dataset.whole;
+      scene.dataset.behind = !behind ? '' : stands() ? 'boss' : beast ? mode : 'chest';
       barSize.disconnect();
       if (stands()) { scene.dataset.bar = guard ? 'guard' : 'boss'; barSize.observe(ui.boss); }
-      if (bossIsFoe(q)) ui.foe.dataset.size = 'big'; else if (behind && !oni) ui.foe.dataset.size = 'small';
+      if (bossIsFoe(q)) ui.foe.dataset.size = 'big'; else if (behind && !beast) ui.foe.dataset.size = 'small';
       drawSteps();
       drawPips();
       drawCombo(false);
       if (stands()) drawBossBar();
 
-      const pad = { pf: padPf, mul: padNumber, dl: padNumber, kj: padChoice }[q.land](q);
-      panel.replaceChildren(ui.talk, ...pad.nodes);
-      const known = q.land !== 'pf' && run.play.mistakes > 0;   // 再読み込みの前に出ていたヒントを、もういちど出す
-      if (run.eased || known) speak('ヒント', q.hint); else speak(null, q.land === 'kj' ? KJ_ASK[q.form] : LANDS[q.land].ask);
+      const pad = { pf: padPf, mul: padNumber, dl: padNumber, kj: padChoice, kami: padKami }[kindOf(q)](q);
+      panel.replaceChildren(...(pad.top || []), ui.talk, ...pad.nodes);
+      const known = !['pf', 'kami'].includes(kindOf(q)) && run.play.mistakes > 0;   // 再読み込みの前に出ていたヒントを、もういちど出す
+      if (run.eased || known) speak('ヒント', q.hint); else speak(null, q.land === 'kj' ? KJ_ASK[q.form] : q.kami ? K.KAMI_HOW : LANDS[q.land].ask);
       foldScene(true);
       clipScene();
       offKeys = A.keys(pad.keys);
@@ -627,11 +657,12 @@
     function foldTo(fresh) {
       const big = parseFloat(getComputedStyle(document.documentElement).fontSize) >= BIG_TEXT;
       root.toggleAttribute('data-big', big);
-      const pad = panel.querySelector(PAD_END[run.q.land]), foe = () => ui.foe.clientHeight * (run.q.land === 'pf' ? bodySize(run.q, run.play.rem) : 1);
+      const pad = panel.querySelector(PAD_END[kindOf(run.q)]), foe = () => ui.foe.clientHeight * (kindOf(run.q) === 'pf' ? bodySize(run.q, run.play.rem) : 1);
       const from = fresh || !root.dataset.tight ? 0 : TIGHT.indexOf(root.dataset.tight);
       for (const way of TIGHT.slice(from, big ? -1 : undefined)) {   // 大きい字では、見出しの所にチャンスの丸が入らない
         if (way) root.dataset.tight = way; else delete root.dataset.tight;
         if (pad.getBoundingClientRect().bottom + window.scrollY > window.innerHeight) continue;
+        if (!way && run.q.kami && panel.getBoundingClientRect().bottom + window.scrollY > window.innerHeight + 1) continue;   // 神は札で段が増えるので、下の余白まで入らない時から絵を縮める（後から縮めると、キーが少し動く）
         if (way === 'fold' && foe() < FOE_MIN) continue;
         return;
       }
@@ -686,7 +717,7 @@
         ui.play = r.st;
         drawBag();
         setMood('hit', 480);
-        setOni('hit', 700);
+        setBeast('hit', 700);
         ui.foe.style.setProperty('--adv-size', bodySize(q, r.st.rem));
         dropMarks(before);
         move(ui.foe, SQUASH, { duration: 460 });
@@ -708,6 +739,116 @@
       const keys = { Enter: byKey({ type: 'declare' }, declare), p: byKey({ type: 'declare' }, declare) };
       q.keys.forEach((p, i) => { keys[PF_KEYS[i]] = byKey({ type: 'tap', p }, buttons[i]); });
       return { nodes: [bag, h('div', { class: 'adv-play-keys', vars: { '--adv-cols': cols } }, buttons), declare], keys, head: bag, words: `${run.play.rem} を 素数で わろう` };
+    }
+
+    /* ---- 神ハードの「つくる」 ---- */
+    function padKami(q) {
+      const row = h('div', { class: 'adv-kami-cards', role: 'img' }), sum = h('span', { class: 'adv-kami-sum' });
+      const sign = q.op === 'add' ? '＋' : '×';
+      const draw = () => {   // 値は kamiShown だけから読む（見せない種類がある）
+        const { built } = run.play, value = K.kamiShown(q, run.play), can = K.kamiCan(q, run.play);
+        row.setAttribute('aria-label', built.length ? `つくる所。${K.kamiShownLine(q, run.play)}` : 'つくる所。まだ からっぽ');
+        // 札の数が決まっている問題は、空いている場所も見せる
+        const slots = Array.from({ length: Math.max(0, (q.need || 1) - built.length) }, () => h('i', { class: 'adv-kami-slot' }));
+        row.replaceChildren(...[...built.map(p => art(ART.orb(p), 'adv-kami-card')), ...slots].map((x, i) => h('span', { class: 'adv-kami-seat' }, i ? h('i', {}, sign) : null, x)), sum);   // 「×」は、次の札と離さない
+        row.dataset.many = built.length > 8 ? '2' : built.length > 5 ? '1' : '0';
+        sum.replaceChildren('＝ ', h('b', {}, value === null ? '？' : String(value)));
+        for (const [name, button] of Object.entries(buttons)) button.setAttribute('aria-disabled', String(!can[name]));
+        for (const key of keyButtons) key.setAttribute('aria-disabled', String(!can.put));
+      };
+      function act(action, from) {
+        if (phase !== 'ask' || root.dataset.hold === 'all') return;
+        const before = run.play.built, cards = () => [...row.querySelectorAll('.adv-kami-card')];
+        if (action.type === 'send' && K.kamiCan(q, run.play).send && !canAnswer()) return;   // 空の「できた！」は、よけの間でも何も起きない
+        const seats = cards().map(center);
+        const r = K.kamiAct(q, run.play, action);
+        run = { ...run, play: r.play };
+        ui.play = r.play;
+        if (r.result === 'ignored') return;
+        if (r.result === 'blocked') {
+          const text = r.text || (action.type !== 'send' || !before.length ? '' : before.length < q.need ? `ふだを ${q.need}まい おいてから おしてね` : 'ふだを かえてから、もういちど おしてね');
+          if (!text) return;
+          A.sfx('miss');
+          move(row, SHAKE, { duration: 380 });
+          speak(null, text);
+          ui.told = true;
+          delete ui.talk.dataset.idle;
+          foldScene();
+          A.say(text);
+          return;
+        }
+        if (r.result === 'solved') {
+          ui.seats = seats.map((s, i) => ({ ...s, p: before[i] }));   // 玉が1つに合わさる動きの、出発の場所
+          settle();
+          return;
+        }
+        draw();
+        if (r.result === 'miss') { miss(K.kamiCan(q, r.play).put ? r.text : `${r.text}。ひとつ もどすで かえてね`, row); return; }   // 札が いっぱいの時は、キーが全部 押せない
+        A.sfx('tap');
+        if (r.result === 'put') flyOrb(action.p, from, last(cards()));
+        if (ui.told) sayHow();
+        move(sum.lastChild, [{ transform: 'scale(1.35)' }, { transform: 'none' }], { duration: 240 });
+        save();
+        foldScene();
+        A.say(r.play.built.length ? K.kamiShownLine(q, r.play) : 'からっぽに なったよ');
+      }
+      // ふだんの一言。場所が足りない時は、これだけ隠す（data-idle）
+      function sayHow() {
+        speak(null, K.KAMI_HOW);
+        ui.talk.dataset.idle = '1';
+        ui.told = false;
+      }
+      ui.talk.dataset.idle = '1';
+      const keyButtons = q.keys.map((p, i) => h('button', { class: 'adv-btn adv-play-key', 'aria-label': `${p}を おく`, 'aria-keyshortcuts': PF_KEYS[i], 'data-key': PF_KEYS[i].toUpperCase(), onclick: e => act({ type: 'put', p }, e.currentTarget), onmousedown: stay }, art(ART.shard(p))));
+      const button = (type, text, cls) => h('button', { class: `adv-btn ${cls}`, onclick: () => act({ type }), onmousedown: stay }, text.split(' ').flatMap((t, i) => [i ? ' ' : null, h('span', {}, t)]));
+      const buttons = { back: button('back', 'ひとつ もどす', 'adv-kami-undo'), clear: button('clear', 'ぜんぶ けす', 'adv-kami-undo'), send: button('send', 'できた！', 'adv-btn--main adv-play-send') };
+      const keys = { Enter: () => act({ type: 'send' }), Backspace: () => act({ type: 'back' }) };
+      q.keys.forEach((p, i) => { keys[PF_KEYS[i]] = () => act({ type: 'put', p }, keyButtons[i]); });
+      const ask2 = kamiAsk(q);
+      draw();
+      return { top: [ask2], nodes: [h('div', { class: 'adv-kami-make' }, row), h('div', { class: 'adv-play-keys', vars: { '--adv-cols': 5 } }, keyButtons), h('div', { class: 'adv-kami-acts' }, buttons.back, buttons.clear, buttons.send)], keys, head: ask2, words: [...q.prompt, q.help ? `ヒント ${q.help}` : ''].join(' ') };
+    }
+    // 押した素数が光の玉になって、つくる所へ飛ぶ。通った後に小さな光がのこる
+    function flyOrb(p, from, card) {
+      if (calm() || !from || !card) return;
+      const a = center(from), b = center(card), dx = b.x - a.x, dy = b.y - a.y, high = Math.min(-46, dy - 34);
+      for (const lag of [90, 45, 0]) {
+        const node = h('span', { class: 'adv-play-fly', 'aria-hidden': 'true', vars: { '--adv-x': `${a.x}px`, '--adv-y': `${a.y}px` } }, art(ART.orb(p)));
+        root.append(node);
+        const dim = lag ? 0.4 - lag / 400 : 1, k = b.width / 44, small = lag ? 0.7 : 1;
+        move(node, [{ transform: 'scale(.6)', opacity: dim }, { transform: `translate(${dx * 0.45}px,${high}px) scale(${1.45 * small}) rotate(-20deg)`, opacity: dim, offset: 0.5 }, { transform: `translate(${dx}px,${dy}px) scale(${k * small})`, opacity: dim }], { duration: 340, delay: lag, easing: 'cubic-bezier(.35,0,.5,1)' }).onfinish = () => node.remove();
+      }
+      move(card, [{ transform: 'scale(0)' }, { transform: 'scale(0)', offset: 0.62 }, { transform: 'scale(1.4)', offset: 0.78 }, { transform: 'none' }], { duration: 540 });
+      later(330, () => { clipSparks(null); burstAt(card, 'sparkle', { count: 8, power: 0.7 }); A.sfx('shard'); });
+    }
+    // 正解。置いた玉が絵の中へ飛んで うずをまき、1つの大きな玉（できた数）になる
+    function merge(q, built) {
+      const value = K.kamiValue(q, built), orb = art(ART.orb(value), 'adv-kami-whole');
+      ui.foot = h('div', { class: 'adv-play-foot adv-kami-foot' }, orb, h('p', { class: 'adv-play-trophy', 'data-size': 'long' }, h('b', {}, answerParts(q, built))));
+      scene.append(ui.foot);
+      // できた玉は神の頭の上に。上に場所が無い時（背の低い画面・大きい字）は、神を左へ寄せて横に置く
+      const room = ui.foe.getBoundingClientRect().top - scene.querySelector('.adv-play-chips').getBoundingClientRect().bottom;
+      scene.dataset.whole = room < orb.offsetHeight + 10 ? 'side' : 'top';
+      setMood('happy');
+      if (calm()) return;
+      const to = center(orb), seats = ui.seats || [];
+      seats.forEach((s, i) => {
+        const node = h('span', { class: 'adv-play-fly', 'aria-hidden': 'true', vars: { '--adv-x': `${s.x}px`, '--adv-y': `${s.y}px` } }, art(ART.orb(s.p)));
+        root.append(node);
+        const turn = i / seats.length * Math.PI * 2, ring = r => [0, 1, 2].map(n => { const t = turn + n * 1.5, far = r * (1 - n * 0.24); return `translate(${to.x - s.x + far * Math.cos(t)}px,${to.y - s.y + far * Math.sin(t)}px) scale(${1.1 - n * 0.12})`; });
+        const [r1, r2, r3] = ring(Math.min(110, innerWidth * 0.26));
+        move(node, [{ transform: `scale(${s.width / 44})` }, { transform: r1, offset: 0.42 }, { transform: r2, offset: 0.62 }, { transform: r3, offset: 0.8 }, { transform: `translate(${to.x - s.x}px,${to.y - s.y}px) scale(.5)` }], { duration: 760, delay: i * 24, easing: 'ease-in-out' }).onfinish = () => node.remove();
+      });
+      const wait = 760 + seats.length * 24;
+      move(orb, [{ transform: 'scale(0)' }, { transform: 'scale(1.7)', offset: 0.45 }, { transform: 'scale(.88)', offset: 0.72 }, { transform: 'none' }], { duration: 620, delay: wait - 60 });
+      move(ui.foot.lastChild, RISE, { duration: 360, delay: wait + 260 });
+      move(ui.foe, CHEER, { duration: 640, delay: wait });
+      later(wait, () => {
+        A.sfx('kira');
+        burstIn(orb, 'star', { count: 30, power: 1.7 });
+        burstIn(orb, C.runSummary(run).done ? 'firework' : 'sparkle', { count: 36, power: 1.5 });
+        move(scene, QUAKE, { duration: 320, fill: 'none' });
+      });
     }
 
     /* ---- かけ算の峠・分配の塔 ---- */
@@ -779,17 +920,19 @@
     function miss(hint, node, first) {
       A.sfx('miss');
       move(node, SHAKE, { duration: 380 });
-      if (oni) {   // 後ろの鬼が大きく笑い、絵がゆれて、いのちが1つ割れる
+      if (withLives) {   // 後ろの鬼が大きく笑い、絵がゆれて、いのちが1つ割れる
         drawPips(true);
         A.sfx('shard');
         move(scene, QUAKE, { duration: 460, fill: 'none' });
-        setOni('happy', 1100);
+        setBeast('happy', 1100);
       }
+      delete ui.talk.dataset.idle;
+      ui.told = true;   // 神ハードの一言は、つぎの札を置いたら片づける
       if (C.missesLeft(run) === 0) { settle(); return; }
       save();
       setMood('sad', 900);
       move(ui.foe, [{ transform: 'none' }, { transform: 'rotate(-4deg)', offset: 0.2 }, { transform: 'rotate(4deg)', offset: 0.45 }, { transform: 'rotate(-2deg)', offset: 0.7 }, { transform: 'none' }], { duration: 520 });
-      if (oni) {
+      if (withLives) {
         const { livesLeft } = C.runSummary(run);
         speak(`いのち あと ${livesLeft}こ！`, hint, 'cheer');
         foldScene();
@@ -844,7 +987,7 @@
       phase = 'after';
       root.dataset.phase = 'after';
       delete root.dataset.tight;
-      root.querySelectorAll('.adv-play-fly').forEach(x => x.remove());
+      dropFlying();
       offKeys();
       readyAt = performance.now() + TAP_GUARD_MS;
       recent = recent.concat(C.questionKey(q)).slice(-12);
@@ -856,17 +999,18 @@
       save();
 
       const solved = solvedBy !== 'shown', { combo } = last(run.results);
-      ui.pips.hidden = !oni;
+      delete ui.talk.dataset.idle;
+      ui.pips.hidden = !withLives;
       drawSteps();
       drawCombo(solved);
       if (stands()) drawBossBar(solvedBy);
       drawAfter(q, solvedBy, light);
       if (solved) {
         if (combo > 1) A.sfx('combo', combo); else A.sfx('correct');
-        defeat(q);
+        if (q.kami) merge(q, last(run.results).built); else defeat(q);
       } else {
         setMood('idle');
-        setOni('happy');
+        setBeast('happy');
       }
     }
     // つぶれてから、はじける。ボスだけは最後の1問まで残る
@@ -883,8 +1027,8 @@
       }
       later(calm() ? 0 : 380, () => {
         burstIn(foe, 'shards', { count: 34, power: 1.5 });
-        burstIn(foe, gone && (stands() || oni) && sum.done ? 'firework' : 'confetti', { count: 40 });
-        if (oni && sum.done) setOni('sad');
+        burstIn(foe, gone && (stands() || beast) && sum.done ? 'firework' : 'confetti', { count: 40 });
+        if (sum.done) setBeast('sad');
         if (gone) foe.hidden = true; else setMood('idle');
         if (!trophy) return;
         ui.foot.removeAttribute('data-wait');
@@ -904,7 +1048,7 @@
       if (hop && now.height) move(boss, [{ transform: `translateY(${was.bottom - now.bottom}px) scale(${Math.min(was.width, was.height) / Math.min(now.width, now.height)})` }, { transform: 'none' }], { duration: 380 });
     }
     function drawAfter(q, solvedBy, light) {
-      const shown = solvedBy === 'shown', [title, text] = praise(q, solvedBy);
+      const shown = solvedBy === 'shown', [title, text] = praise(q, solvedBy), { built } = last(run.results);
       const { done } = C.runSummary(run);
       const steps2 = h('ol', { class: 'adv-play-solution', hidden: true });
       const openSolution = () => {
@@ -917,16 +1061,16 @@
       const explain = h('button', { class: 'adv-btn', onclick: () => { A.sfx('tap'); openSolution(); keepFocus(steps2); } }, 'かいせつ');
       const nextButton = h('button', { class: 'adv-btn adv-btn--main', onclick: next }, done ? 'けっかを 見る' : 'つぎへ');
       const lights = light.map(r => lightReward(r, q));
-      const line = h('p', { class: 'adv-play-answer', 'data-size': formulaSize(answerLine(q)) }, q.land === 'kj' ? answerLine(q) : formulaParts(answerLine(q)));
-      panel.replaceChildren(...[ui.talk,
+      const line = h('p', { class: 'adv-play-answer', 'data-size': formulaSize(answerLine(q)) }, q.land === 'kj' ? answerLine(q) : answerParts(q));
+      panel.replaceChildren(...[ui.talk, shown && q.kami ? kamiAsk(q) : null,
         q.land === 'kj' ? kotowazaCard(q.explain) : shown ? line : null,
         steps2,
         lights.length ? h('ul', { class: 'adv-chips adv-play-lights' }, lights.map(l => h('li', {}, art(l.picture), h('span', {}, l.text)))) : null,
-        shown && !oni ? h('p', { class: 'adv-note' }, 'この問題は リベンジに 入れておくね。') : null,
+        shown && !withLives ? h('p', { class: 'adv-note' }, 'この問題は リベンジに 入れておくね。') : null,
         h('div', { class: 'adv-play-acts' }, q.land === 'kj' ? null : explain, nextButton)].filter(Boolean));
-      if (shown && oni) speak('いのちが なくなった！', 'さいごの 数は こう わけるよ', 'idle');
+      if (shown && withLives) speak('いのちが なくなった！', q.kami ? 'さいごの 数は こう つくるよ' : 'さいごの 数は こう わけるよ', 'idle');
       else speak(title, text, shown ? 'idle' : last(run.results).combo >= 3 ? 'trick' : 'happy');
-      A.say([title, answerLine(q), text, q.land === 'kj' ? q.explain.m : '', ...lights.map(l => l.text)].filter(Boolean).join('。'));
+      A.say([title, answerLine(q, shown ? null : built), text, q.land === 'kj' ? q.explain.m : '', ...lights.map(l => l.text)].filter(Boolean).join('。'));
       if (shown && q.land !== 'kj') openSolution();
       lights.forEach((l, i) => later(500 + i * 260, () => A.sfx(l.tone)));
       panel.querySelectorAll('.adv-play-lights li').forEach((li, i) => move(li, RISE, { delay: 500 + i * 260 }));
@@ -946,7 +1090,8 @@
     function entranceWords() {
       const { total, needFirst, shields, lives } = C.runSummary(run), stage = stageName(params.stage);
       if (guard) return { kicker: `むげんの塔 ${params.floor}階`, name: '塔の 番人', line: `${total}問中 ${needFirst}問 いっぱつで とおれる` };
-      if (oni) return { kicker: `鬼ハード ${stage}`, name: '鬼', line: `いのちは ${lives}こ。${total}問 ぜんぶ ときぬけ！` };
+      if (mode === 'oni') return { kicker: `鬼ハード ${stage}`, name: '鬼', line: `いのちは ${lives}こ。${total}問 ぜんぶ ときぬけ！` };
+      if (mode === 'kami') return { kicker: `神ハード ${stage}`, name: K.kamiStage(params.stage).name, line: `いのちは ${lives}こ。${total}問 ぜんぶ つくりきれ！` };
       const boss = `まもりは ${shields}まい。${total}問中 ${needFirst}問 いっぱつで かてる`;
       if (mode === 'ura') return { kicker: `${landName(run.land)} ハード`, name: isBoss(run) ? chiefName() : stage, line: isBoss(run) ? boss : `${total}問中 ${needFirst}問 いっぱつで クリア` };
       return { kicker: `${landName(run.land)}の ボス`, name: chiefName(), line: boss };
@@ -958,9 +1103,9 @@
       phase = 'intro';
       clipSparks(null);
       const band = h('div', { class: 'adv-play-intro-band' }, h('span', {}, rt(kicker)), h('b', {}, rt(name)));
-      const beast = oni ? art(ART.oni({ mood: 'idle' })) : chiefArt('idle'), rule = h('p', {}, rt(line));
-      beast.classList.add('adv-play-intro-boss');
-      const box2 = h('div', { class: 'adv-play-intro', 'data-land': land, 'data-tier': isTier(mode) ? mode : null, onclick: () => finish() }, beast, band, rule);
+      const comer = beast ? art(beast('idle')) : chiefArt('idle'), rule = h('p', {}, rt(line));
+      comer.classList.add('adv-play-intro-boss');
+      const box2 = h('div', { class: 'adv-play-intro', 'data-land': land, 'data-tier': isTier(mode) ? mode : null, onclick: () => finish() }, comer, band, rule);
       let over = false;
       const finish = () => {
         if (over) return;
@@ -968,14 +1113,14 @@
         phase = 'ask';
         off();
         box2.remove();
-        hold('all');
+        holdFirst();
         clipScene();
         teachOnce();
       };
       const off = A.keys({ Enter: finish, ' ': finish });
       root.append(box2);
       // 番人は門番なので下からせり上がる。ボスは空から降ってくる
-      move(beast, guard
+      move(comer, guard
         ? [{ transform: 'translateY(90vh) scale(.8,1.3)' }, { transform: 'translateY(-9%) scale(.94,1.1)', offset: 0.6 }, { transform: 'translateY(0) scale(1.12,.86)', offset: 0.82 }, { transform: 'none' }]
         : [{ transform: 'translateY(-90vh) scale(1.2)' }, { transform: 'translateY(0) scale(1.24,.72)', offset: 0.6 }, { transform: 'scale(.94,1.08)', offset: 0.8 }, { transform: 'none' }], { duration: 760, delay: 420 });
       move(band, [{ transform: 'translateX(-110vw) skewX(-8deg)' }, { transform: 'translateX(12px) skewX(-8deg)', offset: 0.8 }, { transform: 'skewX(-8deg)' }], { duration: 480, delay: 950 });
@@ -983,20 +1128,37 @@
       A.after(880, () => {
         if (over) return;
         A.sfx('boss');
-        burstAt(beast, 'shards', { count: 30, power: 1.6 });
+        burstAt(comer, 'shards', { count: 30, power: 1.6 });
         move(box2, QUAKE, { duration: 420, fill: 'none' });
       });
-      if (oni) roar(box2, beast, rule, () => over);
+      if (mode === 'oni') roar(box2, comer, rule, () => over);
+      if (mode === 'kami') halo(box2, comer, () => over);
       if (mode === 'ura') A.after(1450, () => { if (!over) { A.sfx('kira'); burstAt(band, 'star', { count: 26, power: 1.5 }); } });
       A.after(3400, finish);
     }
+    // 神は、下りた後に 後光が広がり、素数の玉が まわりを ひとまわりして 空へ のぼる
+    function halo(stage, comer, over) {
+      A.after(1350, () => {
+        if (over()) return;
+        comer.replaceChildren(...art(beast('happy')).childNodes);
+        A.sfx('kira');
+        burstAt(comer, 'star', { count: 40, power: 2 });
+        const c = center(comer), far = Math.min(innerWidth * 0.42, c.width * 0.62);
+        [2, 3, 5, 7, 11, 13].forEach((p, i) => {
+          const node = h('span', { class: 'adv-play-fly', 'aria-hidden': 'true', vars: { '--adv-x': `${c.x}px`, '--adv-y': `${c.y}px` } }, art(ART.orb(p)));
+          stage.append(node);
+          const at = n => { const t = i / 6 * Math.PI * 2 + n * 1.15; return `translate(${far * Math.cos(t)}px,${far * 0.7 * Math.sin(t)}px) scale(1.2)`; };
+          move(node, [{ transform: 'scale(0)' }, ...[0, 1, 2, 3, 4].map(n => ({ transform: at(n) })), { transform: `translate(${(i - 2.5) * 50}px,${-c.y - 60}px) scale(.8)` }], { duration: 1700, easing: 'linear' }).onfinish = () => node.remove();
+        });
+      });
+    }
     // 鬼は、下りた後に もう一度ほえる: 大きくのび上がって笑い、下から炎が上がり、画面が強くゆれる。炎は決まりの文より下だけ
-    function roar(stage, beast, rule, over) {
+    function roar(stage, comer, rule, over) {
       A.after(1500, () => {
         if (over()) return;
-        beast.replaceChildren(...art(ART.oni({ mood: 'happy' })).childNodes);
+        comer.replaceChildren(...art(beast('happy')).childNodes);
         A.sfx('boss');
-        move(beast, [{ transform: 'none' }, { transform: 'scale(1.1,.82)', offset: 0.2 }, { transform: 'translateY(-7%) scale(1.22,1.26)', offset: 0.5 }, { transform: 'none' }], { duration: 760 });
+        move(comer, [{ transform: 'none' }, { transform: 'scale(1.1,.82)', offset: 0.2 }, { transform: 'translateY(-7%) scale(1.22,1.26)', offset: 0.5 }, { transform: 'none' }], { duration: 760 });
         move(stage, [...QUAKE, ...QUAKE, ...QUAKE], { duration: 900, fill: 'none' });
         const floor = innerHeight, power = Math.min(2.6, (floor - rule.getBoundingClientRect().bottom - 12) / 165);   // 炎は power 1 で 165px まで上がる
         for (const [i, x] of [0.06, 0.94, 0.28, 0.72, 0.5, 0.17, 0.83, 0.39, 0.61].entries()) A.after(i * 80, () => { if (!over()) A.fx.burst('flame', innerWidth * x, floor, { count: 26, power }); });
@@ -1038,6 +1200,11 @@
         const left = sum.toGo.questions;
         if (sum.cleared) return [boss ? '鬼に かった！！' : `鬼ハード ${name} クリア！`, sum.stars === 3 ? 'おてつき 0！ 鬼も びっくり！' : `いのちを ${sum.livesLeft}こ のこして ときぬいた！ すごい！`];
         return [`あと ${left}問だった！`, left === sum.total ? 'ここからが しょうぶ。もういちど いこう！' : `${sum.total}問中 ${sum.total - left}問 ときぬいたよ。鬼も ドキドキしていたよ`];
+      },
+      kami: () => {
+        const left = sum.toGo.questions;
+        if (sum.cleared) return boss ? ['神の間を クリア！！', sum.stars === 3 ? 'いのちを まもりきった！ きみは 数を つくる 神だ！' : '神も おどろく 力だ！ きみは 数を つくる 神だ！'] : [`神ハード ${name} クリア！`, sum.stars === 3 ? 'おてつき 0！ 神も にっこり！' : `いのちを ${sum.livesLeft}こ のこして つくりきった！ すごい！`];
+        return [`あと ${left}問だった！`, left === sum.total ? 'ひでんの書を よんで、もういちど いこう！' : `${sum.total}問中 ${sum.total - left}問 つくれたよ。神も 見ていたよ`];
       },
       stage: () => (sum.escaped ? ['ボスは にげていった', 'とき方は 見たね。もう一度 ちょうせんしよう']
         : !sum.cleared ? ['もうすこし！', lack > 0 ? `いっぱつ あと ${lack}問で クリア` : `とき方を 見る 問題が あと ${sum.shownCount - sum.maxShown}問 へると クリア`]
@@ -1174,12 +1341,12 @@
     return all.length ? h('section', { class: 'adv-play-got' }, h('h2', {}, '手に 入れた 物'), h('ul', { class: 'adv-play-items' }, all)) : null;
   }
   // 解き方を見た問題を、答えと並べてもう一度見られるようにする
-  function lookBack(run) {
-    const shown = run.results.filter(r => r.solvedBy === 'shown').map(r => r.q);
+  function lookBack(run, title) {
+    const shown = run.results.filter(r => r.solvedBy === 'shown').map(r => r.q);   // 神ハードは その1問で終わったので、開いて見せる
     if (!shown.length) return null;
-    return h('section', { class: 'adv-play-look' }, h('h2', {}, 'とき方を 見た 問題'), h('ul', {}, shown.map(q => h('li', {}, h('details', {},
-      h('summary', {}, h('b', { class: 'adv-play-look-q' }, q.land === 'kj' ? q.explain.t : formulaParts(answerLine(q)))),
-      q.land === 'kj' ? h('p', {}, q.explain.m) : h('ol', { class: 'adv-play-solution' }, solutionRows(q)))))));
+    return h('section', { class: 'adv-play-look' }, h('h2', {}, title || 'とき方を 見た 問題'), h('ul', {}, shown.map(q => h('li', {}, h('details', { open: Boolean(q.kami) },
+      h('summary', {}, h('b', { class: 'adv-play-look-q' }, q.land === 'kj' ? q.explain.t : answerParts(q))),
+      q.kami ? kamiAsk(q) : null, q.land === 'kj' ? h('p', {}, q.explain.m) : h('ol', { class: 'adv-play-solution' }, solutionRows(q)))))));
   }
   // 塔の階だん。クリアすると、相棒が今の階から着いた階まで とびのぼる
   function towerStairs(floor, climb, form) {
@@ -1219,10 +1386,40 @@
     return from + 1700;
   }
 
+  // 神の間を クリアした時だけの終わり方: 後光の中に神が立ち、10この素数の玉が輪になって祝う（輪の下は、一言の札の場所）。動きを減らす時も、同じ絵が止まって出る
+  const RING = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29];
+  function finale() {
+    const orbs = RING.map((p, i) => { const t = (150 + i * 240 / (RING.length - 1)) * Math.PI / 180; return h('span', { class: 'adv-kami-orb', vars: { '--adv-x': `${50 + 41 * Math.cos(t)}%`, '--adv-y': `${50 + 41 * Math.sin(t)}%` } }, art(ART.orb(p))); });
+    const node = h('div', { class: 'adv-kami-finale' }, h('i', { class: 'adv-kami-rays', 'aria-hidden': 'true' }), h('div', { class: 'adv-kami-ring', 'aria-hidden': 'true' }, orbs), art(ART.kami({ mood: 'happy', label: '神' }), 'adv-kami-host'), h('p', { class: 'adv-kami-ribbon' }, rt('神に みとめられた！')));
+    return {
+      node,
+      play(from) {
+        if (calm()) return from;
+        const [rays, ring, host, ribbon] = node.children, c = center(ring);
+        move(rays, [{ transform: 'scale(0) rotate(-120deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 1100, delay: from });
+        move(host, [{ transform: 'translateY(-70vh) scale(.6)' }, { transform: 'translateY(0) scale(1.16,.84)', offset: 0.6 }, { transform: 'translateY(-10%) scale(.96,1.05)', offset: 0.8 }, { transform: 'none' }], { duration: 900, delay: from });
+        orbs.forEach((orb, i) => {
+          const o = center(orb), dx = c.x - o.x, dy = c.y - o.y;
+          move(orb, [{ transform: `translate(${dx}px,${dy}px) scale(0)` }, { transform: `translate(${dx * 0.4 - dy * 1.1}px,${dy * 0.4 + dx * 1.1}px) scale(1.7)`, offset: 0.55 }, { transform: 'none' }], { duration: 900, delay: from + 700 + i * 110 });
+          A.after(from + 1400 + i * 110, () => { A.sfx('shard'); burstAt(orb, 'star', { count: 9 }); });
+        });
+        move(ribbon, [{ transform: 'scale(0) rotate(-14deg)' }, { transform: 'scale(1.25) rotate(4deg)', offset: 0.6 }, { transform: 'none' }], { duration: 560, delay: from + 2500 });
+        A.after(from + 550, () => { A.sfx('boss'); move(root(), QUAKE, { duration: 420, fill: 'none' }); });
+        A.after(from + 2600, () => {
+          A.sfx('evolve');
+          for (const [x, y] of [[0.2, 0.18], [0.8, 0.18], [0.5, 0.12], [0.34, 0.36], [0.66, 0.36]]) A.fx.burst('firework', innerWidth * x, innerHeight * y, { count: 44, power: 1.4 });
+          A.fx.burst('confetti', innerWidth / 2, innerHeight * 0.3, { count: 150, power: 1.7 });
+        });
+        return from + 3300;
+      }
+    };
+    function root() { return node.closest('.adv-view'); }
+  }
+
   function showResult(root, box, run) {
     const { mode, params, tally } = box, sum = C.runSummary(run), drill = isDrill(run, tally);
     A.session.clear();
-    const tier = isTier(mode), oni = mode === 'oni';
+    const tier = isTier(mode), { lives: withLives, beast, beatenMood, lookTitle } = (tier && A.tierOf(mode)) || {};
     const away = !tier && !sum.cleared && Boolean(A.nextStop().detour);
     const [title, text] = headline(mode, params, sum, drill, away), bright = sum.cleared || mode === 'review';
     const land = params.land || (mode === 'tower' && C.isGuardFloor(params.floor) ? 'guard' : 'dl');
@@ -1239,10 +1436,11 @@
     const mood = almost ? 'trick' : 'happy';
     const hero = stairs ? stairs.hero : mode === 'chest' ? art(ART.chest(false), 'adv-play-hero adv-play-hero--chest')
       : sum.escaped ? art(ART.boss(land, 'happy'), 'adv-play-hero') : art(ART.companion(oldForm, mood), 'adv-play-hero');
-    const cheer = almost && !sum.escaped ? h('p', { class: 'adv-play-cheer' }, oni ? 'つよい 相手だったね。つぎは もっと いけるよ！' : away ? 'がんばったね。まわりみちで 力を つけよう！' : sum.shownCount ? 'とき方は もう 見たね。つぎは きっと できるよ！' : 'よく 考えたね。もういちど いってみよう！') : null;
-    const solved = oni ? sum.total - sum.toGo.questions : 0;
-    const meter = !almost ? null : oni ? needPips({ firstCount: solved, needFirst: sum.total }, `${sum.total}問中 ${solved}問 といた`) : needPips(sum);
-    const beaten = oni && sum.cleared ? art(ART.oni({ mood: 'sad' }), 'adv-play-beaten') : null;   // まけた鬼。すみで しょんぼりする
+    const cheer = almost && !sum.escaped ? h('p', { class: 'adv-play-cheer' }, withLives ? 'つよい 相手だったね。つぎは もっと いけるよ！' : away ? 'がんばったね。まわりみちで 力を つけよう！' : sum.shownCount ? 'とき方は もう 見たね。つぎは きっと できるよ！' : 'よく 考えたね。もういちど いってみよう！') : null;
+    const solved = withLives ? sum.total - sum.toGo.questions : 0;
+    const meter = !almost ? null : withLives ? needPips({ firstCount: solved, needFirst: sum.total }, `${sum.total}問中 ${solved}問 といた`) : needPips(sum);
+    const crown = mode === 'kami' && sum.cleared && params.stage === BOSS_STAGE ? finale() : null;
+    const beaten = !crown && beast && sum.cleared ? art(beast(beatenMood), 'adv-play-beaten') : null;   // まけた鬼。すみで しょんぼりする
     const xp = tally.xp > 0 ? xpBlock(tally, sum, run) : null;
     const chestReady = mode === 'stage' && A.state().lands[land].stages[params.stage].chest === 'ready';
 
@@ -1263,13 +1461,13 @@
 
     root.replaceChildren(
       h('div', { class: 'adv-play-finish' },
-        h('div', { class: 'adv-play-scene', 'data-sky': skyOf(mode), 'data-cheer': Boolean(cheer), 'data-ribbon': Boolean(stars || stairs) }, backdrop(), beaten, stars, stairs ? stairs.node : hero, cheer),
+        h('div', { class: 'adv-play-scene', 'data-sky': skyOf(mode), 'data-cheer': Boolean(cheer), 'data-ribbon': Boolean(stars || stairs), 'data-finale': crown ? '1' : null }, backdrop(), beaten, crown && crown.node, stars, stairs ? stairs.node : hero, cheer),
         h('div', { class: 'adv-play-report' },
           h1, h('p', { class: 'adv-play-lead' }, rt(text)), meter,
           meter ? null : h('p', { class: 'adv-play-first' }, 'いっぱつ ', h('b', {}, String(sum.firstCount)), `/${sum.total}問`, sum.comboMax >= 3 ? h('span', {}, `さいこう ${sum.comboMax}コンボ`) : null),
           xp && xp.node,
           chestButton,
-          sum.cleared || mode === 'review' ? null : lookBack(run),
+          sum.cleared || mode === 'review' ? null : lookBack(run, lookTitle),
           itemList(run, sum.items),
           questList(tally.quests || []),
           drill ? h('p', { class: 'adv-note' }, run.questions.length < REVIEW_QUESTIONS ? `${REVIEW_QUESTIONS}問 そろった リベンジを ぜんぶ いっぱつで とくと、けいけんちが もらえるよ。` : 'きょうの リベンジの けいけんちは、もう ぜんぶ もらったよ。') : null,
@@ -1319,7 +1517,7 @@
       end = 1700;
     } else if (sum.cleared && !stairs) {
       at(end + 80, () => burstAt(hero, 'confetti', { count: sum.stars === 3 ? 110 : 60 }));
-      if (tier) end = bigParty(root, beaten, end, oni);
+      if (crown) end = crown.play(end + 200); else if (tier) end = bigParty(root, beaten, end, mode === 'oni');
     }
     at(end + (xp ? xp.start(end) : 0), celebrate);
   }
@@ -1333,9 +1531,10 @@
 
   A.view('play', {
     enter(root, params) {
-      if (['stage', 'trial', 'ura', 'oni'].includes(params.mode)) A.showTier(params.mode);   // 「ちずへ」「やめる」で、遊んでいた むずかしさの地図へ戻る
+      if (params.mode === 'trial' || A.tierOf(params.mode)) A.showTier(params.mode);   // 「ちずへ」「やめる」で、遊んでいた むずかしさの地図へ戻る
       let saved = resumable(params);
       if (params.resume && !saved) A.session.clear();   // 開けないやりかけは残さない（残すと、同じ行き先が開かないままになる）
+      if (saved && !MODES.includes(saved.mode)) { notice(root, KAMI_CLOSED.closed); return; }   // 神ハードの部品が読めない回。やりかけは残し、読めた時に続きから
       if (saved && !hasKotowaza() && needsKotowaza(saved)) {
         // 再読み込みで戻った時は、やりかけを残して知らせる（データが読めたら続きから）。選び直して来た時は、できる物で新しく始める
         if (params.resume) { notice(root, KJ_CLOSED.closed); return; }
@@ -1368,8 +1567,8 @@
   }
   const F = 'first';
   // ハードと鬼ハードが開いた記録。森のハードを uraTop まで・鬼ハードを oniTop まで クリアした形
-  function openTiers(uraTop, oniTop) {
-    for (const [mode, top] of [['ura', uraTop], ['oni', oniTop]]) for (let stage = 1; stage <= top; stage++) A.commit({ type: 'runEnd', eid: `mihon:${mode}:${stage}`, mode, land: 'pf', stage, cleared: true, stars: 3 - stage % 2, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 60000 });
+  function openTiers(uraTop, oniTop, kamiTop = 0) {
+    for (const [mode, top] of [['ura', uraTop], ['oni', oniTop], ['kami', kamiTop]]) for (let stage = 1; stage <= top; stage++) A.commit({ type: 'runEnd', eid: `mihon:${mode}:${stage}`, mode, land: 'pf', stage, cleared: true, stars: 3 - stage % 2, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 60000 });
   }
   A.demoScene('map-ura', () => { openTiers(3, 1); A.showTier('ura'); A.go('map', { land: 'pf' }); });
   A.demoScene('map-oni', () => { openTiers(3, 1); A.showTier('oni'); A.go('map', { land: 'pf' }); });
@@ -1380,6 +1579,19 @@
   A.demoScene('result-ura', () => { openTiers(3, 0); demoPlay({ mode: 'ura', land: 'pf', stage: 3, answers: allFirst({ mode: 'ura', land: 'pf', stage: 3 }), ended: true }); });
   A.demoScene('result-oni', () => { openTiers(3, 2); demoPlay({ mode: 'oni', land: 'pf', stage: 2, answers: allFirst({ mode: 'oni', land: 'pf', stage: 2 }), ended: true }); });
   A.demoScene('result-oni-out', () => { openTiers(3, 1); demoPlay({ mode: 'oni', land: 'pf', stage: 2, answers: allFirst({ mode: 'oni', land: 'pf', stage: 2 }).slice(2), out: true, ended: true }); });
+  /* 神ハード */
+  const kamiRoom = stage => ({ mode: 'kami', land: 'pf', stage });
+  A.demoScene('map-kami', () => { openTiers(3, 2, 3); A.showTier('kami'); A.go('map', { land: 'pf' }); });
+  A.demoScene('intro-kami', () => { openTiers(3, 2, 3); A.showTier('kami'); A.go('map', { land: 'pf' }); document.querySelector('.adv-square[data-stage="4"] button').click(); });
+  A.demoScene('battle-kami', () => demoPlay({ ...kamiRoom(3), answers: [F, F], play: { built: [2, 5, 7] } }));
+  A.demoScene('battle-kami-miss', () => {
+    demoPlay({ ...kamiRoom(1), answers: [F], play: { built: [2, 2, 3, 13] } });
+    delete live.panel.closest('.adv-view').dataset.hold;   // 見本は待たずに押す
+    live.panel.querySelector('.adv-play-send').click();
+  });
+  A.demoScene('result-kami', () => { openTiers(3, 2, 3); demoPlay({ ...kamiRoom(3), answers: allFirst(kamiRoom(3)), ended: true }); });
+  A.demoScene('result-kami-out', () => { openTiers(3, 2, 3); demoPlay({ ...kamiRoom(4), answers: allFirst(kamiRoom(4)).slice(2), out: true, ended: true }); });
+  A.demoScene('clear-kami-8', () => { openTiers(3, 2, 8); demoPlay({ ...kamiRoom(8), answers: allFirst(kamiRoom(8)), ended: true }); });
   A.demoScene('battle-pf', () => demoPlay({ mode: 'stage', land: 'pf', stage: 2, answers: [F, F, F], ref: { land: 'pf', d: 2, n: 60 } }));
   A.demoScene('battle-mul', () => demoPlay({ mode: 'stage', land: 'mul', stage: 3, answers: [F, 'retry'] }));
   A.demoScene('battle-dl', () => demoPlay({ mode: 'stage', land: 'dl', stage: 3, answers: [F, F] }));

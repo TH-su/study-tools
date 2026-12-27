@@ -21,6 +21,7 @@
 //            review では、出した問題でなく reviewDue で受け取った q を返す（core が作り直せず別の問題を出しても、元の1件が進むように）
 //     primes その数の素因数（同じ素数が2つなら2つ並べる＝core の q.factors）
 //     mode は 'ura'（ハード）・'oni'（鬼ハード。land は 'pf' だけ）もある。どちらも ちから（rating）は動かさない（ハードでまちがえた問題は、リベンジで答えた時も動かさない）。鬼は、苦手な段（stats）とリベンジにも入れない
+//     mode 'kami'（神ハード。land は 'pf' だけ・d は 12）は、日の問題数だけに数える。段の成績・ちから・リベンジ・図鑑・印には入れない。鬼と神は q を見ない（省いてよい）
 //     primes・kira・marks は、解き方を見せた時（shown）は数えない。marks は「その印を持つ生き物だったか」の真偽
 //     card   ことわざの見出し。正解した時（first・retry）だけ札に数える
 //   {type:'runEnd', eid:'<runId>:end', mode:'stage'|'trial'|'tower'|'review', land, stage, floor, cleared, stars, climb, xp, firstCount, comboMax, ms}
@@ -33,7 +34,7 @@
 //     stage・trial でクリアに届かなければ lands[land].fails を1つ増やし（ボスのほかの、どのステージでも）、その国で何かをクリアしたら 0 に戻す
 //     ボスに届かなければ lands[land].bossFails を1つ増やし、ボスをクリアしたら 0 に戻す（練習のクリアでは戻さない）。
 //     lands[land].practiced は、ボスに届かなかった後に、練習のステージ（ボスの1〜3つ手前）を1度でもクリアしたか（ボスをクリアしたら false に戻す）
-//   {type:'runEnd', …, mode:'ura'|'oni', land, stage}   ハード・鬼の終わり。tiers に残し、経験値・日の数・連続日数・クエストはふつうの回と同じに進める。
+//   {type:'runEnd', …, mode:'ura'|'oni'|'kami', land, stage}   ハード・鬼・神の終わり。tiers に残し、経験値・日の数・連続日数・クエストはふつうの回と同じに進める。
 //     lands・last・tower・rating・speed は動かさない（次の行き先の勧め・たからばこ・塔のはじめの階は、ふつうの回だけで決まる。経験値で塔が開いた時だけは、はじめの階を合わせる）
 //   {type:'speedEnd', eid, mode:'vs', rival:0..7, strength, shards, won, stars, ms} ／ {…, mode:'solo', level:1..8, shards, ms}
 //     経験値はここで決める（vs は勝った時だけ）。solo も1日の回数と連続日数に数える（クエストの「1回 かとう」は vs だけ）
@@ -58,22 +59,26 @@
 //   {type:'unlock',what:'speed'|'trial'|'tower'|'solo'|'rival'|'stage',land,stage,rival}
 //   ハード・鬼: {type:'stars',tier:'ura'|'oni',land,stage,stars,best}
 //     {type:'unlock',what:'ura',land}（ふつうのステージのクリアで、ハードが開いた時）{…,what:'uraStage'|'oniStage',land,stage}（つぎのステージ）{…,what:'oni',land:'pf'}（鬼が開いた時）{…,what:'speedOni',rival}（その相手への初勝利で）
+//     神: {type:'stars',tier:'kami',…} {type:'unlock',what:'kami',land:'pf'}（鬼ハードのクリアで、神が開いた時）{…,what:'kamiStage',land,stage}。神を足す前に鬼をもうクリアしていた記録では、開いていても知らせは出ない
 //     ちからだめしで飛びこしてハードが開いた時は、開いていても知らせは出さない
 //
 // summary(state, now, deps?) → ホームが描く値
 //   {day, xp, level, into, need, title, form, unlocks:{speed,trial,tower,solo}, rivalsOpen:[8], reviewDue:n, reviewXpLeft:n,
 //    quests:[{id,text,progress,goal,done}], questAll, streak:{count,best,tickets,today,broken},
 //    today:{xp,solved,first,plays,ms}, next, limitReached, rank, weak, tiers}
-//   tiers は {ura:{pf,mul,dl,kj}, oni:{pf}, speedOni:[8]}。国ごとは {open（どのステージまで開いたか・0 は閉じている）, stars・starsMax（★の合計と満点）, cleared（クリアした所の数）, clears・plays（クリアと終えた回数の合計）}、
+//   tiers は {ura:{pf,mul,dl,kj}, oni:{pf}, speedOni:[8], kami:{pf}}。国ごとは {open（どのステージまで開いたか・0 は閉じている）, stars・starsMax（★の合計と満点）, cleared（クリアした所の数）, clears・plays（クリアと終えた回数の合計）}、
 //     speedOni は speedOniOf と同じ形
 //   title・form は core の titleFor・companionFormFor の答えのまま。streak.today は今日の分が済んだか、broken は切れて 0 に見える時
 //   reviewXpLeft は、今日あと何回リベンジで経験値が入るか
 // ハード・鬼の記録 state.tiers は {ura:{国:{stages:{1..8:{stars,clears,plays}}}}, oni:{pf:…}, speedOni:{相手:{wins,losses}}}。plays は終えた回数（やめた回は数えない）。
 //   最初のハード・鬼の出来事で作り、それまでは項目そのものが無い（newState にも無い）。画面は直に読まず、次の口か summary の tiers を使う
+//   神の記録は tiers.kami ＝ {pf:{stages:…}}（中の形は鬼と同じ）。最初の神の runEnd で作り、それまでは tiers があっても kami の項目そのものが無い。次の口は、無くても「まだ何もしていない」値を返す
 // tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedOniOf(state, i) → {open, wins, losses}
 // tierOpen(state, tier, land) → どのステージまで開いているか（0 は閉じている）。記録に持たず、そのつど決める: クリアした最大の番号＋1。まだ無ければ、
-//   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先をクリアしていれば 1。スピードの鬼は、その相手に1度勝っていれば開く
-// keepTiers(incoming, mine) → 前の版の窓が tiers を捨てて保存した物（incoming）に、同じ記録で経験値が同じか多い時だけ mine の tiers を写して返す。ほかは incoming のまま
+//   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先をクリアしていれば 1。スピードの鬼は、その相手に1度勝っていれば開く
+// keepTiers(incoming, mine) → 前の版の窓が tiers を捨てて保存した物（incoming）に、同じ記録で経験値が同じか多い時だけ mine の tiers を写して返す。tiers はあるが kami だけが無い時は、同じ条件で kami だけを写す。ほかは incoming のまま
+// restoreTiers(state, [記録か null…]) → 残っている物から、2段（tiers ごと → kami だけ）で戻した物。戻す物が無ければ state のまま（store が使う）
+// carryKami(state, mine, deps?) → kami を知らない版が書いたクラウドの記録に、この端末の kami を載せた物。載せる物が無ければ state のまま（sync が、聞かずに取り込む時だけ使う）
 // nextTarget(state, deps?) → {kind:'stage',land,stage} ／ {kind:'tower',floor}
 //   続けて2回クリアに届かなかった国では、いちばん先のステージを「やさしい回」で {…,assist:true}（startRun へそのまま渡す）。
 //   ボスに2回から届かなくて、まだ練習していない時は {kind:'stage',land,stage:5〜7,practice:true,reason:'boss'}（練習でも続けて2回届かなければ assist:true も付く）。
@@ -121,7 +126,10 @@
   const ANSWER_MODES = ['stage', 'trial', 'tower', 'review', 'chest'];
   const RUN_MODES = ['stage', 'trial', 'tower', 'review'];
   const TIER_LANDS = { ura: LANDS, oni: ['pf'] };   // ハード・鬼ハードのある国
-  const URA_OPEN_AT = 3, ONI_OPEN_AT = 2;           // ハードは、その国のふつうがこのステージまで開いたら。鬼は、森のハードのこのステージをクリアしたら
+  const KAMI = 'kami', KAMI_LANDS = ['pf'];         // 神ハード。記録は「ある時だけの項目」なので、一律に埋める TIER_LANDS には入れない
+  const URA_OPEN_AT = 3, ONI_OPEN_AT = 2, KAMI_OPEN_AT = 2;   // ハードは、その国のふつうがこのステージまで開いたら。鬼は森のハードの、神は鬼ハードの、このステージをクリアしたら
+  // 記録に入れない所がある遊び方。record 段の成績・ちから・リベンジに入れるか ／ zukan 図鑑と印に入れるか（表に無い遊び方は、どちらも入れる）
+  const PARTLY = { oni: { record: false, zukan: true }, [KAMI]: { record: false, zukan: false } };
   const ONI_HALF_WINS = 3;   // 鬼でこの回数勝った相手は、次から経験値が半分（弱い相手をくり返して稼げないように）
   const newLast = () => ({ land: 'pf', run: null, back: '', towerFails: 0 });
   // 並びの先頭が既定ではない。既定は newState にある
@@ -161,7 +169,8 @@
   const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-  const isTier = (tier, land) => (own(TIER_LANDS, tier) || []).includes(land);
+  const isTier = (tier, land) => (tier === KAMI ? KAMI_LANDS : own(TIER_LANDS, tier) || []).includes(land);
+  const keeps = (mode, what) => !own(PARTLY, mode) || PARTLY[mode][what];
   // '__proto__' は代入すると項目でなく型の親が変わるので、名前として受けない
   const isKey = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max && v !== '__proto__';
   const clone = v => JSON.parse(JSON.stringify(v));
@@ -213,13 +222,16 @@
   // ハード・鬼の記録。newState には入れない: 最初のハード・鬼の出来事で作り、それまでは項目そのものが無い（読む時は tierStage などの口を通す）
   function newTiers(stageCount) {
     const out = { ura: {}, oni: {}, speedOni: {} };
-    for (const tier of Object.keys(TIER_LANDS)) for (const land of TIER_LANDS[tier]) {
-      const stages = {};
-      for (let s = 1; s <= stageCount; s++) stages[s] = { stars: 0, clears: 0, plays: 0 };
-      out[tier][land] = { stages };
-    }
+    for (const tier of Object.keys(TIER_LANDS)) for (const land of TIER_LANDS[tier]) out[tier][land] = newStages(stageCount);
     return out;
   }
+  function newStages(stageCount) {
+    const stages = {};
+    for (let s = 1; s <= stageCount; s++) stages[s] = { stars: 0, clears: 0, plays: 0 };
+    return { stages };
+  }
+  // 神の記録。最初の神の出来事で作り、それまでは tiers の中に項目そのものが無い。いつも tiers の最後に置く（並びが変わると、クラウド保存の指紋が変わる）
+  const newKami = stageCount => Object.fromEntries(KAMI_LANDS.map(land => [land, newStages(stageCount)]));
 
   function validateState(obj, deps) {
     const bad = newer => ({ ok: false, state: null, fatal: !newer, newer, fixed: [] });
@@ -367,30 +379,55 @@
     if (isObj(own(obj, 'tiers'))) {
       s.tiers = newTiers(STAGES);
       const inner = (o, key, where) => added(o, key, {}, () => child(o, key, where));
-      for (const tier of Object.keys(TIER_LANDS)) {
+      const readTier = (tier, landList) => {
         const lands = inner(obj.tiers, tier, 'tiers.');
-        for (const land of TIER_LANDS[tier]) {
+        for (const land of landList) {
           const at = `tiers.${tier}.${land}.`, stages = inner(inner(lands, land, `tiers.${tier}.`), 'stages', at);
           for (let i = 1; i <= STAGES; i++) {
             const st = inner(stages, String(i), at), w = at + i + '.', num = (k, max) => added(st, k, 0, () => count(st, k, 0, w, max));
             s.tiers[tier][land].stages[i] = { stars: num('stars', 3), clears: num('clears'), plays: num('plays') };
           }
         }
-      }
+      };
+      for (const tier of Object.keys(TIER_LANDS)) readTier(tier, TIER_LANDS[tier]);
       if (own(obj.tiers, 'speedOni') !== undefined) {
         s.tiers.speedOni = table(obj.tiers, 'speedOni', 'tiers.', k => isIndexKey(k, 0, RIVAL_COUNT - 1), (r, w) => {
           const num = k => added(r, k, 0, () => count(r, k, 0, w));
           return { wins: num('wins'), losses: num('losses') };
         });
       }
+      // 形がまるごと合わない時は、項目を作らない（0 で埋めると、控えから戻せなくなる）
+      if (isObj(own(obj.tiers, KAMI))) {
+        s.tiers[KAMI] = newKami(STAGES);
+        readTier(KAMI, KAMI_LANDS);
+      } else if (own(obj.tiers, KAMI) !== undefined) fixed.push('tiers.' + KAMI);
     } else if (own(obj, 'tiers') !== undefined) fixed.push('tiers');
     return { ok: true, state: s, fatal: false, newer: false, fixed };
   }
 
   // 前の版の窓は、知らない tiers を捨てて保存する。自分の持つ tiers を、同じ記録の続きにだけ戻す（混ぜない。やり直し・入れかえの後は saveId か経験値で外れる）
+  // tiers はあるが kami が無い物（ハード・鬼だけを知る版が保存した物）には、同じ条件で kami だけを戻す
   function keepTiers(incoming, mine) {
-    if (!isObj(incoming) || !isObj(mine) || own(incoming, 'tiers') !== undefined || !isObj(own(mine, 'tiers'))) return incoming;
-    return incoming.saveId === mine.saveId && incoming.xp >= mine.xp ? { ...incoming, tiers: clone(mine.tiers) } : incoming;
+    if (!isObj(incoming) || !isObj(mine) || !isObj(own(mine, 'tiers')) || incoming.saveId !== mine.saveId || !(incoming.xp >= mine.xp)) return incoming;
+    return own(incoming, 'tiers') === undefined ? { ...incoming, tiers: clone(mine.tiers) } : withKami(incoming, mine);
+  }
+  const hasKami = s => isObj(own(s, 'tiers')) && own(s.tiers, KAMI) !== undefined;
+  const withKami = (s, from) => (isObj(own(s, 'tiers')) && !hasKami(s) && hasKami(from) ? { ...s, tiers: { ...s.tiers, [KAMI]: clone(from.tiers[KAMI]) } } : s);
+  // 残っている物 list から戻す。1段目は keepTiers で戻せる物のうち経験値がいちばん多い物（同じなら前にある物）。それに kami が無ければ、2段目で kami だけを戻す
+  // 2段目で経験値が同じ時は、神を多く遊んだ物（届かなかった回は、経験値が増えないため）
+  function restoreTiers(state, list) {
+    const fill = (s, tie) => {
+      const [best] = list.filter(o => o && keepTiers(s, o) !== s).sort((a, b) => b.xp - a.xp || tie(b) - tie(a));
+      return best ? keepTiers(s, best) : s;
+    };
+    const first = own(state, 'tiers') === undefined ? fill(state, () => 0) : state;
+    return hasKami(first) ? first : fill(first, kamiPlays);
+  }
+  const kamiPlays = s => (hasKami(s) ? KAMI_LANDS.reduce((n, land) => n + Object.values(s.tiers[KAMI][land].stages).reduce((m, st) => m + st.plays, 0), 0) : 0);
+  // kami を知らない版が書いたクラウドの記録 state に、この端末の mine の kami を載せる（無いのは「やっていない」でなく「知らない」ため）
+  function carryKami(state, mine, deps) {
+    if (!hasKami(mine) || hasKami(state)) return state;
+    return withKami(isObj(own(state, 'tiers')) ? state : { ...state, tiers: newTiers(coreOf(deps).RULES.STAGES) }, mine);
   }
 
   // 直前に終えた回。国とステージは、地図の上の遊びだけにある
@@ -576,24 +613,24 @@
     answer(c, ev) {
       const { s, day, rewards } = c;
       const land = ev.land, first = ev.solvedBy === 'first', shown = ev.solvedBy === 'shown', review = ev.mode === 'review';
-      const tier = isTier(ev.mode, land), oni = ev.mode === 'oni';
+      const tier = isTier(ev.mode, land), record = keeps(ev.mode, 'record');
       if (!(tier || ANSWER_MODES.includes(ev.mode)) || !LANDS.includes(land) || !isInt(ev.d, 1, c.core.RULES.D_MAX) || !SOLVED.includes(ev.solvedBy)) return false;
-      const question = readQuestion(c.core, land, ev.q);
-      if (!question && (review || !first)) return false;
+      const question = record ? readQuestion(c.core, land, ev.q) : null;   // 記録に入れない遊び方は、問題の形を見ない
+      if (record && !question && (review || !first)) return false;
 
       const hard = ev.mode === 'ura' || (review && s.review.some(r => r.id === question.id && r.tier === 'ura'));
       day.solved += 1;
       if (first) day.first += 1;
-      if (!oni) {   // 鬼の数は、いちばん上の段よりむずかしい。段の成績に混ぜない
+      if (record) {   // 鬼と神は、いちばん上の段よりむずかしい。段の成績に混ぜない
         const stat = own(s.stats[land], ev.d) || (s.stats[land][ev.d] = { n: 0, first: 0 });
         stat.n += 1;
         if (first) stat.first += 1;
       }
       if (ev.mode !== 'chest' && !tier && !hard) s.rating[land] = c.core.updateRating(s.rating[land], first, ev.d);
 
-      if (!first && !oni) putReview(s, land, question, c.today, hard);
+      if (!first && record) putReview(s, land, question, c.today, hard);
       else if (first && review) stepReview(s, question.id, c.today, rewards);
-      if (!shown) {   // 解き方を見せて次へ進んだ問題では、図鑑も印も進めない
+      if (!shown && keeps(ev.mode, 'zukan')) {   // 解き方を見せて次へ進んだ問題では、図鑑も印も進めない
         takePrimes(c, ev);
         const marks = isObj(ev.marks) ? ev.marks : {};
         for (const m of MARKS) if (marks[m]) {
@@ -781,23 +818,29 @@
   function tiersOf(c) {
     return c.s.tiers || (c.s.tiers = newTiers(c.core.RULES.STAGES));
   }
+  function tierIn(c, tier) {
+    const tiers = tiersOf(c);
+    if (tier === KAMI && !hasKami(c.s)) tiers[KAMI] = newKami(c.core.RULES.STAGES);
+    return tiers[tier];
+  }
   function endTier(c, ev, cleared) {
     const { s, day, rewards } = c, { mode: tier, land, stage } = ev;
     if (!isInt(stage, 1, c.core.RULES.STAGES)) return false;
     endPlay(c, ev, true);
-    const st = tiersOf(c)[tier][land].stages[stage];
+    const st = tierIn(c, tier)[land].stages[stage];
     st.plays += 1;
     if (cleared) {
       giveXp(c, xpTotal(ev));
       if (!day.lands.includes(land)) day.lands.push(land);
       const stars = Math.max(1, amount(ev.stars, 3)), newThree = stars === 3 && st.stars < 3;
-      const open = tierOpen(s, tier, land), oni = tierOpen(s, 'oni', 'pf');
+      const open = tierOpen(s, tier, land), oni = tierOpen(s, 'oni', 'pf'), kami = tierOpen(s, KAMI, 'pf');
       st.clears += 1;
       st.stars = Math.max(st.stars, stars);
       rewards.push({ type: 'stars', tier, land, stage, stars, best: st.stars });
       const next = tierOpen(s, tier, land);
       if (next > open) rewards.push({ type: 'unlock', what: `${tier}Stage`, land, stage: next });
       if (!oni && tier === 'ura' && tierOpen(s, 'oni', 'pf')) rewards.push({ type: 'unlock', what: 'oni', land: 'pf' });
+      if (!kami && tier === 'oni' && tierOpen(s, KAMI, 'pf')) rewards.push({ type: 'unlock', what: KAMI, land: 'pf' });
       questAdd(c, 'stage2');
       if (newThree) questAdd(c, 'star3');
     }
@@ -818,21 +861,22 @@
     return true;
   }
 
-  // ハード・鬼の記録を読む口。tiers の無い記録では、まだ何もしていない値を返す
+  // ハード・鬼・神の記録を読む口。tiers や kami の無い記録では、まだ何もしていない値を返す
+  const stagesIn = (state, tier, land) => (isTier(tier, land) && state.tiers && state.tiers[tier] ? state.tiers[tier][land].stages : {});
   function tierStage(state, tier, land, stage) {
-    const st = isTier(tier, land) && state.tiers ? own(state.tiers[tier][land].stages, stage) : null;
+    const st = own(stagesIn(state, tier, land), stage);
     return st ? { ...st } : { stars: 0, clears: 0, plays: 0 };
   }
   // クリアしたいちばん大きい番号（まだなら 0）
   function tierTop(state, tier, land) {
-    if (!isTier(tier, land) || !state.tiers) return 0;
-    const { stages } = state.tiers[tier][land];
+    const stages = stagesIn(state, tier, land);
     return Math.max(0, ...Object.keys(stages).filter(i => stages[i].clears > 0).map(Number));
   }
   // どのステージまで開いているか（0 は閉じている）。記録に持たず、いつもここで決める
   function tierOpen(state, tier, land) {
     if (!isTier(tier, land)) return 0;
-    const top = tierTop(state, tier, land), first = tier === 'ura' ? state.lands[land].open >= URA_OPEN_AT : tierTop(state, 'ura', 'pf') >= ONI_OPEN_AT;
+    const top = tierTop(state, tier, land);
+    const first = { ura: () => state.lands[land].open >= URA_OPEN_AT, oni: () => tierTop(state, 'ura', 'pf') >= ONI_OPEN_AT, [KAMI]: () => tierTop(state, 'oni', 'pf') >= KAMI_OPEN_AT }[tier]();
     return top > 0 ? Math.min(top + 1, Object.keys(state.lands[land].stages).length) : first ? 1 : 0;
   }
   function speedOniOf(state, i) {
@@ -840,11 +884,11 @@
     return { open: Boolean(normal && normal.wins > 0), wins: rec ? rec.wins : 0, losses: rec ? rec.losses : 0 };
   }
   function tiersView(state) {
-    const view = tier => Object.fromEntries(TIER_LANDS[tier].map(land => {
+    const view = tier => Object.fromEntries((tier === KAMI ? KAMI_LANDS : TIER_LANDS[tier]).map(land => {
       const list = Object.keys(state.lands[land].stages).map(i => tierStage(state, tier, land, i)), sum = k => list.reduce((n, st) => n + st[k], 0);
       return [land, { open: tierOpen(state, tier, land), stars: sum('stars'), starsMax: list.length * 3, cleared: list.filter(st => st.clears > 0).length, clears: sum('clears'), plays: sum('plays') }];
     }));
-    return { ura: view('ura'), oni: view('oni'), speedOni: Array.from({ length: RIVAL_COUNT }, (_, i) => speedOniOf(state, i)) };
+    return { ura: view('ura'), oni: view('oni'), speedOni: Array.from({ length: RIVAL_COUNT }, (_, i) => speedOniOf(state, i)), kami: view(KAMI) };
   }
 
   function applyEvent(state, ev, now, deps) {
@@ -998,7 +1042,7 @@
 
   const api = {
     newState, validateState, dayKey, addDays, dayDiff, applyEvent,
-    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, tierStage, tierOpen, speedOniOf, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, ONI_HALF_WINS
+    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, restoreTiers, carryKami, tierStage, tierOpen, speedOniOf, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ONI_HALF_WINS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_STATE = api;
