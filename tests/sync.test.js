@@ -854,7 +854,7 @@ test('token・size・state・older・newer・bad は、止めて自動では送�
   const cloudIs = (more, text) => w => { w.row = G.pack_({ ...w.cur(), ...more, ...(text && { text: text(w.state()) }) }, 'x'); };
   const cases = [
     ['token', w => { w.token = 'betsu-no-aikotoba-0123456789'; }], ['size', refuse('size')], ['rejected', refuse('state')], ['rejected', refuse('action')], ['newer', refuse('older')],
-    ['newer', cloudIs({ shape: 2 })], ['bad', cloudIs({}, s => JSON.stringify({ ...s, xp: 'x' }))], ['broken', w => { w.row = [...w.row.slice(0, 7), '_{']; }]
+    ['newer', cloudIs({ shape: SYNC.SHAPE + 1 })], ['bad', cloudIs({}, s => JSON.stringify({ ...s, xp: 'x' }))], ['broken', w => { w.row = [...w.row.slice(0, 7), '_{']; }]
   ];
   for (const [kind, spoil] of cases) {
     const { w, a } = await pair();

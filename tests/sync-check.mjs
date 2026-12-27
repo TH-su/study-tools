@@ -70,8 +70,8 @@ const earn = p => p.page.evaluate(() => window.ADV_APP.commit({ type: 'runEnd', 
 // もう1台が、クラウドの続きから1回ぶん進めて書いた事にする。進んだ後の経験値を返す（指紋と送る形は、開いている画面の本物の部品で作る）
 async function elsewhere(p, cloud) {
   const next = STATE.applyEvent(cloud.state, { eid: `hoka:${cloud.cur.rev}`, type: 'runEnd', mode: 'stage', land: 'pf', stage: 1, cleared: true, stars: 2, xp: { first: 100, retry: 0, bonus: 0, total: 100 }, firstCount: 5, comboMax: 5, ms: 60000 }, now).state;
-  const made = await p.page.evaluate(s => ({ fp: window.ADV_SYNC.fingerprint(s), state: window.ADV_SYNC.payload(s) }), next);
-  cloud.cur = gas.api.judge_(cloud.cur, { t: TOKEN, action: 'write', base: cloud.cur.rev, by: 'hoka', shape: 1, ...made }, TOKEN).next;
+  const made = await p.page.evaluate(s => ({ fp: window.ADV_SYNC.fingerprint(s), state: window.ADV_SYNC.payload(s), shape: window.ADV_SYNC.SHAPE }), next);
+  cloud.cur = gas.api.judge_(cloud.cur, { t: TOKEN, action: 'write', base: cloud.cur.rev, by: 'hoka', ...made }, TOKEN).next;
   return next.xp;
 }
 // 画面を隠す・出す（出す時に、隠れていた長さを決める）
