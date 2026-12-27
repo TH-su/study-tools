@@ -346,7 +346,8 @@ test('出題: 神と絶対神は、同じ種なら同じ式の列。直前と同
 });
 
 /* ---------- 相手の手 ---------- */
-test('相手: 考え終わる時刻は式ごとに1つで、その前には打たない（人が先に取っても・おてつきをしても）。何も起きなければ、ちょうどその時刻に打つ', () => {
+test('相手: 考え終わる時刻は式ごとに1つで、その前には打たない（絶対神は人が先に取っても最後まで・神は1こ目が取られるまで）。おてつきはしない', () => {
+  const early = { kami: 0, zettai: 0 };
   everyDuel(8, (strength, rival, seed) => {
     const alone = new Duel(strength, rival, seed).begin(), { readyAt } = alone.s.kami, think = SPEED.speedThinkMs(rival, alone.s.kami.kind), spread = SPEED.RIVALS[rival].jitter / 2;
     assert.ok(Math.abs(readyAt - alone.t - think) <= think * spread + 1, `${readyAt - alone.t} ${think}`);
@@ -354,10 +355,24 @@ test('相手: 考え終わる時刻は式ごとに1つで、その前には打�
     assert.ok(alone.plan.at >= readyAt - 1);
     const d = new Duel(strength, rival, seed).play(someone(900));
     for (const { from, ev, to, t } of d.log) {
-      if (ev.who === 'cpu' && from.phase === 'play') assert.ok(t >= from.kami.readyAt - 1, `${t} ${from.kami.readyAt}`);
+      if (ev.who === 'cpu' && from.phase === 'play' && t < from.kami.readyAt - 1) {
+        assert.ok(strength === 'kami' && from.lastTake !== null, `${strength} ${t} ${from.kami.readyAt}`);
+        early[strength]++;
+      }
       if (to.questionNo === from.questionNo && from.kami.readyAt !== null && ev.type !== 'resume') assert.equal(to.kami.readyAt, from.kami.readyAt, '途中で決め直さない');
     }
     assert.ok(!d.fx.some(f => f.type === 'miss' && f.who === 'cpu'), 'おてつきをしない');
+  });
+  assert.ok(early.kami >= 20 && early.zettai === 0, JSON.stringify(early));
+});
+
+test('相手: 人が考え終わる前に1こ取ると、神はすぐ鬼とまったく同じ手になり、絶対神は考え終わる時刻まで待つ', () => {
+  everyDuel(8, (strength, rival, seed) => {
+    const d = new Duel(strength, rival, seed).begin(), { readyAt } = d.s.kami;
+    d.mine(100);
+    const { kami, ...oni } = { ...viaJson(d.s), strength: 'oni' };
+    if (strength === 'kami') assert.deepEqual(SPEED.speedCpuPlan(d.s), SPEED.speedCpuPlan(oni));
+    else assert.ok(Math.abs(d.plan.at - readyAt) <= 1, `${d.plan.at} ${readyAt}`);
   });
 });
 

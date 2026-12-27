@@ -67,7 +67,8 @@
 //   手かげん（hard・oni では無し）は、コンピュータが3こ以上リードで 1.15、5こ以上で 1.3
 //   素数の倍率は、いちばん小さい割れる素数が 2・5 → 0.7／3 → 1.0／7 → 1.8／11 → 2.2／13以上 → 2.6。
 //   残りが素数の時は 2.6（ただし残りが 2・3・5・7 なら、その素数の倍率のまま）
-//   神・絶対神も、おてつき・手かげんなしで、ばらつきは鬼と同じ。式が出た時に考え終わる時刻を1つ決め（KAMI_THINK × 種類の重さ × ばらつき）、人が先に取っても、それまでは打たない
+//   神・絶対神も、おてつき・手かげんなしで、ばらつきは鬼と同じ。式が出た時に考え終わる時刻を1つ決め（KAMI_THINK × 種類の重さ × ばらつき）、残りの数が見えないうちは、人が先に取っても、それまでは打たない
+//     神は、1こ取られて残りが見えたら、その時刻を待たずに鬼と同じ速さで打つ（待つと、1こ当てた人がその間に取り放題になる）。絶対神は最後まで待つ
 //     2こ目からは、神は鬼と同じ反応、絶対神は ZETTAI_NEXT × ばらつき（素数の重さで変えない）
 //   delay は state の最後の出来事の時刻からの ms。speedStep のすぐ後に呼ぶ。打つ手が無い時（play 以外・solo）は null＝何も予約しない
 //
@@ -604,8 +605,8 @@
     const weight = blind ? 1 : prime && p > EASY_PRIME_MAX ? HARD_WEIGHT : FACTOR_WEIGHT[p] || HARD_WEIGHT;
     const wobble = 1 + (rng() * 2 - 1) * rival.jitter;
     const reaction = Math.max(MIN_REACTION_MS, rival.base * weight * STRENGTH[s.strength] * mercy(s) * wobble);
-    // 人が先に取った時も、考え終わるまでは打たない
-    const moveAt = Math.max(s.cpuFrom + reaction, withFormula(s) ? s.kami.readyAt : -Infinity);
+    // 残りの数が見えないうちは、人が先に取った時も、考え終わるまでは打たない。神で残りが見えた後は、鬼と同じ
+    const moveAt = Math.max(s.cpuFrom + reaction, isOpen(s) ? -Infinity : s.kami.readyAt);
     const right = prime ? { type: 'declare' } : { type: 'tap', p };
     return {
       delay: Math.max(MIN_REACTION_MS, Math.round(moveAt - s.t)),
