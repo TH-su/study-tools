@@ -11,6 +11,7 @@
 // KAMI_THINK[0..7] / ZETTAI_NEXT[0..7]  神・絶対神の相手が最初の手を打つまでの ms（× 式の種類の重さ）／ 絶対神の相手の2こ目からの ms
 //
 // ■ 神（'kami'）と絶対神（'zettai'）。対戦（vs）だけ。ひとりに渡しても、今までの数が出る
+//   キーは、1・2人目も 6つ（2〜13）になる。3人目からは、ほかの強さと同じ。画面は、相手の番号からキーの数を決めず、speedView の keys を読む
 //   数は、かけ算・二乗の差などの「式のすがた」で出る。出る式は2つの強さで同じ（同じ相手・同じ種なら同じ列）。神は、その式でだれかが1こ取ると残りの数が見える。絶対神は最後まで見えない
 //   数と残り（n・rem）は、見せてよくなるまで、view にも fx にも出さない（null）。画面は state を直に読まず、speedView と fx だけを読む
 //   show  式のかけらの並び [{t:'num',v}・{t:'op',v:'×'|'＋'|'−'}・{t:'sq'}（前の数の右上の小さい 2）]。画面は、この順に組み立てる
@@ -18,7 +19,7 @@
 //   parts 途中の分け方 [[47,49]] のような並び（分けた順。素数まで分け切った段は factors と同じなので入れない。無い時は []）     factors 素数の並び（小さい順）
 //   式の「正体」（n・parts・factors）が出るのは、数を割り切った時の fx clear と、対戦が終わった後の speedResult の list だけ
 // speedFormulas(rival) → その相手に出る式の全部 [{show, kind, n, parts, factors, chance（出る割合）}]（試験と難しさの表のための口。画面は使わない）
-// speedShowText(show) → 式の文字 '48²−1'（生き物の絵の種など）     speedThinkMs(rival, kind) → 相手の考える時間（ばらつきの前）
+// speedShowText(show) → 式の文字 '48²−1'（生き物の絵の種など）     speedThinkMs(rival, kind, strength) → 相手の考える時間（ばらつきの前）。くりかえしの式だけ、神と絶対神で違う。式で出す強さでなければ RangeError
 // speedPenalty(strength) → その強さの対戦の、おてつきの罰 {restMs 休みの長さ, give 相手にわたる こ数}。神・絶対神は give が 2、ほかの強さと ひとりは FREEZE_MS と MISS_GIFT のまま。画面の説明・氷・数の動きは、これを読む
 // speedBook(rival) → 神のわざ（見ぬき方の書）。その相手に出る種類だけ [{kind, title, lines:[文…], examples:[{show, n}]}]。例と同じ数になる式は、対戦に出ない
 //   外へ渡す show・taken・parts・factors は写し。書き換えても、出題と state は変わらない（speedFormulas の中身は凍っている）
@@ -30,6 +31,7 @@
 //                    自分が0この時は、0のまま相手だけ＋1。ひとりの時は、自分の1こが減るだけ（0より下がらない）
 //   MISS_GIFT        おてつき1回で動くこ数（いつも 1。神・絶対神の対戦だけは speedPenalty の give）。画面の説明の文が読む。絵は1こずつ動く前提
 //   GRACE_MS         相手が取って数が変わってからこの間は、「前の数なら正しかった手」を見のがす。自分で取った直後は見のがさない
+//                    神・絶対神では、この間に相手と同じ素数を押した手は、今の数で割れても点にしない（罰なしで「もう1回割れるか」を試せないように）
 //   DOUBLE_TAP_MS    自分で取ってからこの間（ちょうどを含む）の同じキーは、今の数で正しくても、点にも罰にもしない（指のふるえ・二重の反応よけ）
 // 出る数には、同じ素数で3回以上続けて割れる数（8・24・54 など）は無い。7・8人目（ひとりの段7・8）は core の問題から、左のキーから順に押すだけで得をする数（36・60 など）も除いて出す
 // 1〜6人目（ひとりの段1〜6）は、EVEN_MIX の割合で出す（キーと「素数だ！」を決まった順に押すだけでは勝てない）
@@ -62,7 +64,7 @@
 //                                                 自分の n こが減った（0この時は 0）。相手が10こになった時と延長の間は、止まらずに done が続く（pause は出ない）
 //   {type:'pause'} / {type:'resume'}              resume のすぐ後に count（2・1）が続く
 //   {type:'done'}                                 終わり。中身は speedResult で読む
-//   罰なしで捨てた手（古い番号・相手が取って 250ms の間の「前の数なら正しかった手」・自分で取って 80ms の間の同じキー・おてつきの間）は fx を出さない
+//   罰なしで捨てた手（古い番号・相手が取って 250ms の間の「前の数なら正しかった手」（神・絶対神では、同じ素数なら今の数で正しい手も）・自分で取って 80ms の間の同じキー・おてつきの間）は fx を出さない
 //
 // speedCpuPlan(state, deps?) → {delay, action:{type:'tap',p}|{type:'declare'}, step} | null
 //   反応 ＝ 基準ms × 素数の倍率 × 強さ（easy 1.3・normal 1.0・hard 0.8）× 手かげん × ばらつき（最小 350ms）
@@ -153,6 +155,9 @@
   const EVEN_BANDS = Object.freeze([{ cap: 100, use: 7 }, { cap: 200, use: 7 }, { cap: 400, use: 11 }, { cap: 400, use: 13 }, { cap: 700, use: 13 }, { cap: 1000, use: 17 }].map(Object.freeze));
   const REDRAW_MAX = 200;    // 出さない数に当たった時の引き直しの上限
 
+  // 神・絶対神のキーは、どの相手も この段（6つ・2〜13）より少なくしない。キーが 4つ・5つだと、式を見ずに1こ当てるだけで、残りを見た目で取り切れる
+  const FORMULA_KEY_D = 4;
+
   // 読み込む順番に縛られないよう、core は呼ばれた時に探す
   function core(deps) {
     if (deps) return deps;
@@ -181,6 +186,8 @@
   function needRival(i) {
     if (!Number.isInteger(i) || !RIVALS[i]) throw new RangeError(`相手の番号か段が正しくない: ${i}`);
   }
+  // その相手との対戦（ひとりの段）に並ぶキー。formula は、式で出す強さか
+  const keysFor = (rival, formula, C) => C.pfKeysFor(formula ? Math.max(FORMULA_KEY_D, RIVALS[rival].dMax) : RIVALS[rival].dMax);
   function speedInit(opts, deps) {
     const { mode, seed, strength = 'normal' } = opts;
     if (mode !== 'vs' && mode !== 'solo') throw new RangeError(`mode が正しくない: ${mode}`);
@@ -190,7 +197,7 @@
     if (!Number.isInteger(seed)) throw new RangeError(`seed が整数でない: ${seed}`);
     const formula = withFormula({ mode, strength });
     if (formula && core(deps).ownNumbers) throw new RangeError('ownNumbers は、式で出す強さ（神・絶対神）では使えない');
-    const keys = core(deps).pfKeysFor(RIVALS[rival].dMax).slice();
+    const keys = keysFor(rival, formula, core(deps)).slice();
     if (formula) formulaPool(rival, keys, core(deps));   // 作るのに時間がかかる物を、秒読みの前に済ませる
     return {
       mode, rival, strength, seed,
@@ -297,7 +304,7 @@
     const a = n / unit;
     return { form, show: [num(n)], n, parts: a === 1 ? [] : [[a, unit], ...(more ? [[a, ...more]] : [])] };
   }));
-  // 式の種類。weight は考える時間の重さ、make は {show, n, parts（途中の分け方を、分けた順に。素数まで分けた物は入れない）} の全部
+  // 式の種類。weight は考える時間の重さ（強さで違う物は、強さごと）、make は {show, n, parts（途中の分け方を、分けた順に。素数まで分けた物は入れない）} の全部
   const KINDS = {
     product: { weight: 0.8, make: () => upTo(12, 99).flatMap(a => upTo(12, a).map(b => ({ show: [num(a), op('×'), num(b)], n: a * b, parts: [] }))) },
     bundle: {
@@ -307,9 +314,10 @@
     },
     sq1: { weight: 0.9, make: () => upTo(12, 120).map(a => ({ show: [num(a), SQ, op('−'), num(1)], n: a * a - 1, parts: [[a - 1, a + 1]] })) },
     sqdiff: { weight: 1, make: () => upTo(16, 120).flatMap(a => upTo(2, 12).map(b => ({ show: [num(a), SQ, op('−'), num(b), SQ], n: a * a - b * b, parts: [[a - b, a + b]] }))) },
-    // くりかえしは、割る数がそのまま見えている。考える時間を長くすると、わざを知らずにただ割る人が、鬼より勝ちやすくなる
-    repeat: { weight: 0.28, make: repeats({ AAA: [111], ABAB: [101], ABBA: [11], AABB: [11] }) },
-    repeat6: { weight: 0.25, make: repeats({ ABCABC: [1001, [7, 11, 13]], ABABAB: [10101, [3, 7, 13, 37]] }) }
+    // くりかえしは、割る数がそのまま見えている。神は残りも見えるので、考える時間を長くすると、わざを知らずにただ割る人が、鬼より勝ちやすくなる。
+    // 絶対神は残りを頭で追うので、ただ割る人は勝てない。神と同じ短さだと、わざが分かる人も間に合わない
+    repeat: { weight: { kami: 0.28, zettai: 0.7 }, make: repeats({ AAA: [111], ABAB: [101], ABBA: [11], AABB: [11] }) },
+    repeat6: { weight: { kami: 0.25, zettai: 0.7 }, make: repeats({ ABCABC: [1001, [7, 11, 13]], ABABAB: [10101, [3, 7, 13, 37]] }) }
   };
   // 相手ごとの、式の出し方。式を見ずに決まった順で押すと、おてつきで負けるように決めた（勝率は tests/speed-kami-rates.mjs、割合は speed-kami.test.js で確かめる）
   //   kinds 種類ごとの割合（'種類/形' は、その形だけ。形どうしの割合は、下の上限に合わせて動く）。1つの種類だけだと決まった素数を押すだけで取れるので、形が似ていて割れる素数のちがう物を混ぜる
@@ -317,14 +325,12 @@
   //   hit ある素数で割れる式の割合の上限 ／ again その素数で割れる式のうち、同じ素数でもう1回割れる物の割合の上限。どちらも、書いていない素数は rest
   //     （2 と 5 は、下の1けたを見るだけで分かるので少なくする。二乗の差は、2 で割れれば必ず2回割れるので、その 2 の again だけは守れない）
   //   tail どの式にも、キーに無い素数を1つ入れる
-  // 1人目はキーが 4つしか無く、どの式もキーの素数を2つくらい含むので、割れる率はほかの相手と同じ所まで下げられない。
-  // かわりに、同じ素数が続くことと、2こ目で終わりになることを減らし、7 を多くする（7 が残っているかを見ないと「素数だ！」で外れる）。
-  // この組にすると、当たり外れの場合分けを全部覚えた人（式は見ない）でも、勝率が 5% をこえない
+  // 1・2人目は、どのキーも同じくらい外れるようにする（多い素数があると、それを1こ当てて、残りを見た目だけで取り切れる）。2人目は、6この式が作れないので、その分は 3〜5こに回る
   const SIZES = { 3: 0.5, 4: 0.35, 5: 0.12, 6: 0.03 };
   const MIXED = { sizes: SIZES, hit: { 2: 0.2, 5: 0.2, rest: 0.36 }, again: { rest: 0.3 }, kinds: { product: 1, bundle: 1, sq1: 1, sqdiff: 1, 'repeat/AAA': 0.1, 'repeat/ABAB': 0.5, 'repeat/ABBA': 0.4, 'repeat6/ABCABC': 0.8, 'repeat6/ABABAB': 0.2 } };
   const FORMULAS = [
-    { sizes: { 3: 0.4, 4: 0.35, 5: 0.2, 6: 0.05 }, hit: { 2: 0.5, 3: 0.55, 5: 0.5, 7: 0.8 }, again: { 7: 0.5, rest: 0.25 }, tail: true, kinds: { product: 1 } },
-    { sizes: SIZES, hit: { 2: 0.35, 5: 0.35, rest: 0.48 }, again: { rest: 0.35 }, kinds: { bundle: 1 } },
+    { sizes: SIZES, hit: { rest: 0.38 }, again: { rest: 0.3 }, tail: true, kinds: { product: 1 } },
+    { sizes: SIZES, hit: { rest: 0.38 }, again: { rest: 0.3 }, tail: true, kinds: { bundle: 1 } },
     { sizes: SIZES, hit: { 2: 0.25, 5: 0.25, rest: 0.42 }, again: { rest: 0.3 }, kinds: { sq1: 0.4, sqdiff: 0.6 } },
     { sizes: SIZES, hit: { 2: 0.25, 5: 0.25, rest: 0.4 }, again: { rest: 0.3 }, kinds: { sqdiff: 0.8, sq1: 0.2 } },
     { sizes: { 3: 0.7, 4: 0.25, 5: 0.04, 6: 0.01 }, hit: { 2: 0.2, 5: 0.2, rest: 0.42 }, again: { rest: 0.3 }, kinds: { 'repeat/AAA': 0.1, 'repeat/ABAB': 0.5, 'repeat/ABBA': 0.2, 'repeat/AABB': 0.2 } },
@@ -408,7 +414,7 @@
   }
   function speedFormulas(rival, deps) {
     needRival(rival);
-    const C = core(deps), { list, weights, total } = formulaPool(rival, C.pfKeysFor(RIVALS[rival].dMax), C);
+    const C = core(deps), { list, weights, total } = formulaPool(rival, keysFor(rival, true, C), C);
     return list.map((f, i) => ({ ...f, chance: weights[i] / total }));
   }
   // 神のわざ（見ぬき方の書）。examples は文に出る例で、同じ数になる式は対戦に出さない
@@ -530,6 +536,7 @@
     if (ev.type === 'tap' && !s.keys.includes(ev.p)) return passed();
     const last = s.lastTake, since = s.t - s.stepAt;
     if (last && last.who === ev.who && ev.type === 'tap' && ev.p === last.p && since <= DOUBLE_TAP_MS) return passed();
+    if (s.kami && last && last.who !== ev.who && ev.type === 'tap' && ev.p === last.p && since < GRACE_MS) return passed();   // 相手と同じ素数を、罰なしで試させない
     if (isRight(ev, s.rem, C)) return takeShard(s, fx, ev, ev.type === 'tap' ? ev.p : s.rem);
     // 相手が取ったのと入れちがいに押した手（前の数なら正しかった手）だけは見のがす
     if (last && last.who !== ev.who && since < GRACE_MS && isRight(ev, last.from, C)) return passed();
@@ -630,11 +637,15 @@
     if (!own(UPPER, s.strength)) return rival;
     return { base: UPPER[s.strength].pace[s.rival], jitter: rival.jitter / 2, miss: 0 };
   }
-  const speedThinkMs = (rival, kind) => KAMI_THINK[rival] * KINDS[kind].weight;
+  function speedThinkMs(rival, kind, strength) {
+    if (!withFormula({ mode: 'vs', strength })) throw new RangeError(`式で出す強さではない: ${strength}`);   // 渡し忘れを、短い時間のまま通さない
+    const { weight } = KINDS[kind];
+    return KAMI_THINK[rival] * (typeof weight === 'number' ? weight : weight[strength]);
+  }
   // 式が出てから、考え終わるまでの ms。式の番号だけで決め、手番の数では変わらない
   function thinkTime(s, kind, C) {
     const rng = rngFor(s.seed, THINK, s.questionNo, C);
-    return speedThinkMs(s.rival, kind) * (1 + (rng() * 2 - 1) * opponentOf(s).jitter);
+    return speedThinkMs(s.rival, kind, s.strength) * (1 + (rng() * 2 - 1) * opponentOf(s).jitter);
   }
   function speedCpuPlan(s, deps) {
     if (s.mode !== 'vs' || s.phase !== 'play') return null;

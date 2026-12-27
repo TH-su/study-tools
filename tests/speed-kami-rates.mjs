@@ -39,7 +39,7 @@ const perFormula = make => {
 // 見ぬく人: 式を見て、割れる素数が全部分かる。考える時間も次の手も、相手の k 倍の時間（おてつきなし）
 // floor は、最初の手がこの ms より速くならない人（式を読んで見ぬくのに、人ならかかる時間。相手の時間に合わせて速くなるだけの型では、人に無理な速さの相手を見つけられない）
 const seer = (k, floor = 0) => perFormula((s0, rng0) => {
-  const ready = s0.t + Math.max(floor, Math.max(floor, SPEED.speedThinkMs(s0.rival, s0.kami.kind) * k) * wobble(rng0));
+  const ready = s0.t + Math.max(floor, Math.max(floor, SPEED.speedThinkMs(s0.rival, s0.kami.kind, s0.strength) * k) * wobble(rng0));
   return (s, missed, rng) => {
     if (remShown(s)) return [SPEED.ONI_BASE[s.rival] * k * weightOf(s.rem) * wobble(rng), rightMove(s)];
     return [Math.max(fromNow(s, ready), s.lastTake ? SPEED.ZETTAI_NEXT[s.rival] * k * wobble(rng) : 0), rightMove(s)];

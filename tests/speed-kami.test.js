@@ -135,13 +135,15 @@ test('前の版と同じ: ひとりは、強さに神・絶対神を渡しても
 
 /* ---------- 出る式 ---------- */
 const KINDS_OF = [['product'], ['bundle'], ['sq1', 'sqdiff'], ['sq1', 'sqdiff'], ['repeat'], ['repeat', 'repeat6'], ...Array(2).fill(['bundle', 'product', 'repeat', 'repeat6', 'sq1', 'sqdiff'])];
-const POOL_SIZE = [922, 5901, 378, 378, 125, 445, 9324, 9400];
+const KEY_COUNT = [6, 6, 6, 6, 8, 8, 9, 10];   // 神・絶対神の対戦に並ぶキーの数（設計の値）。1・2人目も 6つ
+const keysOf = rival => CORE.pfKeysFor(12).slice(0, KEY_COUNT[rival]);
+const POOL_SIZE = [1181, 3563, 378, 378, 125, 445, 9324, 9400];
 // 種類ごとの式の形
 const LOOKS = { product: /^\d+×\d+$/, bundle: /^(\d+)×\d+[＋−]\1×\d+$/, sq1: /^\d+²−1$/, sqdiff: /^\d+²−\d+²$/, repeat: /^\d{3,4}$/, repeat6: /^\d{6}$/ };
 
 test('式: 出る式の全部が、設計の決まりを守る（値・素数の並び・途中の分け方・かけらの数・長さ・書の例を出さない）', () => {
   for (const rival of RIVALS) {
-    const list = SPEED.speedFormulas(rival), keys = CORE.pfKeysFor(SPEED.RIVALS[rival].dMax), shown = SPEED.speedBook(rival).flatMap(b => b.examples.map(x => x.n));
+    const list = SPEED.speedFormulas(rival), keys = keysOf(rival), shown = SPEED.speedBook(rival).flatMap(b => b.examples.map(x => x.n));
     assert.equal(list.length, POOL_SIZE[rival], `${rival + 1}人目の式の数`);
     assert.deepEqual([...new Set(list.map(f => f.kind))].sort(), KINDS_OF[rival]);
     assert.equal(new Set(list.map(f => SPEED.speedShowText(f.show))).size, list.length, '同じ式が2つ無い');
@@ -170,13 +172,14 @@ test('式: 出る式の全部が、設計の決まりを守る（値・素数の
 // 設計で決めた割合（%）。部品の表から読まず、ここに直に書く。変える時は、難しさの表（speed-kami-rates.mjs）を回し直して決める
 //   kinds 種類 ／ sizes かけらが 3・4・5・6こ。3この割合が、2こ取られた後の「素数だ！」が当たる率になる
 //   hit その素数で割れる式の上限 ／ again その素数で割れる式のうち、もう1回割れる物の上限。[2, 3, 5, 7以上] の順
-// 1人目だけは、どの式もキー（2・3・5・7）の素数を2つくらい含むので、ほかの相手の上限（2・5 は 35、ほかは 48）を守れない。7 を多くするのは、
-// 「7 が残っているか」を見ないと「素数だ！」で外れるようにするため。キーが 4つだけだと、当たり外れの場合分けを全部覚えた人（式は見ない）が
-// 勝ちやすく、7 が 75% の組では 7% まで上がったので、その人も線（5%）の内に入る組にした。3・4人目の 2 の again は、二乗の差が 2 で割れれば必ず2回割れるので 100
+// 1・2人目は、どのキーも同じ 38。前の版はキーが 4つ・5つで、1人目は 7 が 71% の式で割れた。7 を1こ当てれば、残りを見た目だけで取り切れて（神 1人目に 36%）、
+// わり算の速さが相手と同じ人も 43% 勝てた。割合だけでは閉じないので、設計を「キーを6つにして、どの素数も同じくらい外れる」に変えた
+// 2人目は、キーに無い素数（17以上）を必ず入れると、6この式が1つも作れない（いちばん小さい物が 2×2×3×3×5×17 ＝ 3060 で、くくる式の上限 99×23 をこえる）。その 3% は 3〜5こに回る
+// 3・4人目の 2 の again は、二乗の差が 2 で割れれば必ず2回割れるので 100
 const MIX = { kinds: { product: 100 / 6, bundle: 100 / 6, sq1: 100 / 6, sqdiff: 100 / 6, repeat: 100 / 6, repeat6: 100 / 6 }, sizes: [50, 35, 12, 3], hit: [20, 36, 20, 36], again: [30, 30, 30, 30] };
 const DESIGN = [
-  { kinds: { product: 100 }, sizes: [40, 35, 20, 5], hit: [50, 55, 50, 80], again: [25, 25, 25, 50] },
-  { kinds: { bundle: 100 }, sizes: [50, 35, 12, 3], hit: [35, 48, 35, 48], again: [35, 35, 35, 35] },
+  { kinds: { product: 100 }, sizes: [50, 35, 12, 3], hit: [38, 38, 38, 38], again: [30, 30, 30, 30] },
+  { kinds: { bundle: 100 }, sizes: [52.7, 35.4, 11.9, 0], hit: [38, 38, 38, 38], again: [30, 30, 30, 30] },
   { kinds: { sq1: 40, sqdiff: 60 }, sizes: [50, 35, 12, 3], hit: [25, 42, 25, 42], again: [100, 30, 30, 30] },
   { kinds: { sq1: 20, sqdiff: 80 }, sizes: [50, 35, 12, 3], hit: [25, 40, 25, 40], again: [100, 30, 30, 30] },
   { kinds: { repeat: 100 }, sizes: [70, 25, 4, 1], hit: [20, 42, 20, 42], again: [30, 30, 30, 30] },
@@ -189,7 +192,7 @@ test('式: 種類・かけらの数の割合は設計の値どおり。割れる
     const near = (value, goal, what) => assert.ok(Math.abs(value - goal) <= 1, `${rival + 1}人目 ${what} ${value} 設計は ${goal}`), under = (value, max, what) => assert.ok(value <= max + 0.5, `${rival + 1}人目 ${what} ${value} 上限は ${max}`);
     for (const [kind, goal] of Object.entries(kinds)) near(share(f => f.kind === kind), goal, kind);
     sizes.forEach((goal, i) => near(share(f => primesOf(f.n).length === i + 3), goal, `${i + 3}こ`));
-    for (const p of CORE.pfKeysFor(SPEED.RIVALS[rival].dMax)) {
+    for (const p of keysOf(rival)) {
       const at = p === 2 ? 0 : p === 3 ? 1 : p === 5 ? 2 : 3, once = share(f => f.n % p === 0);
       under(once, hit[at], `${p}で割れる`);
       under(100 * share(f => f.n % (p * p) === 0) / once, again[at], `${p}でもう1回割れる`);
@@ -198,8 +201,8 @@ test('式: 種類・かけらの数の割合は設計の値どおり。割れる
   }
 });
 
-test('式: 1人目は、どの式にもキーに無い素数が1つある。5・6人目は、割れる素数のちがう形が混ざる', () => {
-  assert.ok(SPEED.speedFormulas(0).every(f => primesOf(f.n).filter(p => p > 7).length === 1));
+test('式: 1・2人目は、どの式にもキーに無い素数が1つある。5・6人目は、割れる素数のちがう形が混ざる', () => {
+  for (const rival of [0, 1]) assert.ok(SPEED.speedFormulas(rival).every(f => primesOf(f.n).filter(p => p > 13).length === 1));
   for (const [rival, shapes] of [[4, ['AAA', 'AABB', 'ABAB', 'ABBA']], [5, ['AAA', 'AABB', 'ABAB', 'ABABAB', 'ABBA', 'ABCABC']]]) {
     const share = {};
     for (const f of SPEED.speedFormulas(rival)) share[shapeOf(f.n)] = (share[shapeOf(f.n)] || 0) + f.chance;
@@ -410,7 +413,7 @@ test('出題: 神と絶対神は、同じ種なら同じ式の列。同じ対戦
 test('相手: 考え終わる時刻は式ごとに1つで、その前には打たない（絶対神は人が先に取っても最後まで・神は1こ目が取られるまで）。おてつきはしない', () => {
   const early = { kami: 0, zettai: 0 };
   everyDuel(8, (strength, rival, seed) => {
-    const alone = new Duel(strength, rival, seed).begin(), { readyAt } = alone.s.kami, think = SPEED.speedThinkMs(rival, alone.s.kami.kind), spread = SPEED.RIVALS[rival].jitter / 2;
+    const alone = new Duel(strength, rival, seed).begin(), { readyAt } = alone.s.kami, think = SPEED.speedThinkMs(rival, alone.s.kami.kind, strength), spread = SPEED.RIVALS[rival].jitter / 2;
     assert.ok(Math.abs(readyAt - alone.t - think) <= think * spread + 1, `${readyAt - alone.t} ${think}`);
     assert.ok(Math.abs(alone.plan.at - readyAt) <= 1, `1こ目は、考え終わる時刻ちょうどに打つ ${alone.plan.at} ${readyAt}`);
     const d = new Duel(strength, rival, seed).play(someone(900));
@@ -470,7 +473,7 @@ test('相手: とめて再開すると、新しい式で考え直す。遅れて
     assert.equal(d.s.kami.readyAt, first.readyAt + gap + SPEED.RESUME_COUNT_MS, '期限などと同じだけ後ろへずれる');
     d.wait(SPEED.RESUME_COUNT_MS + late);
     assert.notEqual(SPEED.speedShowText(d.s.kami.show), SPEED.speedShowText(first.show));
-    const think = SPEED.speedThinkMs(3, d.s.kami.kind);
+    const think = SPEED.speedThinkMs(3, d.s.kami.kind, strength);
     assert.ok(Math.abs(d.s.kami.readyAt - d.t - think) <= think * 0.13, String(d.s.kami.readyAt - d.t));
     assert.deepEqual([d.s.kami.past.length, d.s.kami.taken], [2, []]);
   }
@@ -505,6 +508,37 @@ test('取られた素数の札は、取った人と順番のまま並び、次�
   });
 });
 
+test('キー: 神・絶対神は、1・2人目も 2〜13 の6つ。鬼より下・ひとりと、3人目からは、今までと同じ', () => {
+  const count = opts => SPEED.speedView(SPEED.speedInit({ seed: 1, ...opts }), 0).keys;
+  for (const strength of NEW) for (const rival of RIVALS) assert.deepEqual(count({ mode: 'vs', rival, strength }), keysOf(rival));
+  assert.deepEqual(keysOf(0), [2, 3, 5, 7, 11, 13]);
+  for (const strength of OLD_STRENGTHS) assert.deepEqual([0, 1, 2].map(rival => count({ mode: 'vs', rival, strength }).length), [4, 5, 6], strength);
+  for (const strength of NEW) assert.equal(count({ mode: 'solo', level: 1, strength }).length, 4, 'ひとりは、強さを渡しても変わらない');
+});
+
+/* ---------- 見のがし ---------- */
+test('見のがし: 神・絶対神は、相手が取って 250ms 未満の同じ素数を、まだ割れても割れなくても、点にも罰にもしない。250ms からと、ちがう素数は、ふつうに数える', () => {
+  // 相手が 3 を取った直後の様子を作り、ms 後に p を押す
+  const press = (strength, left, ms, p) => {
+    const d = new Duel(strength, 2, 6).begin();
+    d.s = deepFreeze({ ...viaJson(d.s), n: 3 * left, rem: 3 * left, points: { me: 4, cpu: 4 } });
+    d.send({ type: 'tap', who: 'cpu', p: 3, step: d.s.step });
+    assert.deepEqual([d.s.rem, d.s.points], [left, { me: 4, cpu: 5 }]);
+    const fx = d.mine(ms, { type: 'tap', p }).map(f => f.type);
+    return { fx, points: d.s.points, rest: Math.max(0, d.s.freeAt.me - d.t) };
+  };
+  const nothing = { fx: [], points: { me: 4, cpu: 5 }, rest: 0 }, taken = { fx: ['take'], points: { me: 5, cpu: 5 }, rest: 0 };
+  for (const strength of NEW) {
+    assert.deepEqual(press(strength, 3 * 5 * 7, 249, 3), nothing, 'まだ割れる');
+    assert.deepEqual(press(strength, 5 * 7, 249, 3), nothing, 'もう割れない');
+    assert.deepEqual(press(strength, 3 * 5 * 7, 250, 3), taken);
+    assert.deepEqual(press(strength, 5 * 7, 250, 3), { fx: ['miss', 'gift'], points: { me: 2, cpu: 7 }, rest: 1000 });
+    assert.deepEqual(press(strength, 3 * 5 * 7, 100, 5), taken, 'ちがう素数は、すぐに取れる');
+  }
+  assert.deepEqual(press('oni', 3 * 5 * 7, 249, 3), taken, '鬼は今までどおり');
+  assert.deepEqual(press('oni', 5 * 7, 249, 3), nothing);
+});
+
 /* ---------- おてつきの罰 ---------- */
 test('罰: 神・絶対神のおてつきは、休み1秒で、かけら2こが相手へ。0より減らず 10こで止まり、動いた数を fx で言う。鬼より下・ひとり・知らない強さは今までどおり1こ', () => {
   for (const strength of NEW) assert.deepEqual(SPEED.speedPenalty(strength), { restMs: 1000, give: 2 });
@@ -530,16 +564,17 @@ test('罰: 神・絶対神のおてつきは、休み1秒で、かけら2こが�
   assert.deepEqual(miss('oni', { me: 5, cpu: 3 }, false).fx.find(f => f.type === 'gift'), { type: 'gift', to: 'cpu', taken: true });
 });
 
-test('考える時間: 相手ごとの基準 × 種類の重さ が設計の値どおり。くりかえしは割る数が見えているので、とても短い', () => {
-  const THINK = [4000, 3900, 3700, 3500, 3300, 3100, 2800, 2500], WEIGHT = { product: 0.8, bundle: 1, sq1: 0.9, sqdiff: 1, repeat: 0.28, repeat6: 0.25 };
-  for (const rival of RIVALS) for (const kind of KINDS_OF[rival]) assert.ok(Math.abs(SPEED.speedThinkMs(rival, kind) - THINK[rival] * WEIGHT[kind]) < 0.001, `${rival + 1}人目 ${kind}`);
+test('考える時間: 相手ごとの基準 × 種類の重さ が設計の値どおり。くりかえしだけは強さで違い、残りも見える神は、とても短い。強さを渡し忘れると投げる', () => {
+  const THINK = [4000, 3900, 3700, 3500, 3300, 3100, 2800, 2500], WEIGHT = { product: 0.8, bundle: 1, sq1: 0.9, sqdiff: 1 }, REPEAT = { kami: { repeat: 0.28, repeat6: 0.25 }, zettai: { repeat: 0.7, repeat6: 0.7 } };
+  for (const strength of NEW) for (const rival of RIVALS) for (const kind of KINDS_OF[rival]) assert.ok(Math.abs(SPEED.speedThinkMs(rival, kind, strength) - THINK[rival] * { ...WEIGHT, ...REPEAT[strength] }[kind]) < 0.001, `${strength} ${rival + 1}人目 ${kind}`);
+  for (const strength of [undefined, 'oni', 'x']) assert.throws(() => SPEED.speedThinkMs(4, 'repeat', strength), RangeError);
 });
 
 test('考える時間: ばらつきの乱数は、出題とも相手の手とも別の列', () => {
   // 1問目の、出る式の番号（出題の列の1つ目）・考える時間のばらつき・相手の1手目の速さ（鬼・同じ種・手番1）を、種ごとに並べて比べる
   const rival = 1, formulas = SPEED.speedFormulas(rival).map(f => SPEED.speedShowText(f.show)), { jitter } = SPEED.RIVALS[rival], rows = [];
   for (let seed = 1; seed <= 200; seed++) {
-    const d = new Duel('zettai', rival, seed).begin(), think = SPEED.speedThinkMs(rival, d.s.kami.kind), wobble = (d.s.kami.readyAt - d.t) / think;
+    const d = new Duel('zettai', rival, seed).begin(), think = SPEED.speedThinkMs(rival, d.s.kami.kind, 'zettai'), wobble = (d.s.kami.readyAt - d.t) / think;
     d.mine(100);   // 2手目の手番。考え終わった事にして、ZETTAI_NEXT のばらつきだけを取り出す
     const { delay } = SPEED.speedCpuPlan({ ...d.s, kami: { ...d.s.kami, readyAt: 0 } });
     rows.push({ think: wobble, show: formulas.indexOf(SPEED.speedShowText(d.s.kami.show)), cpu: delay / SPEED.ZETTAI_NEXT[rival] });
