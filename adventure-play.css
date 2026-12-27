@@ -147,6 +147,96 @@ html[data-theme="night"] [data-land="guard"] { --adv-land-ink: #cabff5; --adv-gr
 /* キーの割り当ては、殻が「キーで遊べる端末」と決めた時だけ（指だけの端末では、数が2つ並んで迷う） */
 html[data-keys] .adv-play-key::after { display: block; }
 
+/* ---------- 神ハードの「つくる」 ---------- */
+.adv-kami-ask { font-size: min(var(--adv-fs), 5vw); font-weight: 700; line-height: 1.45; text-align: center; word-break: keep-all; }
+.adv-kami-ask:focus { outline: none; }
+.adv-kami-ask p { text-wrap: balance; }
+.adv-kami-ask b { font-size: 1.6em; line-height: 1.1; color: var(--adv-land-ink); }
+.adv-kami-ask [data-sub] { font-size: .85em; font-weight: 400; }
+.adv-kami-ask [data-sub] b { font-size: 1.15em; }
+.adv-kami-help { width: max-content; max-width: 100%; margin: 4px auto 0; padding: 0 12px; border-radius: 99px; background: var(--adv-soft); }
+.adv-kami-help > span { margin-right: .6em; color: var(--adv-land-ink); }
+/* 札の列と今の値 */
+.adv-kami-make { display: grid; align-items: center; min-height: 60px; padding: 6px 10px; border: 3px dashed var(--adv-land-ink); border-radius: 18px; background: var(--adv-face); font-weight: 700; }
+.adv-kami-cards { --adv-card: 44px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; font-size: 1rem; line-height: 1; }
+.adv-kami-cards[data-many="1"] { --adv-card: 36px; }
+.adv-kami-cards[data-many="2"] { --adv-card: 31px; }
+.adv-kami-seat { display: inline-flex; flex: none; align-items: center; gap: 2px; }
+.adv-kami-seat > i:not([class]) { font-size: 15px; font-style: normal; }
+.adv-kami-card, .adv-kami-slot { flex: none; width: var(--adv-card); }
+.adv-kami-slot { aspect-ratio: 1; border: 3px dashed var(--adv-sub); border-radius: 50%; }
+.adv-kami-sum { margin-left: 8px; font-size: min(1.25rem, 6vw); line-height: 1.2; white-space: nowrap; }
+.adv-kami-sum b { display: inline-block; font-size: 1.3em; color: var(--adv-land-ink); }
+.adv-kami-acts { display: grid; grid-template-columns: 1fr 1fr 1.35fr; gap: 8px; }
+.adv-kami-acts .adv-btn { flex-wrap: wrap; gap: 0 .3em; min-width: 0; min-height: 54px; padding: 2px 4px; border-radius: 16px; font-size: min(.9375rem, 5vw); line-height: 1.2; }
+.adv-kami-acts .adv-btn > span { white-space: nowrap; }
+.adv-kami-acts .adv-play-send[class] { grid-area: auto; font-size: min(var(--adv-fs-l), 6.4vw); }
+.adv-kami-acts .adv-btn[aria-disabled="true"], [data-kind="kami"] .adv-play-key[aria-disabled="true"] { border-style: dashed; background: var(--adv-soft); color: var(--adv-sub); box-shadow: none; cursor: default; }
+[data-kind="kami"] .adv-play-key { min-height: 52px; padding: 2px; border-radius: 16px; }
+[data-kind="kami"] .adv-play-key .adv-art { width: min(100%, 42px); }
+[data-kind="kami"] .adv-play-keys { gap: 8px; }
+[data-kind="kami"] .adv-play-foe { width: min(56vw, 27vh, 300px); }
+[data-kind="kami"][data-phase="ask"] .adv-play-panel { gap: 8px; }
+[data-kind="kami"][data-phase="ask"] .adv-play-talk { min-height: 0; }
+[data-kind="kami"][data-phase="ask"] .adv-play-words { padding-block: 4px; }
+@media (max-width: 899px) {
+  [data-kind="kami"][data-phase="ask"] .adv-play-talk { grid-template-columns: minmax(0, 1fr); text-align: center; }
+  [data-kind="kami"][data-phase="ask"] .adv-play-buddy, [data-kind="kami"][data-phase="ask"] .adv-play-words::before { display: none; }
+}
+@media (max-width: 899px) {
+  [data-kind="kami"][data-phase="ask"] .adv-play-words { font-size: min(var(--adv-fs), 5vw); }
+  [data-kind="kami"][data-phase="ask"] .adv-play-words b { font-size: 1.1em; }
+  [data-kind="kami"] .adv-play-chip { font-size: min(var(--adv-fs-s), 5.4vw); }
+  [data-kind="kami"][data-tight^="fold"] .adv-play-talk[data-idle] { display: none; }
+  [data-kind="kami"][data-tight^="fold"] .adv-play-panel { gap: 6px; }
+  [data-kind="kami"][data-tight^="fold"] .adv-kami-make { min-height: 48px; padding-block: 2px; }
+  [data-kind="kami"][data-tight^="fold"] .adv-kami-acts .adv-btn { min-height: 48px; }
+  [data-kind="kami"][data-tight^="fold"] .adv-kami-acts { margin-top: 2px; }
+  [data-kind="kami"][data-tight^="fold"] .adv-play-key { min-height: 46px; }
+  [data-kind="kami"][data-tight^="fold"] .adv-kami-ask { line-height: 1.3; }
+  [data-kind="kami"][data-tight^="fold-"][data-phase="ask"] .adv-play-words { padding: 2px 8px; border-radius: 12px; font-size: min(.9375rem, 4.1vw); line-height: 1.3; }
+  [data-kind="kami"][data-tight^="fold-"] .adv-kami-ask { font-size: min(.9375rem, 4.4vw); line-height: 1.22; }
+  [data-kind="kami"][data-tight^="fold-"] .adv-kami-sum { margin-left: 4px; font-size: min(1.25rem, 4.6vw); }
+  [data-kind="kami"][data-tight^="fold-"] .adv-play-panel { gap: 4px; padding-block: 2px; }
+  [data-kind="kami"][data-tight^="fold-"] .adv-play-keys { gap: 8px; }
+  [data-kind="kami"][data-tight^="fold-"] .adv-play-key { min-height: 44px; }
+  [data-kind="kami"][data-tight^="fold-"] .adv-kami-acts { margin-top: 4px; }
+  [data-kind="kami"][data-tight^="fold-"] .adv-kami-acts .adv-btn { min-height: 44px; }
+}
+/* 正解した時の、できた数の玉と式 */
+.adv-kami-foot { --adv-whole: clamp(76px, 13vh, 120px); }
+.adv-kami-whole { position: absolute; z-index: 1; left: 50%; bottom: calc(min(56vw, 27vh, 300px) * .873); width: var(--adv-whole); margin-left: calc(var(--adv-whole) / -2); }
+.adv-play-scene[data-whole="side"] .adv-kami-whole { left: auto; right: 9%; bottom: 3rem; }
+.adv-play-scene[data-whole="side"] .adv-play-foe[class] { position: absolute; inset: auto auto 6% 4%; width: 44%; min-width: 0; max-width: 200px; height: auto; margin: 0; }
+.adv-play-scene[data-whole="side"] :is(.adv-play-size, .adv-play-size .adv-art, .adv-play-size svg) { height: auto; }
+.adv-kami-foot .adv-play-trophy[data-size] { font-size: min(var(--adv-fs-l), 5.2vw); }
+.adv-kami-foot .adv-play-trophy b { padding: 2px 14px; }
+.adv-kami-part + .adv-kami-part { margin-left: .3em; }
+[data-tier="kami"] .adv-play-solution li { word-break: keep-all; }
+/* 遠くの景色は、白い雲 */
+[data-tier="kami"] .adv-play-back { --adv-land: #ffffff; }
+[data-tier="kami"] .adv-play-back i:nth-child(1) { opacity: .5; }
+[data-tier="kami"] .adv-play-back i:nth-child(2) { opacity: .75; }
+.adv-play-intro[data-tier="kami"] { background: radial-gradient(circle at 50% 40%, #fffbe6, #ffd95e 46%, #0b6b80 100%); color: #1b2440; }
+.adv-play-intro[data-tier="kami"]::before, .adv-kami-rays { content: ""; position: absolute; z-index: -1; left: 50%; top: 42%; width: 220vmax; height: 220vmax; margin: -110vmax 0 0 -110vmax; border-radius: 50%; background: repeating-conic-gradient(rgba(255, 255, 255, .55) 0 9deg, transparent 9deg 20deg); animation: adv-kami-turn 60s linear infinite; }
+@keyframes adv-kami-turn { to { rotate: 1turn; } }
+/* 神の間を クリアした終わり方。輪の中に神、下の右に相棒 */
+.adv-play-finish .adv-play-scene[data-finale] { min-height: clamp(420px, 60vh, 640px); padding-top: 64px; }
+.adv-kami-finale { position: relative; z-index: 0; flex: none; display: grid; place-items: center; width: min(82vw, 40vh, 420px); aspect-ratio: 1; }
+.adv-kami-rays { width: 160vmax; height: 160vmax; margin: -80vmax 0 0 -80vmax; top: 50%; }
+.adv-kami-ring { position: absolute; inset: 0; }
+.adv-kami-orb { position: absolute; left: var(--adv-x); top: var(--adv-y); width: 15%; margin: -7.5% 0 0 -7.5%; }
+.adv-kami-host { width: 62%; }
+.adv-kami-ribbon { position: absolute; z-index: 2; bottom: 3%; padding: 4px 18px; border: 3px solid var(--adv-gold-ink); border-radius: 8px; background: var(--adv-land); color: var(--adv-on-land); font-size: min(var(--adv-fs-l), 6vw); font-weight: 700; white-space: nowrap; }
+.adv-play-finish .adv-play-scene[data-finale] .adv-play-stars[class] { position: relative; z-index: 1; margin-top: 4px; }
+.adv-play-finish .adv-play-scene[data-finale] .adv-play-stars[class] + .adv-play-hero { position: absolute; right: 3%; bottom: 4px; width: min(22vw, 12vh, 150px); margin: 0; }
+@media (min-width: 900px) {
+  [data-kind="kami"] .adv-play-foe { width: min(38vw, 46vh, 400px); }
+  .adv-kami-whole { bottom: calc(min(38vw, 46vh, 400px) * .873); }
+  .adv-kami-finale { width: min(44vw, 60vh, 560px); margin-top: 4vh; }
+  .adv-play-finish .adv-play-scene[data-finale] .adv-play-stars[class] + .adv-play-hero { width: min(15vw, 20vh, 200px); }
+}
+
 /* ---------- 数字のパッド ---------- */
 .adv-play-eq, .adv-play-answer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; font-size: min(2.5rem, 12vw); font-weight: 700; line-height: 1.25; text-align: center; }
 .adv-play-eq span, .adv-play-answer span, .adv-play-trophy b span { white-space: nowrap; }

@@ -147,18 +147,19 @@
     return h('section', {},
       h('h2', {}, 'ハードと鬼ハードの記録'),
       table('ハードと鬼ハードの、終えた回数・クリアしたステージ・★', ['遊び方', '終えた回数', 'クリア', '★'],
-        [...LANDS.map(l => row('ハード', l, tiers.ura[l])), row('鬼ハード', 'pf', tiers.oni.pf)], 'adv-tbl--hard'),
+        [...LANDS.map(l => row('ハード', l, tiers.ura[l])), row('鬼ハード', 'pf', tiers.oni.pf), row('神ハード', 'pf', tiers.kami.pf)], 'adv-tbl--hard'),
       h('p', { class: 'adv-note' }, '「—」は、まだ開いていない遊び方です。'),
       h('p', {}, !open && !played ? '素数スピードの「鬼」は、まだ開いていません。' : !played ? `素数スピードの「鬼」は、まだ対戦していません（いま選べる相手 ${open}人）。` : `素数スピードの「鬼」は、${played}回対戦して${sum('wins')}回勝ちました（勝った相手 ${tiers.speedOni.filter(r => r.wins > 0).length}人・いま選べる相手 ${open}人）。`));
   }
   function hardRules() {
-    const { stageRule, RULES } = root.ADV_CORE, { URA_OPEN_AT, ONI_OPEN_AT } = root.ADV_STATE;
+    const { stageRule, RULES } = root.ADV_CORE, { URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT } = root.ADV_STATE;
     const rule = (mode, land, stage) => stageRule({ mode, land, stage, level: 1 }), last = RULES.BOSS_STAGE, need = r => `${r.total}問中${r.needFirst}問`;
-    const lives = [...new Set(Array.from({ length: last }, (_, i) => rule('oni', 'pf', i + 1).lives))].join('・');
+    const livesOf = mode => [...new Set(Array.from({ length: last }, (_, i) => rule(mode, 'pf', i + 1).lives))].join('・'), lives = livesOf('oni');
     return [
       h('p', {}, `慣れた子のための、任意の遊び方です。「ハード」は、その国のステージ${URA_OPEN_AT - 1}をクリアすると開きます。問題が難しくなり、クリアに要る「いっぱつ」も増え、ステージでは解き方を見るとクリアになりません。`),
       h('p', {}, `要る「いっぱつ」は、${LANDS.map(l => `${landName(l)}が${need(rule('ura', l, 1))}`).join('、')}です。ボスは、どの国も${need(rule('ura', 'pf', last))}です。`),
       h('p', {}, `「鬼ハード」は${landName('pf')}だけで、ハードのステージ${ONI_OPEN_AT}をクリアすると開きます。全部の問題を解ききるとクリアです。1回まちがえるごとに「いのち」（ステージの番号が進むほど少なく、${lives}こ）が1つ減り、無くなると終わります。なかなかクリアできない難しさにしてあります。`),
+      root.ADV_KAMI ? h('p', {}, `「神ハード」も${landName('pf')}だけで、鬼ハードのステージ${KAMI_OPEN_AT}をクリアすると開きます。素数の札を置いて、条件に合う数を「つくる」遊び方で、最小公倍数・最大公約数・平方数・約数の個数などの考え方を使います。考え方は、始める前に「ひでんの書」で読めます。いのち（${livesOf('kami')}こ）とクリアの決まりは、鬼ハードと同じです。`) : null,
       h('p', {}, '届かなくても、ふつうのステージの記録やすすめ方は変わりません。')];
   }
 

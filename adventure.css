@@ -44,6 +44,8 @@
 /* ハード（夕やけの むらさき）と鬼ハード（赤）。国の色の上に重ねるので、国の行より後に書く */
 [data-tier="ura"], .adv-dialog--ura { --adv-land: #8a2a78; --adv-land-ink: #702062; --adv-land-deep: #7c256b; --adv-ground: #f1dcec; }
 [data-tier="oni"], .adv-dialog--oni { --adv-land: #b3202c; --adv-land-ink: #981824; --adv-land-deep: #a51c28; --adv-ground: #4a1722; }
+/* 神ハード（金の空に 青みどり） */
+[data-tier="kami"], .adv-dialog--kami { --adv-land: #0b6b80; --adv-land-ink: #0a5162; --adv-land-deep: #0a5c6e; --adv-ground: #fdf1c8; }
 html[data-theme="night"] {
   color-scheme: dark;
   --adv-ink: #f2f4ff;
@@ -63,6 +65,7 @@ html[data-theme="night"] [data-land="dl"] { --adv-land-ink: #a9c1ff; --adv-groun
 html[data-theme="night"] [data-land="kj"] { --adv-land-ink: #f0cf7a; --adv-ground: #383021; }
 html[data-theme="night"] [data-tier="ura"], html[data-theme="night"] .adv-dialog--ura { --adv-land-ink: #f2b3e4; --adv-ground: #3a1f42; }
 html[data-theme="night"] [data-tier="oni"], html[data-theme="night"] .adv-dialog--oni { --adv-land-ink: #ffaca4; --adv-ground: #3a1019; }
+html[data-theme="night"] [data-tier="kami"], html[data-theme="night"] .adv-dialog--kami { --adv-land-ink: #8fe3f2; --adv-ground: #17323d; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--adv-paper); }
@@ -196,6 +199,9 @@ html[data-theme="night"] .adv-dialog { border-color: var(--adv-line); }
 [data-sky="oni"] { --sky-a: #240b1c; --sky-b: #7d1a2b; --sky-c: #e0603c; --hill-1: #4a1722; --hill-2: #61202a; --hill-3: #7d2b30; --path: #c0704c; --light: #ff9d5c; }
 [data-sky="oni"] .adv-cloud { opacity: .16; }
 [data-sky="oni"] .adv-vista-place { filter: brightness(.5) sepia(.6) hue-rotate(-32deg) saturate(1.7); }
+[data-sky="kami"] { --sky-a: #ffc94a; --sky-b: #ffe9a6; --sky-c: #fffdf2; --hill-1: #ffffff; --hill-2: #f3fbff; --hill-3: #fff3cf; --path: #ffffff; --light: #ffffff; }
+html[data-theme="night"] [data-sky="kami"] { --sky-a: #7a5312; --sky-b: #c8963a; --sky-c: #f1d58d; }
+[data-sky="kami"] .adv-vista-place { filter: brightness(1.14) sepia(.3) saturate(1.2); }
 .adv-world { position: relative; z-index: 0; overflow: hidden; height: clamp(300px, 46vh, 460px); background: linear-gradient(var(--sky-a), var(--sky-b) 46%, var(--sky-c) 74%); }
 .adv-light { position: absolute; left: 74%; top: 9%; width: clamp(48px, 9vw, 84px); aspect-ratio: 1; border-radius: 50%; background: var(--light); animation: adv-shine 6s ease-in-out infinite; }
 .adv-light::before { content: ""; position: absolute; inset: -40%; border-radius: 50%; background: var(--light); opacity: .28; }
@@ -383,10 +389,14 @@ html[data-theme="night"] .adv-land-view { filter: brightness(.74) saturate(.9); 
 .adv-tiers { position: relative; z-index: 1; align-self: end; justify-self: center; display: grid; justify-items: center; gap: 6px; width: min(100% - 24px, 520px); padding: 8px 0 6px; }
 .adv-tiers-lock { padding: 2px 12px; border-radius: 12px; background: var(--adv-face); font-size: var(--adv-fs-s); font-weight: 700; line-height: 1.4; text-align: center; word-break: keep-all; }
 .adv-tiers-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; }
+@media (max-width: 559px) { .adv-tiers-row:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; } }   /* 4つの時は2つずつ */
 .adv-tier { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 4px 10px; border: 3px solid var(--adv-land-ink); border-radius: 99px; background: var(--adv-face); color: var(--adv-land-ink); font-weight: 700; line-height: 1.2; white-space: nowrap; }
 .adv-tier[aria-pressed="true"] { border-color: #fff6df; background: var(--adv-land-deep); color: var(--adv-on-land); }
 .adv-tier[aria-disabled] { border-style: dashed; border-color: var(--adv-sub); color: var(--adv-sub); }
 .adv-tier:active { transform: scale(.95); }
+/* まだ開いていない新しい遊び方の印。ボタンの右上のかどに重ねる */
+.adv-tier-new { position: absolute; right: -4px; top: -13px; padding: 1px 8px; border: 2px solid var(--adv-gold-ink); border-radius: 99px; background: var(--adv-gold); color: var(--adv-gold-ink); font-size: min(.8125rem, 18px); line-height: 1.3; animation: adv-beat 1.3s ease-in-out infinite; }
+.adv-tier:has(.adv-tier-new) { position: relative; }
 .adv-tier-mark { flex: none; width: 24px; }
 .adv-tier[aria-disabled] .adv-tier-mark { width: 18px; }
 @media (max-width: 359px) { .adv-tiers { width: calc(100% - 16px); } .adv-tier { padding-inline: 6px; } }
@@ -453,6 +463,17 @@ html[data-theme="night"] .adv-star-off path { fill: none; stroke: #7f8bb8; strok
 .adv-sheet-rule > * { display: block; word-break: keep-all; }
 .adv-sheet-rule > span { font-size: var(--adv-fs-s); color: var(--adv-sub); }
 .adv-sheet-line { margin-top: 8px; font-size: var(--adv-fs-l); font-weight: 700; }
+.adv-sheet-room { font-size: var(--adv-fs-l); font-weight: 700; color: var(--adv-land-ink); }
+
+/* ---------- ひでんの書（神ハード） ---------- */
+/* 上と下に じくの付いた巻物。始める前の窓の中と、遊んでいる間の「？」で同じ形 */
+.adv-book { padding: 16px 14px; border: solid #0b6b80; border-width: 9px 0; border-radius: 10px; background: #fff6df; color: #1b2440; }
+.adv-book li { list-style: none; line-height: 1.6; word-break: keep-all; }
+.adv-book-lines { display: grid; gap: 8px; }
+.adv-book-lines li + li { padding-top: 8px; border-top: 2px dotted #c9ae6a; }
+.adv-book-more { display: grid; gap: 4px; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #ffe9a6; font-size: var(--adv-fs-s); }
+.adv-book-open { width: 100%; margin-top: 14px; }
+.adv-book-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11em), 1fr)); gap: 8px; margin-top: 10px; }
 
 /* ---------- はじめての案内 ---------- */
 /* 上は空と丘（絵）、下は紙（文とボタン）。絵は、紙が使わない高さを全部もらう */

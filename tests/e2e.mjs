@@ -1,14 +1,14 @@
-// 冒険モードの画面の通しの試験の入口。6つの確かめ（殻・戦い・素数スピード・図鑑と設定・クラウド保存・今あるアプリからの入口）を順に回し、
+// 冒険モードの画面の通しの試験の入口。7つの確かめ（殻・戦い・素数スピード・図鑑と設定・クラウド保存・今あるアプリからの入口・神ハード）を順に回し、
 // どれか1つでも落ちたら終了コード 1 で終わる。
 //   node tests/e2e.mjs            全部
-//   node tests/e2e.mjs play speed 名前で選ぶ（shell・play・speed・extra・sync・entry）
+//   node tests/e2e.mjs play speed 名前で選ぶ（shell・play・speed・extra・sync・entry・kami）
 // それぞれの確かめは tests/<名前>-check.mjs。使い捨ての Chrome と架空の記録だけを使い、外へは通信しない。
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const ALL = ['shell', 'play', 'speed', 'extra', 'sync', 'entry'];
+const ALL = ['shell', 'play', 'speed', 'extra', 'sync', 'entry', 'kami'];
 const asked = process.argv.slice(2);
 const unknown = asked.filter((n) => !ALL.includes(n));
 if (unknown.length) {

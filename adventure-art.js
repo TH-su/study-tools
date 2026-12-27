@@ -2,6 +2,7 @@
 // creature({n, hints: false}) は、割れる数の手がかり（つの・しっぽ・星のもよう）と素数の印（後ろの光・丸い体・薄紫の色）を出さず、目の数も決まった2つにする（目の数は、ちがう素数の個数なので手がかりになる）。egg(ひび 0〜2) は案内のたまご。
 // creature({n, flat: true}) は、hints: false に加えて、体の種類と高さ（目の高さも）を数の種類（素数か・素数がいくつか）で変えない。ハードと鬼（森・対戦）の絵に使う。
 // oni({mood, label}) は鬼ハードの相手（枠と気持ちは boss・guard と同じ）。oniMark(label) は鬼の顔だけの小さい印。
+// kami({mood, label})・kamiMark(label) は神ハードの神と その印。orb(n, label) は数の入った光の玉（色は shard と同じ決まり）。
 // 番号の約束: rival(1〜8)・companion(1〜6)・titleBadge(1〜11) は1始まり。
 // 素数スピードの中身と記録はライバルを0〜7で数えるので、画面は rival(i + 1) で呼ぶ（RIVALS[i] はそのまま使える）。
 // 同じ絵を何十個並べても衝突しないよう、id（グラデーション・切り抜き・フィルタ）は使わない。
@@ -848,6 +849,53 @@
       path('M19 47Q32 58 45 47Q32 51 19 47Z', '#7a1520', { w: 2.5 }) + path('M22 49l2 -7l4 7Z', WHITE, { w: 1.8 }) + path('M42 49l-2 -7l-4 7Z', WHITE, { w: 1.8 }), label);
   }
 
+  /* ---------- 神ハードの神 ---------- */
+  // 国のボス・鬼と同じ大きさの枠・同じ気持ち。雲の体と金の後光を持つ、数をつくる ふしぎな おじいさん。
+  // 後光は12本の光（長いのと短いのが かわりばんこ）で、まわりに3つの光の玉がうかぶ
+  function kami(opts) {
+    const o = opts || {}, mood = ['idle', 'hit', 'happy', 'sad'].includes(o.mood) ? o.mood : 'idle';
+    const cloud = '#ffffff', shade = '#c9e6f2', skin = '#ffe3c2', robe = '#2aa7bd', robeDeep = '#17788c', brow = '#7fa6bd';
+    const ray = i => { const t = i * Math.PI / 6, long = i % 2 ? 112 : 126, x = a => f(150 + a * Math.sin(t)), y = a => f(118 - a * Math.cos(t)), side = 0.13;
+      return `M${f(150 + 92 * Math.sin(t - side))} ${f(118 - 92 * Math.cos(t - side))}L${x(long)} ${y(long)}L${f(150 + 92 * Math.sin(t + side))} ${f(118 - 92 * Math.cos(t + side))}Z`; };
+    const ball = (x, y, r, light, deep) => circle(x, y, r + 7, light, { s: 0, op: 0.35 }) + circle(x, y, r, light, { w: 3.5 }) + path(`M${f(x + r * 0.2)} ${f(y + r * 0.86)}Q${f(x + r)} ${f(y + r * 0.5)} ${f(x + r * 0.84)} ${f(y - r * 0.3)}Q${f(x + r * 0.5)} ${f(y + r * 0.5)} ${f(x + r * 0.2)} ${f(y + r * 0.86)}Z`, deep, { s: 0, op: 0.7 }) + ellipse(x - r * 0.35, y - r * 0.4, r * 0.28, r * 0.2, WHITE, { s: 0 });
+    let s = ground(150, 252, 116);
+    // 後光。12本の光と、金の輪
+    s += group('adv-glow', path(Array.from({ length: 12 }, (_, i) => ray(i)).join(''), GOLD_LIGHT, { w: 3 }) + circle(150, 118, 94, '#fff3b8', { w: 4 }) + circle(150, 118, 80, '#ffe07a', { s: 0 }));
+    // 雲の台
+    const base = [[74, 226, 24], [112, 236, 24], [150, 238, 27], [190, 236, 24], [228, 226, 24]];
+    s += puff(base, cloud) + path('M58 238Q150 262 244 238Q232 252 206 250Q150 262 92 250Q68 252 58 238Z', shade, { s: 0 });
+    s += group('adv-body',
+      // 体（そでの広い 着物）
+      path('M92 150Q56 170 46 208Q70 222 98 206L102 230Q150 242 198 230L202 206Q230 222 254 208Q244 170 208 150Z', robe, { w: 4 }) + path('M198 152Q242 172 254 208Q236 218 216 212Q212 180 198 152ZM102 212Q150 226 198 212L198 230Q150 242 102 230Z', robeDeep, { s: 0, op: 0.6 }) +
+      circle(66, 210, 13, skin, { w: 4 }) + circle(234, 210, 13, skin, { w: 4 }) +
+      // かみの毛と 顔
+      puff([[94, 96, 24], [106, 66, 24], [136, 48, 24], [168, 48, 24], [196, 68, 24], [206, 98, 24]], cloud) +
+      path('M92 112Q92 62 150 62Q208 62 208 112Q208 164 150 164Q92 164 92 112Z', skin, { w: 4 }) +
+      // ひげ
+      puff([[106, 152, 17], [126, 166, 20], [150, 178, 24], [174, 166, 20], [194, 152, 17]], cloud) + path('M130 190Q150 206 170 190Q166 214 150 220Q134 214 130 190Z', cloud, { w: 4 }) + rect(130, 180, 40, 14, 6, cloud, { s: 0 }) +
+      line('M136 176q14 10 28 0', shade, 4) + line('M144 198q6 6 12 0', shade, 4));
+    // おでこの 金の かざり
+    s += path('M116 74Q150 58 184 74L178 60L164 66L150 40L136 66L122 60Z', '#ffc93c', { w: 3.5 }) + circle(150, 60, 6, '#7fd0f0', { w: 2.5 });
+    s += face(pair(150, 112, 27, 15), { x: 150, y: 145, w: 17 }, [50, 134, 9], mood);
+    s += limb('M104 92Q116 82 132 88', cloud, 8, brow) + limb('M196 92Q184 82 168 88', cloud, 8, brow);
+    // うかぶ 光の玉
+    s += group('adv-glint', ball(32, 92, 15, '#ffb7a6', '#ef8a72') + ball(268, 92, 15, '#a6e3ea', '#55b3c2') + ball(272, 164, 11, '#ffe08a', '#e8b53a'));
+    return svg(BOSS_BOX, s, o.label);
+  }
+  // 神の印（切り替え・相手の札）。後光と 顔だけ
+  function kamiMark(label) {
+    const rays = Array.from({ length: 8 }, (_, i) => { const t = i * Math.PI / 4, p = (r, a) => `${f(32 + r * Math.sin(t + a))} ${f(32 - r * Math.cos(t + a))}`; return `M${p(21, -0.28)}L${p(31, 0)}L${p(21, 0.28)}Z`; }).join('');
+    return svg([64, 64], path(rays, GOLD_LIGHT, { w: 2.5 }) + circle(32, 32, 21, '#ffc93c', { w: 3 }) + path('M17 30Q17 16 32 16Q47 16 47 30Q47 45 32 45Q17 45 17 30Z', '#ffe3c2', { w: 2.5 }) +
+      path('M18 36Q22 40 26 38Q32 43 38 38Q42 40 46 36Q46 53 32 55Q18 53 18 36Z', WHITE, { w: 2.5 }) + circle(25.5, 30, 2.8, INK, { s: 0 }) + circle(38.5, 30, 2.8, INK, { s: 0 }) + line('M21 24.5q4 -3 8 0M35 24.5q4 -3 8 0', '#7fa6bd', 3), label);
+  }
+  // 光の玉。素数の かけらと同じ色で、神ハードで「つくる所」に置く札・できあがった数に使う。数は大きくて7けた
+  function orb(n, label) {
+    const digits = String(toInt(n)), small = [2, 3, 5, 7, 11, 13].indexOf(toInt(n)), size = Math.min(44, 74 / (0.62 * digits.length));
+    const [l, d] = SHARD_COLOR[small >= 0 ? small : (toInt(n) % 7) % 6];
+    return svg(ICON, circle(50, 50, 48, l, { s: 0, op: 0.4 }) + circle(50, 50, 41, l, { w: 3.5 }) + path('M56 90Q92 84 90 42Q82 76 56 90Z', d, { s: 0 }) + path('M18 40Q24 18 48 15Q30 24 26 42Z', WHITE, { s: 0, op: 0.85 }) +
+      text(50, 52, size, digits), label);
+  }
+
   /* ---------- 国の景色（ホームの行） ---------- */
   const VIEW_BOX = [160, 112];
   const pine = (x, y, r, fill) => rect(x - 3, y - r * 0.6, 6, r * 0.8, 2, '#a5764c', { w: 2 }) + puff([[x - r * 0.55, y - r, r * 0.55], [x + r * 0.55, y - r, r * 0.55], [x, y - r * 1.55, r * 0.68], [x, y - r * 0.9, r * 0.6]], fill).replace(/stroke-width="6"/g, 'stroke-width="4"');
@@ -947,7 +995,7 @@
   }
 
   const api = {
-    creature, boss, guard, oni, oniMark, rival, companion, egg, hatchling, eggCup, landView, RIVALS, COMPANION_FORMS,
+    creature, boss, guard, oni, oniMark, kami, kamiMark, orb, rival, companion, egg, hatchling, eggCup, landView, RIVALS, COMPANION_FORMS,
     shard, star: starIcon, chest, lockIcon, stopwatch, ticket, medal, landEmblem, titleBadge
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
