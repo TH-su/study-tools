@@ -117,6 +117,14 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await p.close();
   }
 
+  // 文字200%。切り替えが4つになる地図は、鬼ハードの地図も見る
+  for (const scene of [...SCENES, 'map-oni']) for (const width of [320, 390]) {
+    const p = await open(`#demo=${scene}&still=1`, { width, height: 640, fontScale: 2 });
+    if (scene.startsWith('result-') || scene.startsWith('clear-')) await p.page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));   // 主ボタンは下に重なって止まる作り
+    await checkPage(p, `${scene} 幅${width} 文字200%`);
+    await p.close();
+  }
+
   /* (a) 地図: 閉じている時・開いた時・「あたらしい」 */
   {
     const p = await open('', { ...PHONE, reduced: true, storage: saved({ oni: 1 }) });

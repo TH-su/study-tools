@@ -389,7 +389,7 @@ html[data-theme="night"] .adv-land-view { filter: brightness(.74) saturate(.9); 
 .adv-tiers { position: relative; z-index: 1; align-self: end; justify-self: center; display: grid; justify-items: center; gap: 6px; width: min(100% - 24px, 520px); padding: 8px 0 6px; }
 .adv-tiers-lock { padding: 2px 12px; border-radius: 12px; background: var(--adv-face); font-size: var(--adv-fs-s); font-weight: 700; line-height: 1.4; text-align: center; word-break: keep-all; }
 .adv-tiers-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; }
-@media (max-width: 559px) { .adv-tiers-row:has(> :nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; } }   /* 4つの時は2つずつ */
+@media (max-width: 559px) { .adv-tiers-row:has(> :nth-child(4)) > * { flex-basis: 40%; } }   /* 4つの時は2つずつ。文字が大きくて並ばない時は折り返す */
 .adv-tier { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 4px 10px; border: 3px solid var(--adv-land-ink); border-radius: 99px; background: var(--adv-face); color: var(--adv-land-ink); font-weight: 700; line-height: 1.2; white-space: nowrap; }
 .adv-tier[aria-pressed="true"] { border-color: #fff6df; background: var(--adv-land-deep); color: var(--adv-on-land); }
 .adv-tier[aria-disabled] { border-style: dashed; border-color: var(--adv-sub); color: var(--adv-sub); }
