@@ -602,6 +602,12 @@ test('経験値: 勝った時は、ふつうの式の 2倍（神）・2.5倍（�
   assert.equal(SPEED.speedXp({ mode: 'solo', strength: 'kami', shards: 7 }), 14);
 });
 
+test('難しさ: 絶対神の くりかえしの相手（5・6人目）に、最初の手が 2.5秒より速くならない見ぬく人が、線のとおり勝てる', async () => {
+  const { TYPES, measure } = await import('./speed-kami-rates.mjs'), type = TYPES.find(([name]) => name === '見ぬく×0.85・最初の手は2.5秒より速くならない');
+  assert.deepEqual(type[2], [0.70, 1]);   // 線は表と同じ物。考える時間の重さが神と同じ短さだと、わざの分かる人も間に合わない
+  for (const rival of [4, 5]) { const { rate, ok } = measure(type, rival, 'zettai', 1000); assert.ok(ok, `${rival + 1}人目 ${rate}`); }
+});
+
 test('難しさ: 線のある型は、2つの強さの どの相手でも線の中。押す順をさがす型は時間がかかるので、ここでは1・2人目だけ（全部は speed-kami-rates.mjs）', async () => {
   const { TYPES, measure } = await import('./speed-kami-rates.mjs'), out = [];
   assert.equal(TYPES.filter(([, , line]) => line).length, 22);
