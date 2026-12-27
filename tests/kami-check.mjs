@@ -89,6 +89,14 @@ async function party(p) {   // ごほうびの札を最後まで送り、見え�
   return seen.join('\n');
 }
 
+// 神の間の終わり方で、画面の外に出た玉・一言の札に かくれた玉や★
+const ringTrouble = p => p.page.evaluate(() => {
+  const box = e => e.getBoundingClientRect(), rib = box(document.querySelector('.adv-kami-ribbon'));
+  const on = r => Math.min(r.right, rib.right) > Math.max(r.left, rib.left) && Math.min(r.bottom, rib.bottom) > Math.max(r.top, rib.top);
+  const orbs = [...document.querySelectorAll('.adv-kami-orb')].map((e, i) => ({ name: `玉${i + 1}`, r: box(e) })), stars = [...document.querySelectorAll('.adv-play-stars > *')].map((e, i) => ({ name: `★${i + 1}`, r: box(e) }));
+  return [...orbs.filter(({ r }) => r.left < 0 || r.right > innerWidth || r.top < 0), ...[...orbs, ...stars].filter(({ r }) => on(r))].map(x => x.name);
+});
+
 await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
   const noError = (p, name) => check(`${name}: ページのエラー0・外への通信0`, p.log.errors.length === 0 && p.log.outside.length === 0, p.log);
   // やりかけを置いて開く。やりかけの形は、画面が書く物と同じ
@@ -112,7 +120,15 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     check(`${name}: 何も保存しない`, await p.page.evaluate(() => JSON.stringify(Object.entries(localStorage))) === '[["pf_x","1"]]');
     if (scene === 'battle-kami-miss') check(`${name}: いのちが1つ減って一言が出る`, /いのち あと 2こ/.test(await says(p)), await says(p));
     if (scene === 'result-kami-out') check(`${name}: 解き方が開いて見える`, await p.page.locator('.adv-play-look .adv-play-solution li').first().isVisible());
-    if (scene === 'clear-kami-8') check(`${name}: 神の間だけの終わり方`, await p.page.locator('.adv-kami-finale .adv-kami-orb').count() === 10);
+    if (scene === 'result-kami-out') {
+      const { q } = (await p.page.evaluate(() => document.querySelector('.adv-play-look .adv-kami-ask') && { q: document.querySelector('.adv-play-look').innerText })) || { q: '' };
+      check(`${name}: 問題の文と、神ハードの見出しが出る`, /さいごの 問題の つくり方/.test(q) && /約数/.test(q) && !/とき方を 見た/.test(q), q);
+    }
+    if (scene === 'clear-kami-8') {
+      check(`${name}: 神の間だけの終わり方`, await p.page.locator('.adv-kami-finale .adv-kami-orb').count() === 10);
+      const bad = await ringTrouble(p);
+      check(`${name}: 10この玉が全部見え、札とも★とも重ならない`, bad.length === 0, bad);
+    }
     if (shotDir && size.width !== 320) await shot(p, path.join(shotDir, `${scene}-${size.width}-${theme}.png`));
     await p.close();
   }
@@ -122,6 +138,11 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const p = await open(`#demo=${scene}&still=1`, { width, height: 640, fontScale: 2 });
     if (scene.startsWith('result-') || scene.startsWith('clear-')) await p.page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));   // 主ボタンは下に重なって止まる作り
     await checkPage(p, `${scene} 幅${width} 文字200%`);
+    if (scene === 'clear-kami-8') {
+      await p.page.evaluate(() => scrollTo(0, 0));
+      const bad = await ringTrouble(p);
+      check(`${scene} 幅${width} 文字200%: 10この玉が全部見える`, bad.length === 0, bad);
+    }
     await p.close();
   }
 
@@ -177,6 +198,41 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await waitPhase(p, 'ask');
     check('部品が無い: ふつうの戦いは始まる', await p.page.locator('.adv-play-key').count() > 0);
     noError(p, '部品が無い');
+    await p.close();
+  }
+  // 部品が無い回に、神のやりかけがある端末を開く。ことわざのデータも読めない時も同じ
+  for (const more of [[], ['kotowaza-data.js']]) {
+    const name = `部品が無い・やりかけあり${more.length ? '・ことわざも無い' : ''}`, all = p => p.page.evaluate(() => ({ ...localStorage }));
+    const a = await place(3, {}, r => ({ ...r, play: { ...r.play, built: [2, 3] } }));
+    if (await a.page.locator('dialog').count()) await closeBook(a);
+    await put(a, 5);
+    const was = await session(a), store = await all(a);
+    await a.close();
+    const b = await open('', { ...PHONE, reduced: true, storage: store, block: ['adventure-kami.js', ...more] });
+    await b.page.locator('.adv-trouble').waitFor({ timeout: 8000 });
+    const text = await b.page.locator('.adv-trouble').innerText();
+    check(`${name}: 知らせが出る`, /神ハードは いまは あそべません/.test(text) && /ページを ひらき直すと/.test(text), text);
+    await b.page.waitForTimeout(400);
+    check(`${name}: やりかけは そのまま`, JSON.stringify(await session(b)) === JSON.stringify(was), await session(b));
+    await checkPage(b, name);
+    noError(b, name);
+    const left = await all(b);
+    await b.close();
+    const c = await open('', { ...PHONE, reduced: true, storage: left });
+    await waitPhase(c, 'ask');
+    check(`${name}: 次に読めた回は、同じ問題・同じ札から`, (await kept(c)).built.join() === '2,3,5' && (await kept(c)).key === KAMI.kamiKey(was.run.q));
+    await solve(c);
+    check(`${name}: 続きが遊べる`, (await session(c)).run.results.length === was.run.results.length + 1);
+    noError(c, `${name}の後`);
+    await c.close();
+  }
+  // 部品が無い回は、鬼ステージ2の初クリアでも「神ハードが ひらいたよ」を出さない（地図にボタンが無いため）
+  {
+    const p = await open('', { ...PHONE, storage: saved({ oni: 1 }), block: ['adventure-kami.js'] });
+    const kinds = await p.page.evaluate(clear => { const A = window.ADV_APP, r = A.commit({ ...clear, eid: 'now' }); A.celebrate(r); return r.map(x => x.what); }, clears('oni', 2)[1]);
+    const seen = (await p.page.locator('body').innerText()) + await party(p);
+    check('部品が無い: 神ハードの「ひらいたよ」は出さず、ほかの札は出る', kinds.includes('kami') && !/神ハード/.test(seen) && /鬼ハード ステージ3/.test(seen), [kinds, seen]);
+    noError(p, '部品が無い時の札');
     await p.close();
   }
 
@@ -324,6 +380,10 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const now = await kept(p);
     await p.page.locator('.adv-play-key').first().click({ force: true });
     check('札が いっぱい: 受けずに、一言が出る（おてつきにならない）', (await kept(p)).built.length === 12 && (await kept(p)).left === now.left && /ふだ|つめない/.test(await says(p)), await says(p));
+    await send(p);
+    check('札が いっぱいで まちがい: 次に押す物を言う', /ひとつ もどすで かえてね/.test(await says(p)), await says(p));
+    await press(p, 'ひとつ もどす');
+    check('札を もどすと、「できた！」までの手の説明に戻る', (await says(p)).replace(/\s/g, '') === KAMI.KAMI_HOW.replace(/\s/g, ''), await says(p));
     noError(p, '札が いっぱい');
     await p.close();
   }
@@ -375,6 +435,19 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await p.close();
   }
 
+  /* 正解の後すぐ「つぎへ」: 前の問題の玉が、次の問題の上に残らない */
+  {
+    const p = await place(3, { reduced: false }, r => r);
+    await closeBook(p);
+    await solve(p);
+    const flying = () => p.page.locator('.adv-play-fly').count(), before = await flying();
+    await p.page.waitForTimeout(360);
+    const after = await p.page.evaluate(() => { document.querySelector('.adv-play-acts .adv-btn--main').click(); return { phase: document.querySelector('.adv-view').dataset.phase, left: document.querySelectorAll('.adv-play-fly').length }; });
+    check('すぐ つぎへ: 飛んでいた玉を片づける', before > 0 && after.phase === 'ask' && after.left === 0, { before, after });
+    noError(p, 'すぐ つぎへ');
+    await p.close();
+  }
+
   /* (g) いのちが なくなる */
   {
     const p = await place(3, {}, r => r);
@@ -384,6 +457,8 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await waitPhase(p, 'after');
     const steps = KAMI.kamiSolution(q).join('|'), rows = css => p.page.locator(css).allTextContents().then(l => l.join('|').replace(/\s/g, ' '));
     check('いのち0: その場で解き方が開く', await rows('.adv-play-panel .adv-play-solution li') === steps);
+    const asked = css => p.page.locator(css).textContent().then(t => t.replace(/\s/g, '')), prompt = [...q.prompt, q.help ? `ヒント${q.help}` : ''].join('').replace(/\s/g, '');
+    check('いのち0: 解き方の上に、その問題の文', await asked('.adv-play-panel .adv-kami-ask') === prompt, await asked('.adv-play-panel .adv-kami-ask'));
     check('いのち0: リベンジの文は出さない', !/リベンジ/.test(await p.page.locator('.adv-play-panel').innerText()));
     await p.page.keyboard.press('1');
     check('いのち0: もう手を受けない', await p.page.evaluate(() => document.querySelector('.adv-view').dataset.phase) === 'after' && (await session(p)).run.results.length === 1);
@@ -391,6 +466,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await onward(p);
     await waitPhase(p, 'result');
     check('いのち0の結果: 解き方の行が見えている', await rows('.adv-play-look .adv-play-solution li') === steps && await p.page.locator('.adv-play-look .adv-play-solution li').first().isVisible());
+    check('いのち0の結果: 問題の文', await asked('.adv-play-look .adv-kami-ask') === prompt);
     check('いのち0の結果: 答えの行', (await p.page.locator('.adv-play-look summary').textContent()).replace(/\s/g, '') === KAMI.kamiAnswer(q).replace(/\s/g, ''));
     const s = await p.page.evaluate(() => JSON.parse(localStorage.getItem('adv_state_v1')));
     check('いのち0の結果: クリアにはならず、1回と数える', STATE.tierStage(s, 'kami', 'pf', 3).clears === 0 && STATE.tierStage(s, 'kami', 'pf', 3).plays === 1);

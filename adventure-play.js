@@ -28,7 +28,6 @@
     kj: { boss: '里の ぬし', ask: '4つの 中から えらんでね' }
   };
   const kindOf = q => (q.kami ? 'kami' : q.land);   // 問題の型。見せ方と入力は、これで引く
-  const KAMI_ASK = '下の 素数を おしてね';
   const KJ_ASK = {
     m2t: 'この いみの ことばは どれ？', t2m: 'この ことばの いみは どれ？', blank: '〔　〕に 入る ことばは どれ？',
     sim: 'これと にた いみの ことばは どれ？', opp: 'これと はんたいの いみの ことばは どれ？'
@@ -121,6 +120,7 @@
   const needsKotowaza = ({ mode, params, run }) => !C.runSummary(run).done &&
     (params.land === 'kj' || (mode === 'review' && run.questions.slice(run.results.length).some(q => q.land === 'kj')));
   const CHEST_OPENED = closed('この たからばこは もう あけたよ', 'ほかの ステージで ★3を とると、また 出てくるよ。');
+  const KAMI_CLOSED = closed('神ハードは いまは あそべません', 'ページを ひらき直すと、あそべるように なるかも しれないよ。');
   const KJ_CLOSED = closed('ことわざの里は いまは あそべません', 'ページを ひらき直すと、入れるように なるかも しれないよ。');
 
   /* ---------- 共通の絵 ---------- */
@@ -221,8 +221,13 @@
     return h('article', { class: 'adv-play-card' },
       h('h2', {}, e.t), h('p', { class: 'adv-play-card-y' }, e.y), h('p', {}, e.m), h('p', { class: 'adv-play-card-e' }, `れい  ${e.e}`));
   }
+  // 神ハードの問い。数は大きく（「2回」「2つ」は決まり文句なので、そのまま）。いのち切れの後の解き方の上にも、同じ物を出す
+  function kamiAsk(q) {
+    const big = text => text.split(/(\d+)(?![\d回つ])/).map((t, i) => (i % 2 ? h('b', {}, t) : t ? rt(t) : null));
+    return h('div', { class: 'adv-kami-ask' }, q.prompt.map((line, i) => h('p', { 'data-sub': i && q.kind === 'pair' ? '1' : null }, big(line))), q.help ? h('p', { class: 'adv-kami-help' }, h('span', {}, 'ヒント'), q.help) : null);
+  }
   function solutionRows(q) {
-    if (q.kami) return K.kamiSolution(q).map(line => h('li', {}, rt(A.keepSum(line))));
+    if (q.kami) return K.kamiSolution(q).map(line => h('li', {}, A.sumLine(line)));
     if (q.land !== 'pf') return q.explain.map(line => h('li', {}, line));
     return C.pfSolution(q).rows.map(r => h('li', { class: 'adv-play-rung' },
       r.p ? art(ART.shard(r.p), 'adv-play-rung-p') : h('span', { class: 'adv-play-rung-p' }),
@@ -588,7 +593,10 @@
     }
 
     /* ---- 問題を出す ---- */
+    // 飛んでいる とちゅうの かけら・玉を片づける（次の画面の上に残さない）
+    const dropFlying = () => root.querySelectorAll('.adv-play-fly').forEach(x => x.remove());
     function ask(entering) {
+      dropFlying();
       run = C.runNextQuestion(run, Math.random, questionCtx());
       const q = run.q;
       phase = 'ask';
@@ -620,7 +628,7 @@
       const pad = { pf: padPf, mul: padNumber, dl: padNumber, kj: padChoice, kami: padKami }[kindOf(q)](q);
       panel.replaceChildren(...(pad.top || []), ui.talk, ...pad.nodes);
       const known = !['pf', 'kami'].includes(kindOf(q)) && run.play.mistakes > 0;   // 再読み込みの前に出ていたヒントを、もういちど出す
-      if (run.eased || known) speak('ヒント', q.hint); else speak(null, q.land === 'kj' ? KJ_ASK[q.form] : q.kami ? KAMI_ASK : LANDS[q.land].ask);
+      if (run.eased || known) speak('ヒント', q.hint); else speak(null, q.land === 'kj' ? KJ_ASK[q.form] : q.kami ? K.KAMI_HOW : LANDS[q.land].ask);
       foldScene(true);
       clipScene();
       offKeys = A.keys(pad.keys);
@@ -774,7 +782,7 @@
           return;
         }
         draw();
-        if (r.result === 'miss') { miss(r.text, row); return; }
+        if (r.result === 'miss') { miss(K.kamiCan(q, r.play).put ? r.text : `${r.text}。ひとつ もどすで かえてね`, row); return; }   // 札が いっぱいの時は、キーが全部 押せない
         A.sfx('tap');
         if (r.result === 'put') flyOrb(action.p, from, last(cards()));
         if (ui.told) sayHow();
@@ -785,7 +793,7 @@
       }
       // ふだんの一言。場所が足りない時は、これだけ隠す（data-idle）
       function sayHow() {
-        speak(null, KAMI_ASK);
+        speak(null, K.KAMI_HOW);
         ui.talk.dataset.idle = '1';
         ui.told = false;
       }
@@ -795,9 +803,7 @@
       const buttons = { back: button('back', 'ひとつ もどす', 'adv-kami-undo'), clear: button('clear', 'ぜんぶ けす', 'adv-kami-undo'), send: button('send', 'できた！', 'adv-btn--main adv-play-send') };
       const keys = { Enter: () => act({ type: 'send' }), Backspace: () => act({ type: 'back' }) };
       q.keys.forEach((p, i) => { keys[PF_KEYS[i]] = () => act({ type: 'put', p }, keyButtons[i]); });
-      // 問い。数は大きく（「2回」「2つ」は決まり文句なので、そのまま）
-      const big = text => text.split(/(\d+)(?![\d回つ])/).map((t, i) => (i % 2 ? h('b', {}, t) : t ? rt(t) : null));
-      const ask2 = h('div', { class: 'adv-kami-ask' }, q.prompt.map((line, i) => h('p', { 'data-sub': i && q.kind === 'pair' ? '1' : null }, big(line))), q.help ? h('p', { class: 'adv-kami-help' }, h('span', {}, 'ヒント'), q.help) : null);
+      const ask2 = kamiAsk(q);
       draw();
       return { top: [ask2], nodes: [h('div', { class: 'adv-kami-make' }, row), h('div', { class: 'adv-play-keys', vars: { '--adv-cols': 5 } }, keyButtons), h('div', { class: 'adv-kami-acts' }, buttons.back, buttons.clear, buttons.send)], keys, head: ask2, words: [...q.prompt, q.help ? `ヒント ${q.help}` : ''].join(' ') };
     }
@@ -980,7 +986,7 @@
       phase = 'after';
       root.dataset.phase = 'after';
       delete root.dataset.tight;
-      root.querySelectorAll('.adv-play-fly').forEach(x => x.remove());
+      dropFlying();
       offKeys();
       readyAt = performance.now() + TAP_GUARD_MS;
       recent = recent.concat(C.questionKey(q)).slice(-12);
@@ -1055,7 +1061,7 @@
       const nextButton = h('button', { class: 'adv-btn adv-btn--main', onclick: next }, done ? 'けっかを 見る' : 'つぎへ');
       const lights = light.map(r => lightReward(r, q));
       const line = h('p', { class: 'adv-play-answer', 'data-size': formulaSize(answerLine(q)) }, q.land === 'kj' ? answerLine(q) : answerParts(q));
-      panel.replaceChildren(...[ui.talk,
+      panel.replaceChildren(...[ui.talk, shown && q.kami ? kamiAsk(q) : null,
         q.land === 'kj' ? kotowazaCard(q.explain) : shown ? line : null,
         steps2,
         lights.length ? h('ul', { class: 'adv-chips adv-play-lights' }, lights.map(l => h('li', {}, art(l.picture), h('span', {}, l.text)))) : null,
@@ -1334,12 +1340,12 @@
     return all.length ? h('section', { class: 'adv-play-got' }, h('h2', {}, '手に 入れた 物'), h('ul', { class: 'adv-play-items' }, all)) : null;
   }
   // 解き方を見た問題を、答えと並べてもう一度見られるようにする
-  function lookBack(run) {
+  function lookBack(run, title) {
     const shown = run.results.filter(r => r.solvedBy === 'shown').map(r => r.q);   // 神ハードは その1問で終わったので、開いて見せる
     if (!shown.length) return null;
-    return h('section', { class: 'adv-play-look' }, h('h2', {}, 'とき方を 見た 問題'), h('ul', {}, shown.map(q => h('li', {}, h('details', { open: Boolean(q.kami) },
+    return h('section', { class: 'adv-play-look' }, h('h2', {}, title || 'とき方を 見た 問題'), h('ul', {}, shown.map(q => h('li', {}, h('details', { open: Boolean(q.kami) },
       h('summary', {}, h('b', { class: 'adv-play-look-q' }, q.land === 'kj' ? q.explain.t : answerParts(q))),
-      q.land === 'kj' ? h('p', {}, q.explain.m) : h('ol', { class: 'adv-play-solution' }, solutionRows(q)))))));
+      q.kami ? kamiAsk(q) : null, q.land === 'kj' ? h('p', {}, q.explain.m) : h('ol', { class: 'adv-play-solution' }, solutionRows(q)))))));
   }
   // 塔の階だん。クリアすると、相棒が今の階から着いた階まで とびのぼる
   function towerStairs(floor, climb, form) {
@@ -1382,7 +1388,7 @@
   // 神の間を クリアした時だけの終わり方: 後光の中に神が立ち、10この素数の玉が輪になって祝う（輪の下は、一言の札の場所）。動きを減らす時も、同じ絵が止まって出る
   const RING = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29];
   function finale() {
-    const orbs = RING.map((p, i) => { const t = (138 + i * 264 / (RING.length - 1)) * Math.PI / 180; return h('span', { class: 'adv-kami-orb', vars: { '--adv-x': `${50 + 41 * Math.cos(t)}%`, '--adv-y': `${50 + 41 * Math.sin(t)}%` } }, art(ART.orb(p))); });
+    const orbs = RING.map((p, i) => { const t = (150 + i * 240 / (RING.length - 1)) * Math.PI / 180; return h('span', { class: 'adv-kami-orb', vars: { '--adv-x': `${50 + 41 * Math.cos(t)}%`, '--adv-y': `${50 + 41 * Math.sin(t)}%` } }, art(ART.orb(p))); });
     const node = h('div', { class: 'adv-kami-finale' }, h('i', { class: 'adv-kami-rays', 'aria-hidden': 'true' }), h('div', { class: 'adv-kami-ring', 'aria-hidden': 'true' }, orbs), art(ART.kami({ mood: 'happy', label: '神' }), 'adv-kami-host'), h('p', { class: 'adv-kami-ribbon' }, rt('神に みとめられた！')));
     return {
       node,
@@ -1412,7 +1418,7 @@
   function showResult(root, box, run) {
     const { mode, params, tally } = box, sum = C.runSummary(run), drill = isDrill(run, tally);
     A.session.clear();
-    const tier = isTier(mode), { lives: withLives, beast, beatenMood } = (tier && A.tierOf(mode)) || {};
+    const tier = isTier(mode), { lives: withLives, beast, beatenMood, lookTitle } = (tier && A.tierOf(mode)) || {};
     const away = !tier && !sum.cleared && Boolean(A.nextStop().detour);
     const [title, text] = headline(mode, params, sum, drill, away), bright = sum.cleared || mode === 'review';
     const land = params.land || (mode === 'tower' && C.isGuardFloor(params.floor) ? 'guard' : 'dl');
@@ -1460,7 +1466,7 @@
           meter ? null : h('p', { class: 'adv-play-first' }, 'いっぱつ ', h('b', {}, String(sum.firstCount)), `/${sum.total}問`, sum.comboMax >= 3 ? h('span', {}, `さいこう ${sum.comboMax}コンボ`) : null),
           xp && xp.node,
           chestButton,
-          sum.cleared || mode === 'review' ? null : lookBack(run),
+          sum.cleared || mode === 'review' ? null : lookBack(run, lookTitle),
           itemList(run, sum.items),
           questList(tally.quests || []),
           drill ? h('p', { class: 'adv-note' }, run.questions.length < REVIEW_QUESTIONS ? `${REVIEW_QUESTIONS}問 そろった リベンジを ぜんぶ いっぱつで とくと、けいけんちが もらえるよ。` : 'きょうの リベンジの けいけんちは、もう ぜんぶ もらったよ。') : null,
@@ -1527,6 +1533,7 @@
       if (params.mode === 'trial' || A.tierOf(params.mode)) A.showTier(params.mode);   // 「ちずへ」「やめる」で、遊んでいた むずかしさの地図へ戻る
       let saved = resumable(params);
       if (params.resume && !saved) A.session.clear();   // 開けないやりかけは残さない（残すと、同じ行き先が開かないままになる）
+      if (saved && !MODES.includes(saved.mode)) { notice(root, KAMI_CLOSED.closed); return; }   // 神ハードの部品が読めない回。やりかけは残し、読めた時に続きから
       if (saved && !hasKotowaza() && needsKotowaza(saved)) {
         // 再読み込みで戻った時は、やりかけを残して知らせる（データが読めたら続きから）。選び直して来た時は、できる物で新しく始める
         if (params.resume) { notice(root, KJ_CLOSED.closed); return; }

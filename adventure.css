@@ -394,8 +394,8 @@ html[data-theme="night"] .adv-land-view { filter: brightness(.74) saturate(.9); 
 .adv-tier[aria-pressed="true"] { border-color: #fff6df; background: var(--adv-land-deep); color: var(--adv-on-land); }
 .adv-tier[aria-disabled] { border-style: dashed; border-color: var(--adv-sub); color: var(--adv-sub); }
 .adv-tier:active { transform: scale(.95); }
-/* まだ開いていない新しい遊び方の印。ボタンの右上のかどに重ねる */
-.adv-tier-new { position: absolute; right: -4px; top: -13px; padding: 1px 8px; border: 2px solid var(--adv-gold-ink); border-radius: 99px; background: var(--adv-gold); color: var(--adv-gold-ink); font-size: min(.8125rem, 18px); line-height: 1.3; animation: adv-beat 1.3s ease-in-out infinite; }
+/* まだ開いていない新しい遊び方の印。ボタンの右下のかどに重ねる（右上だと、ふりがなに かかる） */
+.adv-tier-new { position: absolute; right: -4px; top: calc(100% - 6px); padding: 1px 8px; border: 2px solid var(--adv-gold-ink); border-radius: 99px; background: var(--adv-gold); color: var(--adv-gold-ink); font-size: min(.8125rem, 18px); line-height: 1.3; animation: adv-beat 1.3s ease-in-out infinite; }
 .adv-tier:has(.adv-tier-new) { position: relative; }
 .adv-tier-mark { flex: none; width: 24px; }
 .adv-tier[aria-disabled] .adv-tier-mark { width: 18px; }
@@ -469,6 +469,7 @@ html[data-theme="night"] .adv-star-off path { fill: none; stroke: #7f8bb8; strok
 /* 上と下に じくの付いた巻物。始める前の窓の中と、遊んでいる間の「？」で同じ形 */
 .adv-book { padding: 16px 14px; border: solid #0b6b80; border-width: 9px 0; border-radius: 10px; background: #fff6df; color: #1b2440; }
 .adv-book li { list-style: none; line-height: 1.6; word-break: keep-all; }
+.adv-keep { white-space: nowrap; }
 .adv-book-lines { display: grid; gap: 8px; }
 .adv-book-lines li + li { padding-top: 8px; border-top: 2px dotted #c9ae6a; }
 .adv-book-more { display: grid; gap: 4px; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #ffe9a6; font-size: var(--adv-fs-s); }

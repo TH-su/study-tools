@@ -492,6 +492,26 @@ test('前の版が、神の やりかけのある端末を開いても、落ち�
   assert.deepEqual(tab(st).get().tiers.kami, a.get().tiers.kami);
 });
 
+/* ---------- 2か所にある決まり ---------- */
+test('遊び方の決まり: いのちで戦うか（画面の表と core）・図鑑とリベンジに入れるか（core と state）が、2か所でそろっている', () => {
+  // 画面の表は DOM の要る部品の中にあるので、表の所だけを切り出して読む
+  const source = fs.readFileSync(path.join(__dirname, '..', 'adventure-app.js'), 'utf8');
+  const [, body] = source.match(/\n(  const TIER_TABLE = \{[\s\S]*?)\n  const tierOf = /) || [];
+  assert.ok(body, 'adventure-app.js に TIER_TABLE が見つからない');
+  const table = new Function('root', 'STATE', 'ART', 'LANDS', `${body}\nreturn TIER_TABLE;`)({ ADV_KAMI: KAMI }, STATE, {}, {});
+  assert.deepEqual(Object.keys(table), ['stage', 'ura', 'oni', 'kami']);
+  const s = runAll(fresh(), toKami());
+  for (const [mode, { lives }] of Object.entries(table)) {
+    for (const stage of STAGES) assert.equal(Boolean(CORE.stageRule({ mode, land: 'pf', stage }).lives), Boolean(lives), `いのち ${mode} ${stage}`);
+    // 1問目を2回目で解いた回。core がまとめに入れる物と、state が記録に足す物を比べる
+    const run = CORE.runNextQuestion(CORE.startRun({ mode, land: 'pf', stage: 1 }), CORE.makeRng(3), CTX);
+    const { items } = CORE.runSummary(CORE.runAnswer({ ...run, play: { ...run.play, mistakes: 1 } }, { solvedBy: 'retry' }));
+    const after = runAll(s, [{ type: 'answer', eid: eid(), mode, land: 'pf', d: run.q.d, solvedBy: 'retry', q: mode === 'kami' ? run.q : CORE.questionRef(run.q), primes: run.q.factors || [2, 3], kira: false, marks: {} }]);
+    const grew = k => JSON.stringify(after[k]) !== JSON.stringify(s[k]);
+    assert.deepEqual([grew('primes'), grew('review')], [Object.keys(items.primes).length > 0, items.missed.length > 0], `図鑑・リベンジ ${mode}`);
+  }
+});
+
 /* ---------- クラウド保存 ---------- */
 const G = vm.createContext({});
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', 'adventure-sync.js'), 'utf8'), G);
