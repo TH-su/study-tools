@@ -75,23 +75,39 @@ test('記録: 今までの遊び方の出来事を何百も続けても、前の
 test('記録: 開く条件は、鬼＝ふつうで1勝・神＝鬼で1勝・絶対神＝神で1勝。勝ち負けは、その強さの所にだけ残る', () => {
   const opens = (s, i = 0) => ['oni', 'kami', 'zettai'].map(k => STATE.speedTierOf(s, k, i).open);
   let s = fresh();
-  assert.deepEqual([opens(s), STATE.speedKamiOf(s, 0), STATE.speedZettaiOf(s, 7)], [[false, false, false], { open: false, wins: 0, losses: 0 }, { open: false, wins: 0, losses: 0 }]);
+  assert.deepEqual([opens(s), STATE.speedTierOf(s, 'kami', 0), STATE.speedTierOf(s, 'zettai', 7)], [[false, false, false], { open: false, wins: 0, losses: 0 }, { open: false, wins: 0, losses: 0 }]);
   s = run(s, [lose('hard')]); assert.deepEqual(opens(s), [false, false, false]);
   s = run(s, [duel('easy')]); assert.deepEqual(opens(s), [true, false, false]);
   s = run(s, [lose('oni')]); assert.deepEqual([opens(s), Object.keys(s.tiers)], [[true, false, false], ORDER.slice(0, 3)]);
   s = run(s, [duel('oni')]); assert.deepEqual([opens(s), Object.keys(s.tiers)], [[true, true, false], ORDER.slice(0, 3)]);
   const { rivals } = s.speed, { speedOni } = s.tiers;
-  s = run(s, [lose('kami')]); assert.deepEqual([opens(s), STATE.speedKamiOf(s, 0)], [[true, true, false], { open: true, wins: 0, losses: 1 }]);
+  s = run(s, [lose('kami')]); assert.deepEqual([opens(s), STATE.speedTierOf(s, 'kami', 0)], [[true, true, false], { open: true, wins: 0, losses: 1 }]);
   s = run(s, [duel('kami'), duel('kami', { rival: 3 })]);
-  assert.deepEqual([opens(s), opens(s, 3), STATE.speedKamiOf(s, 0), STATE.speedKamiOf(s, 3)], [[true, true, true], [false, false, true], { open: true, wins: 1, losses: 1 }, { open: false, wins: 1, losses: 0 }]);
+  assert.deepEqual([opens(s), opens(s, 3), STATE.speedTierOf(s, 'kami', 0), STATE.speedTierOf(s, 'kami', 3)], [[true, true, true], [false, false, true], { open: true, wins: 1, losses: 1 }, { open: false, wins: 1, losses: 0 }]);
   s = run(s, [duel('zettai'), lose('zettai'), lose('zettai')]);
-  assert.deepEqual(STATE.speedZettaiOf(s, 0), { open: true, wins: 1, losses: 2 });
+  assert.deepEqual(STATE.speedTierOf(s, 'zettai', 0), { open: true, wins: 1, losses: 2 });
   assert.deepEqual([s.speed.rivals, s.tiers.speedOni, Object.keys(s.tiers)], [rivals, speedOni, ['ura', 'oni', 'speedOni', 'speedKami', 'speedZettai']]);
   const { tiers } = STATE.summary(s, at(T0), D);
   assert.deepEqual([tiers.speedKami[3], tiers.speedZettai[0], tiers.speedZettai[1]], [{ open: false, wins: 1, losses: 0 }, { open: true, wins: 1, losses: 2 }, { open: false, wins: 0, losses: 0 }]);
   for (const bad of [duel('kami', { rival: 8 }), duel('zettai', { shards: -1 }), duel('kami', { rival: '0' })]) assert.equal(apply(s, bad).applied, false);
   const again = STATE.validateState(viaJson(s), D);
   assert.deepEqual([again.fixed, JSON.stringify(again.state)], [[], JSON.stringify(s)]);
+});
+
+test('表: 対戦の上の強さの記録の場所は、全部 tiers の並びにある。「ある時だけの項目」は、今の形の番号までに知った物だけ', () => {
+  const places = ['ura', 'oni', 'speedOni', ...STATE.TIER_EXTRAS.map(x => x.key)], names = Object.keys(STATE.SPEED_TIERS);
+  assert.deepEqual(places, ORDER);
+  Object.values(STATE.SPEED_TIERS).forEach(({ key, after }, i) => {
+    assert.ok(places.includes(key), key);
+    assert.ok(after === null || names.indexOf(after) < i && names.includes(after), String(after));
+  });
+  for (const { key, since } of STATE.TIER_EXTRAS) assert.ok(Number.isInteger(since) && since <= SYNC.SHAPE, key);
+});
+
+test('記録: 表に無い強さを聞かれたら、開いていない・0勝0敗を返す（落ちない）', () => {
+  const s = run(fresh(), [duel('normal'), duel('oni'), duel('kami')]);
+  for (const strength of ['x', 'easy', 'constructor', '__proto__', null, undefined]) assert.deepEqual(STATE.speedTierOf(s, strength, 0), { open: false, wins: 0, losses: 0 }, String(strength));
+  assert.deepEqual([STATE.speedOniOf(s, 0), STATE.speedTierOf(s, 'kami', 0)], [{ open: true, wins: 1, losses: 0 }, { open: true, wins: 1, losses: 0 }]);
 });
 
 test('記録: 神・絶対神の経験値は、初勝利と「3回勝った後は半分」を、その強さの勝ち数で決めて speedXp に聞く。日の数・連続日数・クエストは鬼と同じに進む', () => {
@@ -190,6 +206,8 @@ test('控え: 無い項目だけを、項目ごとに、いちばん進んだ物
   assert.deepEqual(STATE.restoreTiers(kami, [one, two]).tiers, two.tiers, 'kami は残り、対戦の2つだけが消えた記録');
   assert.deepEqual(STATE.restoreTiers(bare, [s, kami, one, two]).tiers, two.tiers);
   assert.deepEqual(STATE.restoreTiers(kami, [one, only]).tiers, { ...kami.tiers, speedKami: one.tiers.speedKami, speedZettai: only.tiers.speedZettai }, '項目ごとに別の控えから');
+  const both = run(kami, [lose('kami'), lose('kami'), lose('zettai')]);   // speedKami は いちばん進んでいて、speedZettai は少しだけ
+  for (const list of [[both, only], [only, both]]) assert.deepEqual(STATE.restoreTiers(kami, list).tiers, { ...kami.tiers, speedKami: both.tiers.speedKami, speedZettai: only.tiers.speedZettai }, '2つとも入った控えがあっても、項目ごとに進んだ方から');
   assert.deepEqual(STATE.restoreTiers(one, [two]).tiers, { ...one.tiers, speedZettai: two.tiers.speedZettai }, 'もうある speedKami には混ぜない');
   for (const list of [[], [null], [kami], [{ ...two, saveId: 'y' }], [{ ...two, xp: s.xp + 1 }]]) assert.equal(STATE.restoreTiers(kami, list), kami);
   assert.equal(STATE.restoreTiers(two, [only]), two);
@@ -213,6 +231,15 @@ test('控え: adv_tiers_v3 が壊れていれば1回だけ知らせて片づけ�
   st.setItem = setItem;
   assert.equal(good(again.commit(gain(), at(T0))).backup, true);
   assert.deepEqual(saved(st, V3), put(again.get()));
+});
+
+test('控え: 3つのうち1つだけ書けなくても、残りは書く', () => {
+  for (const bad of [V1, V2, V3]) {
+    const { st, a } = opened(missed(), lose('kami')), { setItem } = st, was = st.getItem(bad);
+    st.setItem = (k, v) => { if (k === bad) throw new Error('いっぱい'); setItem.call(st, k, v); };
+    assert.equal(good(a.commit(lose('zettai'), at(T0))).backup, false);
+    for (const key of [V1, V2, V3]) if (key === bad) assert.equal(st.getItem(key), was); else assert.deepEqual(saved(st, key), put(a.get()), `${bad} が書けない時の ${key}`);
+  }
 });
 
 test('控え: 最初から・別の記録に替えた後は、adv_tiers_v3 も消え、前の記録の分は混ざらない。書き出しと読み込みでは同じ物になる', () => {

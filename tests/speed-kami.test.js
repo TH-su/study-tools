@@ -38,7 +38,7 @@ test('前の版と同じ: 公開していた値と口が全部そのままある
     if (typeof value === 'function') assert.equal(SPEED[key].length, value.length, key);
     else assert.deepEqual([SPEED[key], Object.isFrozen(SPEED[key])], [value, Object.isFrozen(value)], key);
   }
-  assert.deepEqual(Object.keys(SPEED).filter(key => !(key in OLD)).sort(), ['KAMI_THINK', 'UPPER', 'ZETTAI_NEXT', 'speedBook', 'speedFormulas', 'speedShowText', 'speedThinkMs']);
+  assert.deepEqual(Object.keys(SPEED).filter(key => !(key in OLD)).sort(), ['KAMI_THINK', 'UPPER', 'ZETTAI_NEXT', 'speedBook', 'speedFormulas', 'speedPenalty', 'speedShowText', 'speedThinkMs']);
 });
 
 test('前の版と同じ: 投げる条件と文・経験値の全部の組・勧める強さ', { skip }, () => {
@@ -135,7 +135,7 @@ test('前の版と同じ: ひとりは、強さに神・絶対神を渡しても
 
 /* ---------- 出る式 ---------- */
 const KINDS_OF = [['product'], ['bundle'], ['sq1', 'sqdiff'], ['sq1', 'sqdiff'], ['repeat'], ['repeat', 'repeat6'], ...Array(2).fill(['bundle', 'product', 'repeat', 'repeat6', 'sq1', 'sqdiff'])];
-const POOL_SIZE = [1019, 5901, 378, 378, 125, 445, 9324, 9400];
+const POOL_SIZE = [922, 5901, 378, 378, 125, 445, 9324, 9400];
 // 種類ごとの式の形
 const LOOKS = { product: /^\d+×\d+$/, bundle: /^(\d+)×\d+[＋−]\1×\d+$/, sq1: /^\d+²−1$/, sqdiff: /^\d+²−\d+²$/, repeat: /^\d{3,4}$/, repeat6: /^\d{6}$/ };
 
@@ -159,7 +159,7 @@ test('式: 出る式の全部が、設計の決まりを守る（値・素数の
       // 途中の分け方は、どの段も積が n で、後の段ほど細かい。素数の並びそのものは入れない
       let coarse = 1;
       for (const row of f.parts) {
-        assert.ok(product(row) === f.n && row.every(x => Number.isInteger(x) && x > 1) && row.length > coarse && row.length <= primes.length, `${text} ${row}`);
+        assert.ok(product(row) === f.n && row.every(x => Number.isInteger(x) && x > 1) && row.length > coarse && row.length < primes.length, `${text} ${row}`);
         coarse = row.length;
       }
       assert.ok(f.show.every(x => (x.t === 'num' ? Number.isInteger(x.v) : x.t === 'sq' ? !('v' in x) : x.t === 'op' && ['×', '＋', '−'].includes(x.v))), text);
@@ -167,17 +167,77 @@ test('式: 出る式の全部が、設計の決まりを守る（値・素数の
   }
 });
 
-test('式: 決まった素数を押すだけで得をしないよう、1つの素数で割れる式は半分くらいまで。5・6人目は、割れる素数のちがう形が混ざる', () => {
+// 設計で決めた割合（%）。部品の表から読まず、ここに直に書く。変える時は、難しさの表（speed-kami-rates.mjs）を回し直して決める
+//   kinds 種類 ／ sizes かけらが 3・4・5・6こ。3この割合が、2こ取られた後の「素数だ！」が当たる率になる
+//   hit その素数で割れる式の上限 ／ again その素数で割れる式のうち、もう1回割れる物の上限。[2, 3, 5, 7以上] の順
+// 1人目だけは、どの式もキー（2・3・5・7）の素数を2つくらい含むので、ほかの相手の上限（2・5 は 35、ほかは 48）を守れない。7 を多くするのは、
+// 「7 が残っているか」を見ないと「素数だ！」で外れるようにするため。3・4人目の 2 の again は、二乗の差が 2 で割れれば必ず2回割れるので 100
+const MIX = { kinds: { product: 100 / 6, bundle: 100 / 6, sq1: 100 / 6, sqdiff: 100 / 6, repeat: 100 / 6, repeat6: 100 / 6 }, sizes: [50, 35, 12, 3], hit: [20, 36, 20, 36], again: [30, 30, 30, 30] };
+const DESIGN = [
+  { kinds: { product: 100 }, sizes: [40, 35, 20, 5], hit: [50, 52, 45, 75], again: [22, 22, 22, 45] },
+  { kinds: { bundle: 100 }, sizes: [50, 35, 12, 3], hit: [35, 48, 35, 48], again: [35, 35, 35, 35] },
+  { kinds: { sq1: 40, sqdiff: 60 }, sizes: [50, 35, 12, 3], hit: [25, 42, 25, 42], again: [100, 30, 30, 30] },
+  { kinds: { sq1: 20, sqdiff: 80 }, sizes: [50, 35, 12, 3], hit: [25, 40, 25, 40], again: [100, 30, 30, 30] },
+  { kinds: { repeat: 100 }, sizes: [70, 25, 4, 1], hit: [20, 42, 20, 42], again: [30, 30, 30, 30] },
+  { kinds: { repeat: 70, repeat6: 30 }, sizes: [50, 30, 14, 6], hit: [22, 40, 22, 40], again: [25, 25, 25, 25] },
+  MIX, MIX
+];
+test('式: 種類・かけらの数の割合は設計の値どおり。割れる率・同じ素数でもう1回割れる率・1つの数が出る率は、上限をこえない', () => {
   for (const rival of RIVALS) {
-    const list = SPEED.speedFormulas(rival);
+    const list = SPEED.speedFormulas(rival), { kinds, sizes, hit, again } = DESIGN[rival], share = test => 100 * list.filter(test).reduce((sum, f) => sum + f.chance, 0);
+    const near = (value, goal, what) => assert.ok(Math.abs(value - goal) <= 1, `${rival + 1}人目 ${what} ${value} 設計は ${goal}`), under = (value, max, what) => assert.ok(value <= max + 0.5, `${rival + 1}人目 ${what} ${value} 上限は ${max}`);
+    for (const [kind, goal] of Object.entries(kinds)) near(share(f => f.kind === kind), goal, kind);
+    sizes.forEach((goal, i) => near(share(f => primesOf(f.n).length === i + 3), goal, `${i + 3}こ`));
     for (const p of CORE.pfKeysFor(SPEED.RIVALS[rival].dMax)) {
-      const rate = list.filter(f => f.n % p === 0).reduce((sum, f) => sum + f.chance, 0);
-      assert.ok(rate <= (p === 2 || p === 5 ? 0.25 : 0.52), `${rival + 1}人目 ${p} で割れる ${rate}`);
+      const at = p === 2 ? 0 : p === 3 ? 1 : p === 5 ? 2 : 3, once = share(f => f.n % p === 0);
+      under(once, hit[at], `${p}で割れる`);
+      under(100 * share(f => f.n % (p * p) === 0) / once, again[at], `${p}でもう1回割れる`);
     }
+    for (const n of new Set(list.map(f => f.n))) under(share(f => f.n === n), 3, `数 ${n}`);
   }
-  const shapes = rival => [...new Set(SPEED.speedFormulas(rival).map(f => shapeOf(f.n)))].sort();
-  assert.deepEqual(shapes(4), ['AAA', 'AABB', 'ABAB', 'ABBA']);
-  assert.deepEqual(shapes(5), ['AAA', 'AABB', 'ABAB', 'ABABAB', 'ABBA', 'ABCABC']);
+});
+
+test('式: 1人目は、どの式にもキーに無い素数が1つある。5・6人目は、割れる素数のちがう形が混ざる', () => {
+  assert.ok(SPEED.speedFormulas(0).every(f => primesOf(f.n).filter(p => p > 7).length === 1));
+  for (const [rival, shapes] of [[4, ['AAA', 'AABB', 'ABAB', 'ABBA']], [5, ['AAA', 'AABB', 'ABAB', 'ABABAB', 'ABBA', 'ABCABC']]]) {
+    const share = {};
+    for (const f of SPEED.speedFormulas(rival)) share[shapeOf(f.n)] = (share[shapeOf(f.n)] || 0) + f.chance;
+    assert.deepEqual(Object.keys(share).sort(), shapes);
+    for (const [shape, rate] of Object.entries(share)) assert.ok(rate >= 0.05 && rate <= 0.55, `${rival + 1}人目 ${shape} ${rate}`);
+  }
+});
+
+test('式: 6けたのくりかえしは、2段で分ける。1段目は 1001（3けた×2）か 10101（2けた×3）、2段目はそれを素数に分けた物', () => {
+  const seen = { 1001: 0, 10101: 0 };
+  for (const f of SPEED.speedFormulas(5).filter(x => x.kind === 'repeat6')) {
+    const unit = shapeOf(f.n) === 'ABCABC' ? 1001 : 10101, a = f.n / unit, second = [a, ...(unit === 1001 ? [7, 11, 13] : [3, 7, 13, 37])];
+    assert.deepEqual(f.parts, primesOf(a).length === 1 ? [[a, unit]] : [[a, unit], second], String(f.n));   // a が素数なら、2段目は答えと同じなので出さない
+    if (f.parts.length === 2) seen[unit]++;
+  }
+  assert.ok(seen[1001] > 0 && seen[10101] > 0, JSON.stringify(seen));
+});
+
+test('写し: 外へ渡した式・札・例を書き換えても、出題も state も変わらない。式の表は凍っている', () => {
+  const spoil = show => { show[0].v = 1; show.push({ t: 'num', v: 9 }); };
+  const run = harm => {
+    let s = SPEED.speedInit({ mode: 'vs', rival: 2, strength: 'kami', seed: 8 }), t = 0;
+    const log = [];
+    const send = ev => {
+      const r = SPEED.speedStep(s, { t, ...ev }), view = SPEED.speedView(r.state, t), { list } = SPEED.speedResult(r.state);
+      s = r.state;
+      log.push(JSON.stringify([s, r.fx, view, list]));
+      if (!harm) return;
+      for (const f of r.fx) { if (f.show) spoil(f.show); if (f.parts) { f.parts.push([1]); f.factors.push(1); } }
+      if (view.kami) { spoil(view.kami.show); view.kami.taken.forEach(x => { x.p = 0; }); view.kami.taken.push({ p: 1, who: 'me' }); }
+      for (const f of list || []) { spoil(f.show); f.factors.push(1); f.parts.forEach(row => row.push(1)); f.parts.push([1]); }
+      for (const b of SPEED.speedBook(2)) for (const x of b.examples) { x.n = 0; spoil(x.show); }
+    };
+    send({ type: 'start' });
+    for (t = SPEED.COUNT_MS; s.phase !== 'done'; t += 1300) { send({ type: 'tick' }); if (s.phase === 'play') send({ who: 'me', step: s.step, ...(CORE.isPrime(s.rem) ? { type: 'declare' } : { type: 'tap', p: CORE.smallestFactor(s.rem) }) }); }
+    return [...log, JSON.stringify(SPEED.speedBook(2)), JSON.stringify(SPEED.speedFormulas(2))];
+  };
+  assert.deepEqual(run(true), run(false));
+  for (const rival of [0, 5]) for (const f of SPEED.speedFormulas(rival)) assert.ok([f.show, ...f.show, f.parts, ...f.parts, f.factors].every(Object.isFrozen));
 });
 
 test('書: 相手に出る種類の行だけがあり、例の値も、文の中の計算も合っている', () => {
@@ -253,7 +313,7 @@ const everyDuel = (seeds, f) => { for (const strength of NEW) for (const rival o
 const VIEW = ['mode', 'rival', 'phase', 'hidden', 'n', 'rem', 'step', 'keys', 'me', 'cpu', 'freeze', 'timeLeft', 'overtime', 'countdown', 'pauseCosts', 'kami'];
 const FX = {
   count: ['type', 'n'], number: ['type', 'n', 'step', 'show', 'kind'], take: ['type', 'who', 'by', 'p', 'rem', 'point', 'step'], miss: ['type', 'who', 'by', 'p', 'rem'],
-  clear: ['type', 'who', 'n', 'show', 'kind', 'parts', 'factors'], gift: ['type', 'to', 'taken'], overtime: ['type'], pause: ['type'], resume: ['type'], pauseCost: ['type', 'to', 'n'], done: ['type']
+  clear: ['type', 'who', 'n', 'show', 'kind', 'parts', 'factors'], gift: ['type', 'to', 'taken', 'got', 'lost'], overtime: ['type'], pause: ['type'], resume: ['type'], pauseCost: ['type', 'to', 'n'], done: ['type']
 };
 const sortedKeys = o => Object.keys(o).sort();
 
@@ -325,13 +385,13 @@ test('式の正体: 割り切った時の fx clear と、終わった後の結�
   assert.ok(!('list' in SPEED.speedResult(SPEED.speedInit({ mode: 'vs', rival: 0, strength: 'oni', seed: 1 }))));
 });
 
-test('出題: 神と絶対神は、同じ種なら同じ式の列。直前と同じ式は出ず、種を変えれば別の列になる', () => {
+test('出題: 神と絶対神は、同じ種なら同じ式の列。同じ対戦で同じ数は出ず、種を変えれば別の列になる', () => {
   const texts = d => SPEED.speedResult(d.s).list.map(f => SPEED.speedShowText(f.show));
   const firsts = new Set();
   for (const rival of RIVALS) for (let seed = 1; seed <= 10; seed++) {
     const [a, b] = NEW.map(strength => texts(new Duel(strength, rival, seed).play(someone(1200)))), n = Math.min(a.length, b.length);
     assert.deepEqual(a.slice(0, n), b.slice(0, n));
-    for (const list of [a, b]) assert.equal(new Set(list).size, list.length, `同じ対戦で同じ式 ${list}`);
+    for (const list of [a, b]) assert.equal(new Set(list.map(valueOf)).size, list.length, `同じ対戦で同じ数 ${list}`);
     firsts.add(`${rival} ${a[0]}`);
   }
   assert.ok(firsts.size > 60, String(firsts.size));
@@ -342,7 +402,7 @@ test('出題: 神と絶対神は、同じ種なら同じ式の列。直前と同
     many.push(SPEED.speedShowText(d.view().kami.show));
     d.wait(10, { type: 'pause' }); d.wait(10, { type: 'resume' }); d.wait(SPEED.RESUME_COUNT_MS);
   }
-  assert.ok(many.every((text, i) => text !== many[i - 1]));
+  assert.ok(many.every((text, i) => i === 0 || valueOf(text) !== valueOf(many[i - 1])), '式の数より多く引いても、直前と同じ数は出ない');
 });
 
 /* ---------- 相手の手 ---------- */
@@ -351,8 +411,7 @@ test('相手: 考え終わる時刻は式ごとに1つで、その前には打�
   everyDuel(8, (strength, rival, seed) => {
     const alone = new Duel(strength, rival, seed).begin(), { readyAt } = alone.s.kami, think = SPEED.speedThinkMs(rival, alone.s.kami.kind), spread = SPEED.RIVALS[rival].jitter / 2;
     assert.ok(Math.abs(readyAt - alone.t - think) <= think * spread + 1, `${readyAt - alone.t} ${think}`);
-    if (strength === 'zettai') assert.ok(Math.abs(alone.plan.at - readyAt) <= 1);
-    assert.ok(alone.plan.at >= readyAt - 1);
+    assert.ok(Math.abs(alone.plan.at - readyAt) <= 1, `1こ目は、考え終わる時刻ちょうどに打つ ${alone.plan.at} ${readyAt}`);
     const d = new Duel(strength, rival, seed).play(someone(900));
     for (const { from, ev, to, t } of d.log) {
       if (ev.who === 'cpu' && from.phase === 'play' && t < from.kami.readyAt - 1) {
@@ -366,14 +425,20 @@ test('相手: 考え終わる時刻は式ごとに1つで、その前には打�
   assert.ok(early.kami >= 20 && early.zettai === 0, JSON.stringify(early));
 });
 
-test('相手: 人が考え終わる前に1こ取ると、神はすぐ鬼とまったく同じ手になり、絶対神は考え終わる時刻まで待つ', () => {
+test('相手: 人が考え終わる前に1こ取ると、神はすぐ鬼とまったく同じ手になり、絶対神は考え終わる時刻まで待つ（くりかえしは考える時間が短いので、次の手の速さの方が遅ければ、そちら）', () => {
+  let waits = 0;
   everyDuel(8, (strength, rival, seed) => {
     const d = new Duel(strength, rival, seed).begin(), { readyAt } = d.s.kami;
     d.mine(100);
     const { kami, ...oni } = { ...viaJson(d.s), strength: 'oni' };
     if (strength === 'kami') assert.deepEqual(SPEED.speedCpuPlan(d.s), SPEED.speedCpuPlan(oni));
-    else assert.ok(Math.abs(d.plan.at - readyAt) <= 1, `${d.plan.at} ${readyAt}`);
+    else {
+      const next = d.t + SPEED.speedCpuPlan({ ...viaJson(d.s), kami: { ...viaJson(d.s.kami), readyAt: 0 } }).delay;
+      assert.ok(Math.abs(d.plan.at - Math.max(readyAt, next)) <= 1, `${d.plan.at} ${readyAt} ${next}`);
+      if (readyAt > next) waits++; else assert.match(d.s.kami.kind, /^repeat/);
+    }
   });
+  assert.ok(waits >= 32, String(waits));   // くりかえしが出ない 1〜4人目 × 8つの種は、必ず考え終わる時刻まで待つ
 });
 
 test('相手: 2こ目からは、神は鬼とまったく同じ手、絶対神は ZETTAI_NEXT のはばの中で、残りの数によらない', () => {
@@ -437,6 +502,53 @@ test('取られた素数の札は、取った人と順番のまま並び、次�
       if (view.kami) { assert.deepEqual(view.kami.taken, taken); assert.equal(product(taken.map(x => x.p)) * to.rem, to.n); }
     }
   });
+});
+
+/* ---------- おてつきの罰 ---------- */
+test('罰: 神・絶対神のおてつきは、休み1秒で、かけら2こが相手へ。0より減らず 10こで止まり、動いた数を fx で言う。鬼より下・ひとり・知らない強さは今までどおり1こ', () => {
+  for (const strength of NEW) assert.deepEqual(SPEED.speedPenalty(strength), { restMs: 1000, give: 2 });
+  for (const strength of [...OLD_STRENGTHS, 'x', 'constructor', null, undefined]) assert.deepEqual(SPEED.speedPenalty(strength), { restMs: 1000, give: 1 }, String(strength));
+  SPEED.speedPenalty('kami').give = 9;
+  assert.equal(SPEED.speedPenalty('kami').give, 2, '写しを返す');
+  const miss = (strength, points, declare, over) => {
+    const d = new Duel(strength, 1, 4).begin();
+    d.s = deepFreeze({ ...viaJson(d.s), points, ...over });
+    const fx = d.mine(600, declare ? { type: 'declare' } : { type: 'tap', p: d.s.keys.find(p => d.s.rem % p !== 0) });
+    return { fx: fx.filter(f => f.type !== 'number'), points: d.s.points, rest: d.s.freeAt.me - d.t, phase: d.s.phase };
+  };
+  for (const strength of NEW) for (const declare of [false, true]) {
+    for (const [points, after, got, lost, phase] of [[{ me: 5, cpu: 3 }, { me: 3, cpu: 5 }, 2, 2, 'play'], [{ me: 1, cpu: 3 }, { me: 0, cpu: 5 }, 2, 1, 'play'], [{ me: 0, cpu: 3 }, { me: 0, cpu: 5 }, 2, 0, 'play'], [{ me: 5, cpu: 9 }, { me: 3, cpu: 10 }, 1, 2, 'done'], [{ me: 5, cpu: 8 }, { me: 3, cpu: 10 }, 2, 2, 'done']]) {
+      const r = miss(strength, points, declare);
+      assert.deepEqual([r.points, r.phase], [after, phase], JSON.stringify(points));
+      assert.deepEqual(r.fx.find(f => f.type === 'gift'), { type: 'gift', to: 'cpu', taken: lost > 0, got, lost });
+      if (phase === 'play') assert.equal(r.rest, 1000);
+    }
+    const late = miss(strength, { me: 5, cpu: 5 }, declare, { overtime: true });
+    assert.deepEqual([late.points, late.phase, late.fx.some(f => f.type === 'gift')], [{ me: 5, cpu: 5 }, 'play', false], '延長は、おてつきで決めない');
+  }
+  assert.deepEqual(miss('oni', { me: 5, cpu: 3 }, false).fx.find(f => f.type === 'gift'), { type: 'gift', to: 'cpu', taken: true });
+});
+
+test('考える時間: 相手ごとの基準 × 種類の重さ が設計の値どおり。くりかえしは割る数が見えているので、とても短い', () => {
+  const THINK = [4000, 3900, 3700, 3500, 3300, 3100, 2800, 2500], WEIGHT = { product: 0.8, bundle: 1, sq1: 0.9, sqdiff: 1, repeat: 0.28, repeat6: 0.25 };
+  for (const rival of RIVALS) for (const kind of KINDS_OF[rival]) assert.ok(Math.abs(SPEED.speedThinkMs(rival, kind) - THINK[rival] * WEIGHT[kind]) < 0.001, `${rival + 1}人目 ${kind}`);
+});
+
+test('考える時間: ばらつきの乱数は、出題とも相手の手とも別の列', () => {
+  // 1問目の、出る式の番号（出題の列の1つ目）・考える時間のばらつき・相手の1手目の速さ（鬼・同じ種・手番1）を、種ごとに並べて比べる
+  const rival = 1, formulas = SPEED.speedFormulas(rival).map(f => SPEED.speedShowText(f.show)), { jitter } = SPEED.RIVALS[rival], rows = [];
+  for (let seed = 1; seed <= 200; seed++) {
+    const d = new Duel('zettai', rival, seed).begin(), think = SPEED.speedThinkMs(rival, d.s.kami.kind), wobble = (d.s.kami.readyAt - d.t) / think;
+    d.mine(100);   // 2手目の手番。考え終わった事にして、ZETTAI_NEXT のばらつきだけを取り出す
+    const { delay } = SPEED.speedCpuPlan({ ...d.s, kami: { ...d.s.kami, readyAt: 0 } });
+    rows.push({ think: wobble, show: formulas.indexOf(SPEED.speedShowText(d.s.kami.show)), cpu: delay / SPEED.ZETTAI_NEXT[rival] });
+    const first = SPEED.speedCpuPlan({ ...viaJson(d.log[1].to), lastTake: { who: 'me', p: 2, from: 2 }, kami: { ...viaJson(d.log[1].to).kami, readyAt: 0 } });
+    rows[rows.length - 1].first = first.delay / SPEED.ZETTAI_NEXT[rival];
+  }
+  const mean = key => rows.reduce((sum, r) => sum + r[key], 0) / rows.length, spread = (a, b) => rows.reduce((sum, r) => sum + (r[a] - mean(a)) * (r[b] - mean(b)), 0);
+  const link = (a, b) => spread(a, b) / Math.sqrt(spread(a, a) * spread(b, b));
+  assert.ok(spread('think', 'think') > 0 && jitter > 0);
+  for (const key of ['show', 'cpu', 'first']) assert.ok(Math.abs(link('think', key)) < 0.3, `${key} ${link('think', key)}`);
 });
 
 /* ---------- 表・経験値・難しさ ---------- */

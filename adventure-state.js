@@ -70,7 +70,7 @@
 //    quests:[{id,text,progress,goal,done}], questAll, streak:{count,best,tickets,today,broken},
 //    today:{xp,solved,first,plays,ms}, next, limitReached, rank, weak, tiers}
 //   tiers は {ura:{pf,mul,dl,kj}, oni:{pf}, speedOni:[8], kami:{pf}, speedKami:[8], speedZettai:[8]}。国ごとは {open（どのステージまで開いたか・0 は閉じている）, stars・starsMax（★の合計と満点）, cleared（クリアした所の数）, clears・plays（クリアと終えた回数の合計）}、
-//     speedOni・speedKami・speedZettai は speedOniOf と同じ形
+//     speedOni・speedKami・speedZettai は speedTierOf と同じ形
 //   title・form は core の titleFor・companionFormFor の答えのまま。streak.today は今日の分が済んだか、broken は切れて 0 に見える時
 //   reviewXpLeft は、今日あと何回リベンジで経験値が入るか
 // ハード・鬼の記録 state.tiers は {ura:{国:{stages:{1..8:{stars,clears,plays}}}}, oni:{pf:…}, speedOni:{相手:{wins,losses}}}。plays は終えた回数（やめた回は数えない）。
@@ -78,7 +78,7 @@
 //   神の記録は tiers.kami ＝ {pf:{stages:…}}（中の形は鬼と同じ）。最初の神の runEnd で作り、それまでは tiers があっても kami の項目そのものが無い。次の口は、無くても「まだ何もしていない」値を返す
 //   対戦の神・絶対神の記録は tiers.speedKami・tiers.speedZettai（中の形は speedOni と同じ）。kami と同じく、最初の1戦で作るまでは項目そのものが無い
 //   こういう「ある時だけの項目」は、下の TIER_EXTRAS の表に1行ずつ書く。作る・読む・控える・戻す・クラウドから取り込む所は、全部この表を読む（store・sync も）
-// tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（speedOniOf・speedKamiOf・speedZettaiOf(state, i) は、その強さの分）
+// tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（表 SPEED_TIERS に無い強さは、開いていない・0勝0敗。speedOniOf(state, i) は鬼の分）
 // tierOpen(state, tier, land) → どのステージまで開いているか（0 は閉じている）。記録に持たず、そのつど決める: クリアした最大の番号＋1。まだ無ければ、
 //   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先をクリアしていれば 1。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く
 // keepTiers(incoming, mine) → 前の版の窓が tiers を捨てて保存した物（incoming）に、同じ記録で経験値が同じか多い時だけ mine の tiers を写して返す。tiers はあって「ある時だけの項目」が無い時は、同じ条件で、無い項目だけを写す。ほかは incoming のまま
@@ -944,12 +944,11 @@
     return list ? own(list, i) : undefined;
   }
   function speedTierOf(state, strength, i) {
+    if (!own(SPEED_TIERS, strength)) return { open: false, wins: 0, losses: 0 };
     const before = duelsOf(state, SPEED_TIERS[strength].after, i), rec = duelsOf(state, strength, i);
     return { open: Boolean(before && before.wins > 0), wins: rec ? rec.wins : 0, losses: rec ? rec.losses : 0 };
   }
   const speedOniOf = (state, i) => speedTierOf(state, 'oni', i);
-  const speedKamiOf = (state, i) => speedTierOf(state, 'kami', i);
-  const speedZettaiOf = (state, i) => speedTierOf(state, 'zettai', i);
   function tiersView(state) {
     const view = tier => Object.fromEntries((tier === KAMI ? KAMI_LANDS : TIER_LANDS[tier]).map(land => {
       const list = Object.keys(state.lands[land].stages).map(i => tierStage(state, tier, land, i)), sum = k => list.reduce((n, st) => n + st[k], 0);
@@ -1110,7 +1109,7 @@
 
   const api = {
     newState, validateState, dayKey, addDays, dayDiff, applyEvent,
-    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, restoreTiers, carryTiers, tierStage, tierOpen, speedTierOf, speedOniOf, speedKamiOf, speedZettaiOf, TIER_EXTRAS, SPEED_TIERS, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ONI_HALF_WINS
+    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, restoreTiers, carryTiers, tierStage, tierOpen, speedTierOf, speedOniOf, TIER_EXTRAS, SPEED_TIERS, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ONI_HALF_WINS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_STATE = api;

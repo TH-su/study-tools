@@ -5,7 +5,7 @@
 // 作り物の人に、本物の口（speedInit・speedStep・speedCpuPlan）で対戦させて勝率を数える。対戦の進め方は hard-rates.mjs の winRate を借りる。
 // 種を決めてあるので、何度回しても同じ表になる。線を1つでも外れたら ✖ を出して終了コード 1。speed-kami.test.js も、ここの型と線を借りる
 // 式も数も見ない「決まった順」は、押す順を直に書かず、相手ごとに毎回さがす（bestBlind）。式の割合を変えると、いちばん強い順も変わるため
-// さがす所: 小さい方から 6つのキー・4手まで × 当たれば同じ素数をもう1回 × 2こか3こ取られたら「素数だ！」× 1回か2回外したらやめる。17 以上のキーから始める順・5手以上・「とめる」での引き直しは、さがしていない
+// さがす所: 小さい方から 6つのキー・4手まで × 当たれば同じ素数をもう1回 × 2こか3こ取られたら（または押し切ったら）「素数だ！」× 1回か2回外したらやめる。17 以上のキーから始める順・5手以上・「とめる」での引き直しは、さがしていない
 // 「線なし」の型は、数字を見るだけ。ここに無い遊び方と、実機の手ざわりは、この表では分からない
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -80,7 +80,7 @@ const byShape = s => onKeys([...new Set([...(MARKS[shapeOf(s)] || []), 3, 5, 7, 
 
 /* ---------- 決まった順（式も残りも見ない）を、さがす ---------- */
 const PACES = { fast: [700, 500], slow: [1200, 900] };                         // 式が出てから最初の手まで・次の手まで
-// order 押す順 ／ stick 当たれば同じ素数をもう1回 ／ after この数だけ取られたら「素数だ！」（0 は言わない） ／ stop この回数外したら、その式はやめる
+// order 押す順 ／ stick 当たれば同じ素数をもう1回 ／ after この数だけ取られたら「素数だ！」（0 は言わない・'end' は、順を押し切った後に1回だけ言う） ／ stop この回数外したら、その式はやめる
 const blind = ({ order, stick, after, stop }, { pace = 'fast', grace = false } = {}) => perFormula(() => {
   let i = 0, told = 0, again = false, graced = -1, sent = null;
   return (s, missed, rng) => {
@@ -91,9 +91,9 @@ const blind = ({ order, stick, after, stop }, { pace = 'fast', grace = false } =
     sent = null;
     if (missed >= stop) return wait;
     const ms = PACES[pace][taken.length || missed ? 1 : 0] * (0.8 + 0.4 * rng());
-    if (after && taken.length >= after && told < taken.length) { told = taken.length; return [ms, move(DECLARE)]; }
+    if (after > 0 && taken.length >= after && told < taken.length) { told = taken.length; return [ms, move(DECLARE)]; }
     if (stick && again && last && last.who === 'me' && last.p === order[i - 1]) { again = false; return [ms, move(last.p)]; }
-    if (i >= order.length) return wait;
+    if (i >= order.length) return after === 'end' && !told++ ? [ms, move(DECLARE)] : wait;
     again = true; sent = { missed };
     return [ms, move(order[i++])];
   };
@@ -102,20 +102,20 @@ const orders = (keys, n) => (n === 0 ? [[]] : keys.flatMap(p => orders(keys.filt
 const every = (keys, lengths, sticks, afters, stops) => lengths.flatMap(n => orders(keys, n)).flatMap(order => sticks.flatMap(stick => afters.flatMap(after => stops.map(stop => ({ order, stick, after, stop })))));
 const SEARCH_SEED = 900001;                                                      // さがす時の種。最後に測る種（1〜）と重ねない（重ねると、たまたま勝った順の勝率が高く出る）
 const top = (list, n, scoreOf) => list.map(x => [scoreOf(x), x]).sort((a, b) => b[0] - a[0]).slice(0, n).map(x => x[1]);
-const sieve = {};
-// 少ない回数（30戦の点の差）で全部を比べ、残った 150 を返す。押す速さと見のがしのちがいは、この 150 の中で選び直す
-function candidates(rival, strength) {
-  const id = strength + rival;
-  if (!sieve[id]) sieve[id] = top(every(keysOf(rival).slice(0, 6), [1, 2, 3, 4].filter(n => n <= keysOf(rival).length), [true, false], [0, 2, 3], [1, 2, 9]), 150, x => duelStats(rival, strength, blind(x), 30, SEARCH_SEED).edge);
-  return sieve[id];
+// 少ない回数（20戦）で全部を比べ、点の差で上の 120 と、勝ち数で上の 60 を残す。押す速さ・見のがしが変わると強い順も変わるので、opts ごとに さがし直す
+// 1手だけの順は、ふるいにかけずに全部残す（組み合わせが少なく、見のがしと合わせると強い）
+function candidates(rival, strength, opts) {
+  const list = every(keysOf(rival).slice(0, 6), [1, 2, 3, 4].filter(n => n <= keysOf(rival).length), [true, false], [0, 2, 3, 'end'], [1, 2, 9]);
+  const found = new Map(list.map(x => [x, duelStats(rival, strength, blind(x, opts), 20, SEARCH_SEED)]));
+  return [...new Set([...list.filter(x => x.order.length === 1), ...top(list, 120, x => found.get(x).edge), ...top(list, 60, x => found.get(x).won)])];
 }
 const keysOf = rival => CORE.pfKeysFor(SPEED.RIVALS[rival].dMax);
-const ruleText = ({ order, stick, after, stop }) => order.join('→') + (stick ? '・当たれば2度' : '') + (after ? `・${after}こで素数だ` : '') + (stop < 9 ? `・${stop}回外したらやめる` : '');
+const ruleText = ({ order, stick, after, stop }) => order.join('→') + (stick ? '・当たれば2度' : '') + (after === 'end' ? '・最後に素数だ' : after ? `・${after}こで素数だ` : '') + (stop < 9 ? `・${stop}回外したらやめる` : '');
 // さがす型。measure(相手, 強さ, 回数) → {rate, rule いちばん勝率の高かった順}
 const searched = (listOf, opts) => ({
   measure(rival, strength, duels) {
     const won = n => x => duelStats(rival, strength, blind(x, opts), n, SEARCH_SEED + 1000).won;
-    const last = top(top(listOf(rival, strength), 20, won(200)), 5, won(1000)).map(x => ({ rate: winRate(rival, strength, blind(x, opts), duels), rule: ruleText(x) }));
+    const last = top(top(listOf(rival, strength, opts), 20, won(200)), 5, won(1000)).map(x => ({ rate: winRate(rival, strength, blind(x, opts), duels), rule: ruleText(x) }));
     return last.reduce((a, b) => (b.rate > a.rate ? b : a));   // 残った 5つの、いちばん高い数字を出す（1つだけ測ると、低く出ることがある）
   }
 });
