@@ -130,7 +130,7 @@ export const quickHand = base => (s, missed, rng) => {
   const move = wrong.length && rng() < 0.03 ? { type: 'tap', p: pickOne(wrong, rng) } : p === s.rem ? { type: 'declare' } : { type: 'tap', p };
   return [base * weightOf(s.rem) * (0.75 + 0.5 * rng()), move];
 };
-// hand(様子, この数で外した回数, 乱数) → [押すまでのms, 手]
+// hand(様子, この数で外した回数, 乱数) → [押すまでのms, 手, again]。again が true なら、罰なしで捨てられた手の後にも、もう一度聞く
 function duel(rival, strength, hand, seed) {
   let s = SPEED.speedInit({ mode: 'vs', rival, strength, seed }), t = 0, cpu = null, mine = null, key = '', no = 0, missed = 0;
   const rng = CORE.makeRng(seed * 31 + 7);
@@ -147,24 +147,32 @@ function duel(rival, strength, hand, seed) {
     if (s.questionNo !== no) { no = s.questionNo; missed = 0; }
     if (s.phase === 'play' && key !== `${s.step}/${s.freeAt.me}`) {
       key = `${s.step}/${s.freeAt.me}`;
-      const [ms, move] = hand(s, missed, rng);
-      mine = { at: Math.max(t, s.freeAt.me) + ms, ev: { ...move, who: 'me', step: s.step } };
+      const [ms, move, again] = hand(s, missed, rng);
+      mine = { at: Math.max(t, s.freeAt.me) + ms, again, ev: { ...move, who: 'me', step: s.step } };
     }
     const due = [s.phaseEndsAt, s.overtime ? null : s.deadline].filter(at => at !== null).map(at => ({ at, ev: { type: 'tick' } }));
     const next = [...due, cpu, mine].filter(Boolean).reduce((a, b) => (b.at < a.at ? b : a));
     if (next === cpu) cpu = null;
-    if (next === mine) mine = null;
+    if (next === mine) { if (mine.again) key = ''; mine = null; }
     t = Math.max(t, next.at);
     send(next.ev);
   }
-  return SPEED.speedResult(s).won;
+  return SPEED.speedResult(s);
 }
-// base は人の反応の基準ms か、手を決める関数
-export function winRate(rival, strength, base, duels = DUELS) {
-  const hand = typeof base === 'function' ? base : quickHand(base);
-  let won = 0;
-  for (let i = 0; i < duels; i++) if (duel(rival, strength, hand, 1 + i)) won++;
-  return won / duels;
+// base は人の反応の基準ms か、手を決める関数。from は最初の種
+export function winRate(rival, strength, base, duels = DUELS, from = 1) {
+  return duelStats(rival, strength, typeof base === 'function' ? base : quickHand(base), duels, from).won;
+}
+// 勝率 won と、点の差（自分−相手）の平均を ばらつきで割った値 edge。少ない回数で、強い手と弱い手を分ける時に使う
+export function duelStats(rival, strength, hand, duels, from) {
+  let won = 0, sum = 0, squares = 0;
+  for (let i = 0; i < duels; i++) {
+    const r = duel(rival, strength, hand, from + i);
+    if (r.won) won++;
+    sum += r.margin; squares += r.margin * r.margin;
+  }
+  const mean = sum / duels;
+  return { won: won / duels, edge: mean / Math.sqrt(squares / duels - mean * mean + 0.01) };
 }
 // 鬼の線。相手の反応の基準（ONI_BASE）の何倍の速さの人か → 勝率の [下, 上]
 export const SPEED_LINES = [[0.85, 0.85, 1], [1, 0.25, 0.60], [1.15, 0, 0.08]];

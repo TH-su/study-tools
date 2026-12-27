@@ -454,11 +454,12 @@ test('経験値: 勝った時は、ふつうの式の 2倍（神）・2.5倍（�
   assert.equal(SPEED.speedXp({ mode: 'solo', strength: 'kami', shards: 7 }), 14);
 });
 
-test('難しさ: 線のある型は、2つの強さの どの相手でも線の中（表の全部は speed-kami-rates.mjs）', async () => {
-  const { TYPES, rateOf } = await import('./speed-kami-rates.mjs');
-  assert.equal(TYPES.filter(([, , line]) => line).length, 11);
-  for (const [name, hand, line] of TYPES) if (line) for (const strength of NEW) for (const rival of RIVALS) {
-    const v = rateOf(rival, strength, hand, 400);
-    assert.ok(v >= line[0] && v <= line[1], `${strength} ${rival + 1}人目 ${name} ${v}`);
+test('難しさ: 線のある型は、2つの強さの どの相手でも線の中。押す順をさがす型は時間がかかるので、ここでは1・2人目だけ（全部は speed-kami-rates.mjs）', async () => {
+  const { TYPES, measure } = await import('./speed-kami-rates.mjs'), out = [];
+  assert.equal(TYPES.filter(([, , line]) => line).length, 17);
+  for (const type of TYPES) if (type[2]) for (const strength of NEW) for (const rival of type[1].measure ? [0, 1] : RIVALS) {
+    const { rate, ok, rule } = measure(type, rival, strength, 400);
+    if (!ok) out.push(`${strength} ${rival + 1}人目 ${type[0]} ${rate} ${rule || ''}`);
   }
+  assert.deepEqual(out, []);
 });
