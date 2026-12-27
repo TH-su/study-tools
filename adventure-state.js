@@ -41,6 +41,8 @@
 //     strength（'easy'|'normal'|'hard'）は、勝った中でいちばん強い物を speed.rivals[i].beat に残す（ADV_SPEED.suggestStrength が読む。省いてもよい）
 //     strength 'oni'（鬼）の勝ち負けは tiers.speedOni にだけ残し、speed.rivals（wins・losses・stars・beat）は動かさない。初勝利のおまけも、鬼の初勝利で決める。
 //       その相手に鬼で ONI_HALF_WINS（3）回勝った後の対戦は、経験値が半分（ふつうの強さの「★3の相手は半分」と同じ）
+//     strength 'kami'（神）・'zettai'（絶対神）は、鬼と同じ終わり方で、tiers.speedKami・tiers.speedZettai にだけ残す。鬼・神・絶対神のちがいは、下の SPEED_TIERS の表だけで決まる
+//     表に無い強さ・強さの無い出来事は、ふつうの記録（speed.rivals）へ入れる
 //   {type:'chest', eid, land, stage, solved, xp}  ready のたからばこだけ開く。solved・xp は runSummary の cleared・xp（いっぱつの時だけ入り、クエストの「いっぱつ」も1つ進む）。chest では runEnd を送らない
 //   runEnd・speedEnd の後（塔が開いた出来事でも）、塔が開いていれば tower.floor を core の towerStartFloor(4つの国のちからの平均) まで引き上げる（下げない・rewards には出ない）
 //   経験値のうち、対戦・クエストの分には、相棒のちから（xpMul）をここで掛ける
@@ -59,6 +61,7 @@
 //   {type:'unlock',what:'speed'|'trial'|'tower'|'solo'|'rival'|'stage',land,stage,rival}
 //   ハード・鬼: {type:'stars',tier:'ura'|'oni',land,stage,stars,best}
 //     {type:'unlock',what:'ura',land}（ふつうのステージのクリアで、ハードが開いた時）{…,what:'uraStage'|'oniStage',land,stage}（つぎのステージ）{…,what:'oni',land:'pf'}（鬼が開いた時）{…,what:'speedOni',rival}（その相手への初勝利で）
+//     鬼の初勝利の {…,what:'speedKami',rival} と、神の初勝利の {…,what:'speedZettai',rival} は、画面が名前を知るまで出さない（SPEED_TOLD に足すと出る）
 //     神: {type:'stars',tier:'kami',…} {type:'unlock',what:'kami',land:'pf'}（鬼ハードのクリアで、神が開いた時）{…,what:'kamiStage',land,stage}。神を足す前に鬼をもうクリアしていた記録では、開いていても知らせは出ない
 //     ちからだめしで飛びこしてハードが開いた時は、開いていても知らせは出さない
 //
@@ -66,19 +69,22 @@
 //   {day, xp, level, into, need, title, form, unlocks:{speed,trial,tower,solo}, rivalsOpen:[8], reviewDue:n, reviewXpLeft:n,
 //    quests:[{id,text,progress,goal,done}], questAll, streak:{count,best,tickets,today,broken},
 //    today:{xp,solved,first,plays,ms}, next, limitReached, rank, weak, tiers}
-//   tiers は {ura:{pf,mul,dl,kj}, oni:{pf}, speedOni:[8], kami:{pf}}。国ごとは {open（どのステージまで開いたか・0 は閉じている）, stars・starsMax（★の合計と満点）, cleared（クリアした所の数）, clears・plays（クリアと終えた回数の合計）}、
-//     speedOni は speedOniOf と同じ形
+//   tiers は {ura:{pf,mul,dl,kj}, oni:{pf}, speedOni:[8], kami:{pf}, speedKami:[8], speedZettai:[8]}。国ごとは {open（どのステージまで開いたか・0 は閉じている）, stars・starsMax（★の合計と満点）, cleared（クリアした所の数）, clears・plays（クリアと終えた回数の合計）}、
+//     speedOni・speedKami・speedZettai は speedOniOf と同じ形
 //   title・form は core の titleFor・companionFormFor の答えのまま。streak.today は今日の分が済んだか、broken は切れて 0 に見える時
 //   reviewXpLeft は、今日あと何回リベンジで経験値が入るか
 // ハード・鬼の記録 state.tiers は {ura:{国:{stages:{1..8:{stars,clears,plays}}}}, oni:{pf:…}, speedOni:{相手:{wins,losses}}}。plays は終えた回数（やめた回は数えない）。
 //   最初のハード・鬼の出来事で作り、それまでは項目そのものが無い（newState にも無い）。画面は直に読まず、次の口か summary の tiers を使う
 //   神の記録は tiers.kami ＝ {pf:{stages:…}}（中の形は鬼と同じ）。最初の神の runEnd で作り、それまでは tiers があっても kami の項目そのものが無い。次の口は、無くても「まだ何もしていない」値を返す
-// tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedOniOf(state, i) → {open, wins, losses}
+//   対戦の神・絶対神の記録は tiers.speedKami・tiers.speedZettai（中の形は speedOni と同じ）。kami と同じく、最初の1戦で作るまでは項目そのものが無い
+//   こういう「ある時だけの項目」は、下の TIER_EXTRAS の表に1行ずつ書く。作る・読む・控える・戻す・クラウドから取り込む所は、全部この表を読む（store・sync も）
+// tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（speedOniOf・speedKamiOf・speedZettaiOf(state, i) は、その強さの分）
 // tierOpen(state, tier, land) → どのステージまで開いているか（0 は閉じている）。記録に持たず、そのつど決める: クリアした最大の番号＋1。まだ無ければ、
-//   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先をクリアしていれば 1。スピードの鬼は、その相手に1度勝っていれば開く
-// keepTiers(incoming, mine) → 前の版の窓が tiers を捨てて保存した物（incoming）に、同じ記録で経験値が同じか多い時だけ mine の tiers を写して返す。tiers はあるが kami だけが無い時は、同じ条件で kami だけを写す。ほかは incoming のまま
-// restoreTiers(state, [記録か null…]) → 残っている物から、2段（tiers ごと → kami だけ）で戻した物。戻す物が無ければ state のまま（store が使う）
-// carryKami(state, mine, deps?) → kami を知らない版が書いたクラウドの記録に、この端末の kami を載せた物。載せる物が無ければ state のまま（sync が、聞かずに取り込む時だけ使う）
+//   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先をクリアしていれば 1。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く
+// keepTiers(incoming, mine) → 前の版の窓が tiers を捨てて保存した物（incoming）に、同じ記録で経験値が同じか多い時だけ mine の tiers を写して返す。tiers はあって「ある時だけの項目」が無い時は、同じ条件で、無い項目だけを写す。ほかは incoming のまま
+// restoreTiers(state, [記録か null…]) → 残っている物から、tiers ごと → 「ある時だけの項目」を1つずつ、の順で戻した物。戻す物が無ければ state のまま（store が使う）
+// carryTiers(state, mine, shape, deps?) → 形の番号 shape の版が書いたクラウドの記録に、その版が知らない「ある時だけの項目」だけを、この端末の mine から載せた物。載せる物が無ければ state のまま（sync が、聞かずに取り込む時だけ使う）
+// TIER_EXTRAS → 「ある時だけの項目」の表 [{key, since, copy, shape}]   SPEED_TIERS → 対戦の上の強さの表（記録の側）
 // nextTarget(state, deps?) → {kind:'stage',land,stage} ／ {kind:'tower',floor}
 //   続けて2回クリアに届かなかった国では、いちばん先のステージを「やさしい回」で {…,assist:true}（startRun へそのまま渡す）。
 //   ボスに2回から届かなくて、まだ練習していない時は {kind:'stage',land,stage:5〜7,practice:true,reason:'boss'}（練習でも続けて2回届かなければ assist:true も付く）。
@@ -130,7 +136,27 @@
   const URA_OPEN_AT = 3, ONI_OPEN_AT = 2, KAMI_OPEN_AT = 2;   // ハードは、その国のふつうがこのステージまで開いたら。鬼は森のハードの、神は鬼ハードの、このステージをクリアしたら
   // 記録に入れない所がある遊び方。record 段の成績・ちから・リベンジに入れるか ／ zukan 図鑑と印に入れるか（表に無い遊び方は、どちらも入れる）
   const PARTLY = { oni: { record: false, zukan: true }, [KAMI]: { record: false, zukan: false } };
-  const ONI_HALF_WINS = 3;   // 鬼でこの回数勝った相手は、次から経験値が半分（弱い相手をくり返して稼げないように）
+  const ONI_HALF_WINS = 3;   // 鬼・神・絶対神のそれぞれで、この回数勝った相手は、次から経験値が半分（弱い相手をくり返して稼げないように）
+  // tiers の中の「ある時だけの項目」。最初の出来事で作り、それまでは項目そのものが無い
+  //   since  この項目を知っている最初の、記録の形の番号（adventure-sync.js の SHAPE）
+  //   copy   端末の控えの鍵（adventure-store.js）。同じ鍵の項目は、必ず同じ公開で出す。公開した後の鍵は、書く条件も変えない（前の版の窓が、壊れた控えと見なして片づける）
+  //   shape  中の形。stages は国ごとのステージ（鬼と同じ）、duels は相手ごとの勝ち負け（speedOni と同じ）
+  const TIER_EXTRAS = Object.freeze([
+    { key: KAMI, since: 2, copy: 'adv_tiers_v2', shape: 'stages' },
+    { key: 'speedKami', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
+    { key: 'speedZettai', since: 3, copy: 'adv_tiers_v3', shape: 'duels' }
+  ].map(Object.freeze));
+  const TIER_ORDER = ['ura', 'oni', 'speedOni', ...TIER_EXTRAS.map(x => x.key)];   // tiers の鍵の並び
+  // 対戦の上の強さ（記録の側。経験値の倍率・相手の速さ・見せ方は adventure-speed.js の UPPER）
+  //   key 記録の場所 ／ after 開く条件の元（その強さで1回勝つと開く。null は、ふつうの記録 speed.rivals） ／ halfWins 経験値が半分になる、勝った回数
+  const SPEED_TIERS = Object.freeze({
+    oni: Object.freeze({ key: 'speedOni', after: null, halfWins: ONI_HALF_WINS }),
+    kami: Object.freeze({ key: 'speedKami', after: 'oni', halfWins: ONI_HALF_WINS }),
+    zettai: Object.freeze({ key: 'speedZettai', after: 'kami', halfWins: ONI_HALF_WINS })
+  });
+  // 開いた知らせ（rewards の unlock）を出す強さ。画面（adventure-app.js の UNLOCKS）が名前を知らない知らせを出すと、その回の演出が全部消える。
+  // 画面に名前を足すのと同じコミットで、'speedKami'・'speedZettai' をここに足す
+  const SPEED_TOLD = ['speedOni'];
   const newLast = () => ({ land: 'pf', run: null, back: '', towerFails: 0 });
   // 並びの先頭が既定ではない。既定は newState にある
   const SETTINGS = {
@@ -230,8 +256,20 @@
     for (let s = 1; s <= stageCount; s++) stages[s] = { stars: 0, clears: 0, plays: 0 };
     return { stages };
   }
-  // 神の記録。最初の神の出来事で作り、それまでは tiers の中に項目そのものが無い。いつも tiers の最後に置く（並びが変わると、クラウド保存の指紋が変わる）
-  const newKami = stageCount => Object.fromEntries(KAMI_LANDS.map(land => [land, newStages(stageCount)]));
+  // 「ある時だけの項目」の、空の作り方と遊んだ回数
+  const EXTRA_SHAPES = {
+    stages: {
+      make: stageCount => Object.fromEntries(KAMI_LANDS.map(land => [land, newStages(stageCount)])),
+      plays: lands => KAMI_LANDS.reduce((n, land) => n + Object.values(lands[land].stages).reduce((m, st) => m + st.plays, 0), 0)
+    },
+    duels: { make: () => ({}), plays: list => Object.values(list).reduce((n, r) => n + r.wins + r.losses, 0) }
+  };
+  const extraOf = key => TIER_EXTRAS.find(x => x.key === key);
+  // tiers に項目を足す所は、全部ここを通す。遊んだ順で並びが変わると、クラウド保存の指紋が変わる
+  function withTier(tiers, key, value) {
+    const all = { ...tiers, [key]: value };
+    return Object.fromEntries(TIER_ORDER.filter(k => own(all, k) !== undefined).map(k => [k, all[k]]));
+  }
 
   function validateState(obj, deps) {
     const bad = newer => ({ ok: false, state: null, fatal: !newer, newer, fixed: [] });
@@ -390,44 +428,57 @@
         }
       };
       for (const tier of Object.keys(TIER_LANDS)) readTier(tier, TIER_LANDS[tier]);
-      if (own(obj.tiers, 'speedOni') !== undefined) {
-        s.tiers.speedOni = table(obj.tiers, 'speedOni', 'tiers.', k => isIndexKey(k, 0, RIVAL_COUNT - 1), (r, w) => {
-          const num = k => added(r, k, 0, () => count(r, k, 0, w));
-          return { wins: num('wins'), losses: num('losses') };
-        });
+      const readDuels = key => table(obj.tiers, key, 'tiers.', k => isIndexKey(k, 0, RIVAL_COUNT - 1), (r, w) => {
+        const num = k => added(r, k, 0, () => count(r, k, 0, w));
+        return { wins: num('wins'), losses: num('losses') };
+      });
+      if (own(obj.tiers, 'speedOni') !== undefined) s.tiers.speedOni = readDuels('speedOni');
+      // 形がまるごと合わない時は、項目を作らない（空で埋めると、控えから戻せなくなる）
+      for (const { key, shape } of TIER_EXTRAS) {
+        const src = own(obj.tiers, key);
+        if (src === undefined) continue;
+        if (!isObj(src)) fixed.push('tiers.' + key);
+        else if (shape === 'stages') {
+          s.tiers = withTier(s.tiers, key, EXTRA_SHAPES.stages.make(STAGES));
+          readTier(key, KAMI_LANDS);
+        } else {
+          const list = readDuels(key);
+          if (Object.keys(list).length) s.tiers = withTier(s.tiers, key, list);
+        }
       }
-      // 形がまるごと合わない時は、項目を作らない（0 で埋めると、控えから戻せなくなる）
-      if (isObj(own(obj.tiers, KAMI))) {
-        s.tiers[KAMI] = newKami(STAGES);
-        readTier(KAMI, KAMI_LANDS);
-      } else if (own(obj.tiers, KAMI) !== undefined) fixed.push('tiers.' + KAMI);
     } else if (own(obj, 'tiers') !== undefined) fixed.push('tiers');
     return { ok: true, state: s, fatal: false, newer: false, fixed };
   }
 
   // 前の版の窓は、知らない tiers を捨てて保存する。自分の持つ tiers を、同じ記録の続きにだけ戻す（混ぜない。やり直し・入れかえの後は saveId か経験値で外れる）
-  // tiers はあるが kami が無い物（ハード・鬼だけを知る版が保存した物）には、同じ条件で kami だけを戻す
+  // tiers はあって「ある時だけの項目」が無い物（その項目を知らない版が保存した物）には、同じ条件で、無い項目だけを戻す
   function keepTiers(incoming, mine) {
     if (!isObj(incoming) || !isObj(mine) || !isObj(own(mine, 'tiers')) || incoming.saveId !== mine.saveId || !(incoming.xp >= mine.xp)) return incoming;
-    return own(incoming, 'tiers') === undefined ? { ...incoming, tiers: clone(mine.tiers) } : withKami(incoming, mine);
+    return own(incoming, 'tiers') === undefined ? { ...incoming, tiers: clone(mine.tiers) } : fillExtras(incoming, mine, TIER_EXTRAS);
   }
-  const hasKami = s => isObj(own(s, 'tiers')) && own(s.tiers, KAMI) !== undefined;
-  const withKami = (s, from) => (isObj(own(s, 'tiers')) && !hasKami(s) && hasKami(from) ? { ...s, tiers: { ...s.tiers, [KAMI]: clone(from.tiers[KAMI]) } } : s);
-  // 残っている物 list から戻す。1段目は keepTiers で戻せる物のうち経験値がいちばん多い物（同じなら前にある物）。それに kami が無ければ、2段目で kami だけを戻す
-  // 2段目で経験値が同じ時は、神を多く遊んだ物（届かなかった回は、経験値が増えないため）
+  const hasExtra = (s, key) => isObj(own(s, 'tiers')) && own(s.tiers, key) !== undefined;
+  // rows の項目のうち、s に無くて from にある物を写す。写す物が無ければ s のまま
+  function fillExtras(s, from, rows) {
+    const lost = rows.filter(({ key }) => isObj(own(s, 'tiers')) && !hasExtra(s, key) && hasExtra(from, key));
+    return lost.length ? { ...s, tiers: lost.reduce((tiers, { key }) => withTier(tiers, key, clone(from.tiers[key])), s.tiers) } : s;
+  }
+  // 残っている物 list から戻す。1段目は、tiers ごと無い時に、keepTiers で戻せる物のうち経験値がいちばん多い物（同じなら前にある物）
+  // 2段目は「ある時だけの項目」を1つずつ見て、無い物だけを戻す。経験値が同じ時は、その項目を多く遊んだ物（勝てなかった回は、経験値が増えないため）
   function restoreTiers(state, list) {
-    const fill = (s, tie) => {
-      const [best] = list.filter(o => o && keepTiers(s, o) !== s).sort((a, b) => b.xp - a.xp || tie(b) - tie(a));
-      return best ? keepTiers(s, best) : s;
-    };
-    const first = own(state, 'tiers') === undefined ? fill(state, () => 0) : state;
-    return hasKami(first) ? first : fill(first, kamiPlays);
+    const best = (s, fits, tie) => list.filter(o => o && keepTiers(s, o) !== s && fits(o)).sort((a, b) => b.xp - a.xp || tie(b) - tie(a))[0];
+    const whole = own(state, 'tiers') === undefined && best(state, () => true, () => 0);
+    return TIER_EXTRAS.reduce((s, row) => {
+      if (own(s, 'tiers') === undefined || hasExtra(s, row.key)) return s;
+      const from = best(s, o => hasExtra(o, row.key), o => EXTRA_SHAPES[row.shape].plays(o.tiers[row.key]));
+      return from ? fillExtras(s, from, [row]) : s;
+    }, whole ? keepTiers(state, whole) : state);
   }
-  const kamiPlays = s => (hasKami(s) ? KAMI_LANDS.reduce((n, land) => n + Object.values(s.tiers[KAMI][land].stages).reduce((m, st) => m + st.plays, 0), 0) : 0);
-  // kami を知らない版が書いたクラウドの記録 state に、この端末の mine の kami を載せる（無いのは「やっていない」でなく「知らない」ため）
-  function carryKami(state, mine, deps) {
-    if (!hasKami(mine) || hasKami(state)) return state;
-    return withKami(isObj(own(state, 'tiers')) ? state : { ...state, tiers: newTiers(coreOf(deps).RULES.STAGES) }, mine);
+  // 番号 shape の版が書いたクラウドの記録 state に、その版が知らない項目を mine から載せる（無いのは「やっていない」でなく「知らない」ため）
+  // その版が知っている項目が無いのは、保護者が選んだ結果などなので、載せない
+  function carryTiers(state, mine, shape, deps) {
+    const rows = TIER_EXTRAS.filter(({ key, since }) => shape < since && hasExtra(mine, key) && !hasExtra(state, key));
+    if (!rows.length) return state;
+    return fillExtras(isObj(own(state, 'tiers')) ? state : { ...state, tiers: newTiers(coreOf(deps).RULES.STAGES) }, mine, rows);
   }
 
   // 直前に終えた回。国とステージは、地図の上の遊びだけにある
@@ -695,7 +746,7 @@
       }
       if (ev.mode !== 'vs' || !isInt(ev.rival, 0, RIVAL_COUNT - 1)) return false;
       const won = ev.won === true;
-      if (ev.strength === 'oni') return endSpeedOni(c, ev, won, xpOf);
+      if (own(SPEED_TIERS, ev.strength)) return endSpeedTier(c, ev, won, xpOf);
       const rival = own(s.speed.rivals, ev.rival) || (s.speed.rivals[ev.rival] = { wins: 0, losses: 0, stars: 0 });
       const firstWin = won && rival.wins === 0;
       endPlay(c, ev);
@@ -706,7 +757,7 @@
         if (STRENGTHS.indexOf(ev.strength) > STRENGTHS.indexOf(rival.beat)) rival.beat = ev.strength;
       } else rival.losses += 1;
       if (firstWin && ev.rival + 1 < RIVAL_COUNT) rewards.push({ type: 'unlock', what: 'rival', rival: ev.rival + 1 });
-      if (firstWin) rewards.push({ type: 'unlock', what: 'speedOni', rival: ev.rival });
+      if (firstWin) tellSpeedTier(c, null, ev.rival);
       countStreak(c);
       if (won) questAdd(c, 'speed1');
       return true;
@@ -818,10 +869,10 @@
   function tiersOf(c) {
     return c.s.tiers || (c.s.tiers = newTiers(c.core.RULES.STAGES));
   }
-  function tierIn(c, tier) {
-    const tiers = tiersOf(c);
-    if (tier === KAMI && !hasKami(c.s)) tiers[KAMI] = newKami(c.core.RULES.STAGES);
-    return tiers[tier];
+  function tierIn(c, key) {
+    const tiers = tiersOf(c), extra = extraOf(key);
+    if (extra && !hasExtra(c.s, key)) c.s.tiers = withTier(tiers, key, EXTRA_SHAPES[extra.shape].make(c.core.RULES.STAGES));
+    return c.s.tiers[key];
   }
   function endTier(c, ev, cleared) {
     const { s, day, rewards } = c, { mode: tier, land, stage } = ev;
@@ -851,14 +902,22 @@
     }
     return true;
   }
-  function endSpeedOni(c, ev, won, xpOf) {
-    const list = tiersOf(c).speedOni, rec = own(list, ev.rival) || (list[ev.rival] = { wins: 0, losses: 0 });
+  // 対戦の上の強さ（鬼・神・絶対神）の終わり
+  function endSpeedTier(c, ev, won, xpOf) {
+    const { rival, strength } = ev, { key, halfWins } = SPEED_TIERS[strength];
+    const list = tierIn(c, key), rec = own(list, rival) || (list[rival] = { wins: 0, losses: 0 }), firstWin = won && rec.wins === 0;
     endPlay(c, ev, true);
-    giveXp(c, boosted(c, xpOf({ rival: ev.rival, won, firstWin: won && rec.wins === 0, replayHalf: rec.wins >= ONI_HALF_WINS, strength: 'oni' })));
+    giveXp(c, boosted(c, xpOf({ rival, won, firstWin, replayHalf: rec.wins >= halfWins, strength })));
     if (won) rec.wins += 1; else rec.losses += 1;
+    if (firstWin) tellSpeedTier(c, strength, rival);
     countStreak(c);
     if (won) questAdd(c, 'speed1');
     return true;
+  }
+
+  // 強さ from（null はふつう）で初めて勝ち、その次の強さが開いた知らせ
+  function tellSpeedTier(c, from, rival) {
+    for (const { key, after } of Object.values(SPEED_TIERS)) if (after === from && SPEED_TOLD.includes(key)) c.rewards.push({ type: 'unlock', what: key, rival });
   }
 
   // ハード・鬼・神の記録を読む口。tiers や kami の無い記録では、まだ何もしていない値を返す
@@ -879,16 +938,25 @@
     const first = { ura: () => state.lands[land].open >= URA_OPEN_AT, oni: () => tierTop(state, 'ura', 'pf') >= ONI_OPEN_AT, [KAMI]: () => tierTop(state, 'oni', 'pf') >= KAMI_OPEN_AT }[tier]();
     return top > 0 ? Math.min(top + 1, Object.keys(state.lands[land].stages).length) : first ? 1 : 0;
   }
-  function speedOniOf(state, i) {
-    const normal = own(state.speed.rivals, i), rec = state.tiers && own(state.tiers.speedOni, i);
-    return { open: Boolean(normal && normal.wins > 0), wins: rec ? rec.wins : 0, losses: rec ? rec.losses : 0 };
+  // 対戦の、強さ strength（null はふつう）の相手 i の記録。まだ無ければ undefined
+  function duelsOf(state, strength, i) {
+    const list = strength === null ? state.speed.rivals : state.tiers && own(state.tiers, SPEED_TIERS[strength].key);
+    return list ? own(list, i) : undefined;
   }
+  function speedTierOf(state, strength, i) {
+    const before = duelsOf(state, SPEED_TIERS[strength].after, i), rec = duelsOf(state, strength, i);
+    return { open: Boolean(before && before.wins > 0), wins: rec ? rec.wins : 0, losses: rec ? rec.losses : 0 };
+  }
+  const speedOniOf = (state, i) => speedTierOf(state, 'oni', i);
+  const speedKamiOf = (state, i) => speedTierOf(state, 'kami', i);
+  const speedZettaiOf = (state, i) => speedTierOf(state, 'zettai', i);
   function tiersView(state) {
     const view = tier => Object.fromEntries((tier === KAMI ? KAMI_LANDS : TIER_LANDS[tier]).map(land => {
       const list = Object.keys(state.lands[land].stages).map(i => tierStage(state, tier, land, i)), sum = k => list.reduce((n, st) => n + st[k], 0);
       return [land, { open: tierOpen(state, tier, land), stars: sum('stars'), starsMax: list.length * 3, cleared: list.filter(st => st.clears > 0).length, clears: sum('clears'), plays: sum('plays') }];
     }));
-    return { ura: view('ura'), oni: view('oni'), speedOni: Array.from({ length: RIVAL_COUNT }, (_, i) => speedOniOf(state, i)), kami: view(KAMI) };
+    const duels = Object.fromEntries(Object.entries(SPEED_TIERS).map(([strength, { key }]) => [key, Array.from({ length: RIVAL_COUNT }, (_, i) => speedTierOf(state, strength, i))]));
+    return { ura: view('ura'), oni: view('oni'), speedOni: duels.speedOni, kami: view(KAMI), ...duels };
   }
 
   function applyEvent(state, ev, now, deps) {
@@ -1042,7 +1110,7 @@
 
   const api = {
     newState, validateState, dayKey, addDays, dayDiff, applyEvent,
-    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, restoreTiers, carryKami, tierStage, tierOpen, speedOniOf, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ONI_HALF_WINS
+    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, restoreTiers, carryTiers, tierStage, tierOpen, speedTierOf, speedOniOf, speedKamiOf, speedZettaiOf, TIER_EXTRAS, SPEED_TIERS, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ONI_HALF_WINS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_STATE = api;

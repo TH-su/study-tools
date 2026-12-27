@@ -55,13 +55,14 @@
 //     local・seen・sent の runs・chests・solved・asked は、終えた回の控え（数えた文字）・開けた宝箱の数・答えた数（段の成績の合計と、日ごとの合計）。run は1回分の問題数のいちばん多い物
 //     seen は {rev, fp, saveId, xp, runs, chests, solved, asked, dest}（最後にクラウドとそろった時の物。dest は保存先の URL のハッシュ）か null
 //     act は 'broken'|'newer'|'bad'|'idle'|'push'|'same'|'adopt'|'conflict'。kind は conflict の時だけ 'fork'|'swapped'|'lower'（ほかは null）
-//   SHAPE   記録の形の番号。newState の項目を足す・変える時に1つ上げる。1 は tiers（ハード・鬼の記録。ある時だけの項目）を知っている版、2 は tiers.kami（神の記録。同じく、ある時だけの項目）も知っている版
-//     クラウドが 1 の時に聞かずに取り込むと、kami の無い記録が来る（やっていないのでなく、書いた版が知らない）。手元に kami があれば、載せたまま取り込み、そのまま送る。保護者が選ぶ道（choose）では載せない
+//   SHAPE   記録の形の番号。newState の項目を足す・変える時に1つ上げる。1 は tiers（ハード・鬼の記録。ある時だけの項目）を知っている版、2 は tiers.kami（神の記録。同じく、ある時だけの項目）も、3 は tiers.speedKami・speedZettai（対戦の神・絶対神の記録。同じく）も知っている版
+//     クラウドの番号が、項目を知った番号（state の TIER_EXTRAS の since）より小さい時に聞かずに取り込むと、その項目の無い記録が来る（やっていないのでなく、書いた版が知らない）。手元にその項目があれば、載せたまま取り込み、そのまま送る。
+//     番号が足りているのに無い項目は、載せない（保護者が選んだ結果など）。保護者が選ぶ道（choose）では、どの項目も載せない
 //     公開を前の版へ戻す時も、この番号は下げない（受け口が小さい番号を断り、全部の端末の同期が止まる）
 (function (root) {
   'use strict';
 
-  const SHAPE = 2, KAMI_SHAPE = 2;   // KAMI_SHAPE は、神の記録（tiers.kami）を知っている最初の番号
+  const SHAPE = 3;
   const CONFIG = 'advcfg_sync', DEV = 'advcfg_sync_dev', SEEN = 'advcfg_sync_seen';
   const SENT = 'advcfg_sync_sent', SENT_KEEP = 5;   // 送ったが返事をまだ受け取っていない物。隠した画面は止まり、返事を受け取れない事がある
   const HOLD = 'advcfg_sync_hold';   // 直された記録の {saveId, fp}（番号と、印を付けた時の指紋）。その後に記録を入れかえた時は、印が無いのと同じ
@@ -477,7 +478,7 @@
           // 途中までの進みだけなら、自動の控えに1つだけ残す（毎日の取り込みで、保護者の控えを押し出さない）
           const keep = held(own) || cloud.state.xp < mine.xp;
           const kept = alone && !keep ? store().keepCopy(own, now(), true) : { ok: true };
-          const state = cloud.shape < KAMI_SHAPE ? part(given.state, 'ADV_STATE', './adventure-state.js').carryKami(cloud.state, own, pure) : cloud.state;
+          const state = part(given.state, 'ADV_STATE', './adventure-state.js').carryTiers(cloud.state, own, cloud.shape, pure);
           const carried = state !== cloud.state;
           const problem = kept.ok ? take(own, keep ? 'import' : 'sync', early ? 'boot' : 'auto', state) : kept.problem;
           if (problem) set(problem === 'full' || problem === 'newer' ? problem : 'bad');
