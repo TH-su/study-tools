@@ -11,7 +11,7 @@
 //     form lcm・gcd は 'two'|'three'、square は 'square'（平方数）|'cube'（立方数）、divisors は 'plain'|'set'（使う素数が決まっている）、pair は 'any'|'max'|'min'|'triple'、fermat は 'help'|'plain'
 //     need   札の数が決まっている時の数（決まっていない時は null）
 //     材料   lcm・gcd は nums、square は n・power（2か3）、divisors は k・primes（無ければ null）、pair・fermat は n
-//     help   助けの行の文字（無ければ null）    answer 答えの札（小さい順。答えが1つでない any・triple は null）
+//     help   助けの行の文字（fermat の help だけ。「a × a ＝ …」の a は、答えの2つの まん中）    answer 答えの札（小さい順。答えが1つでない any・triple は null）
 //     n と factors は無い事がある。素因数の森の口（pfAct・pfSolution）には渡さない
 // kamiStart(q) → play                  { built:[押した順の素数…], mistakes, judged:[最後に「できた！」で見た札・小さい順] か null }。run.play に入り、やりかけにも残る
 // kamiAct(q, play, action) → { play, result, text }
@@ -23,8 +23,11 @@
 //   窓が出ている間・いのちが 0 の後の手と、問題が出た直後・窓を閉じた直後の「できた！」は、画面が止める（ここは時計を持たない）
 // kamiCan(q, play) → { put, back, clear, send }   ボタンを押せるか（真偽）。put は札の数だけで見る（値の上限は kamiAct が断る）
 // kamiCheck(q, built) → { ok, fits }    正解か・条件には合うか（ok の時は fits も true。fermat のまちがいは、いつも false）
-// kamiValue(q, built) → 数か null       今の値（かけ算かたし算。空は null）
-// kamiLine(q, built) → 文字             「2 × 2 × 3 ＝ 12」「17 ＋ 47 ＝ 64」（空は ''）
+// kamiShown(q, play) → 数か null        問題を解いている間に、見せてよい値（空・まだ見せない時は null。画面は「？」を出す）。
+//   fermat は、置いただけで かけた数が見えると、合うまで置き直すだけで解けるので見せない。いのちを払った札（judged）と同じ中身の間だけ見せる
+// kamiShownLine(q, play) → 文字         「2 × 2 × 3 ＝ 12」「89 × 97 ＝ ？」（空は ''）。解いている間の画面・読み上げは、この2つだけから値を読む
+// kamiValue(q, built) → 数か null       できた値（かけ算かたし算。空は null）。使うのは、答えが決まった後だけ
+// kamiLine(q, built) → 文字             「2 × 2 × 3 ＝ 12」「17 ＋ 47 ＝ 64」（空は ''）。使うのは、答えが決まった後だけ
 // kamiAnswer(q, built?) → 文字          答えの行。答えが1つでない物は、built が正解ならそれ、でなければ例の1つ。結果の1問（run.results）は built（小さい順）を持つ
 // kamiSolution(q) → [行…]               解き方の行（q.explain）
 // kamiKey(q) → 文字列                   同じ問題かどうかの印（core の questionKey も、これを返す）
@@ -43,10 +46,10 @@
   //   square   n は from〜to（素因数は prime まで）・答えの素数は min 個から
   //   divisors 約数の数 k は [小, 大]・答えは cap まで。set は、prime までの素数を size 個つかう
   //   pair     n は from〜to・キーで作れる組が ways 個から
-  //   fermat   2つの素数は to まで・差は 12 まで
+  //   fermat   2つの素数は to まで・差は gap まで。ways は、キーの中にある「答えの まん中を はさんで 同じだけ離れた 素数の組」の数（これより少ないキーは出さない）
   const KAMI_RULES = [null,
     { name: '合体の間', line: 'どちらでも われる 数を つくる', questions: 6, lives: 3, forms: { lcm: { two: { from: 12, to: 72, prime: 11, cap: 1000 } } } },
-    { name: 'わかちあいの間', line: 'どの数も わりきれる 数を つくる', questions: 6, lives: 3,
+    { name: 'わかちあいの間', line: 'どの数も わりきる 数を つくる', questions: 6, lives: 3,
       forms: { gcd: { two: { from: 40, to: 240, prime: 13, least: 8 }, three: { from: 40, to: 240, prime: 13, least: 8 } } } },
     { name: '平方の間', line: 'かけると 平方数に なる 数を つくる', questions: 6, lives: 2, forms: { square: { square: { from: 60, to: 1000, prime: 13, min: 1 } } } },
     { name: '約数の間', line: '約数の こ数が ぴったりの 数を つくる', questions: 6, lives: 2,
@@ -55,18 +58,18 @@
     { name: 'ふたつの素数の間', line: 'たすと ぴったりに なる 素数を えらぶ', questions: 7, lives: 2,
       order: [['pair', 'any'], ['pair', 'any'], ['pair', 'max'], ['pair', 'min'], ['pair', 'max'], ['pair', 'triple'], ['pair', 'triple']],
       forms: { pair: { any: { from: 40, to: 94, ways: 1 }, max: { from: 30, to: 94, ways: 3 }, min: { from: 20, to: 50, ways: 3 }, triple: { from: 41, to: 129, ways: 1 } } } },
-    { name: '二乗の差の間', line: '大きな数を 2つの 素数に わける', questions: 5, lives: 2, forms: { fermat: { help: { to: 199 } } } },
+    { name: '二乗の差の間', line: '大きな数を 2つの 素数に わける', questions: 7, lives: 2, forms: { fermat: { help: { to: 199, gap: 40, ways: 4 } } } },
     { name: 'まぜまぜの間', line: '6つの ひでんを ぜんぶ つかう', questions: 6, lives: 2,
       forms: {
         lcm: { three: { from: 12, to: 72, prime: 11, cap: 5000 } }, gcd: { three: { from: 60, to: 480, prime: 13, least: 12 } },
         square: { square: { from: 200, to: 3000, prime: 17, min: 2 }, cube: { from: 24, to: 600, prime: 7, min: 2 } },
-        divisors: { set: { size: 2, prime: 13, k: [8, 24], cap: 50000 } }, pair: { max: { from: 40, to: 94, ways: 3 } }, fermat: { help: { to: 299 } }
+        divisors: { set: { size: 2, prime: 13, k: [8, 24], cap: 50000 } }, pair: { max: { from: 40, to: 94, ways: 3 } }, fermat: { help: { to: 299, gap: 40, ways: 4 } }
       } },
     { name: '神の間', line: '6つの ひでんの いちばん むずかしい 問題', questions: 7, lives: 1,
       forms: {
         lcm: { three: { from: 24, to: 100, prime: 13, cap: 20000 } }, gcd: { three: { from: 100, to: 720, prime: 17, least: 16 } },
         square: { cube: { from: 60, to: 1500, prime: 11, min: 2 } }, divisors: { set: { size: 3, prime: 11, k: [12, 36], cap: 100000 } },
-        pair: { max: { from: 44, to: 94, ways: 3 } }, fermat: { plain: { to: 499 } }
+        pair: { max: { from: 44, to: 94, ways: 3 } }, fermat: { plain: { to: 499, gap: 12, ways: 1 } }
       } }
   ];
 
@@ -78,7 +81,6 @@
     throw new Error('adventure-core.js が読み込まれていません');
   }
   const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
-  const intBetween = (rng, lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
   const pick = (rng, list) => list[Math.floor(rng() * list.length)];
   const product = list => list.reduce((a, b) => a * b, 1);
   const sum = list => list.reduce((a, b) => a + b, 0);
@@ -126,11 +128,25 @@
   const triplesOf = (n, keys) => keys.flatMap(a => keys.filter(b => b >= a && n - a - b >= b && keys.includes(n - a - b)).map(b => [a, b, n - a - b]));
   // かけた数は、2つが近いほど大きい（小さい順に並んでいるので、max は最後・min は最初）
   const endPair = (pairs, form) => pairs[form === 'max' ? pairs.length - 1 : 0];
-  // n より大きい（か同じ）、いちばん小さい平方数の元
-  function rootOver(n) {
-    let a = Math.floor(Math.sqrt(n));
-    while (a * a < n) a++;
-    return a;
+  // k を、2 以上の数の かけ算に分ける分け方の全部（大きい順に並べる）。count があれば、その こ数に分ける物だけ
+  function splitsOf(k, count, most = k) {
+    if (k === 1) return count ? [] : [[]];
+    if (count === 0) return [];
+    return range(2, most).reverse().filter(d => k % d === 0).flatMap(d => splitsOf(k / d, count === undefined ? undefined : count - 1, d).map(rest => [d, ...rest]));
+  }
+  // 約数が k この数を、分け方ごとに1つずつ（大きい こ数を、小さい素数に）。できた数の小さい順
+  function madeBySplits(k, primes) {
+    return splitsOf(k, primes ? primes.length : undefined).map(split => {
+      const list = split.flatMap((d, i) => repeat((primes || plainKeys())[i], d - 1));
+      return { split, list, n: product(list) };
+    }).sort((a, b) => a.n - b.n);
+  }
+  // キーの中で、a を はさんで 同じだけ離れた 素数の組の数
+  const mirrored = (keys, a) => keys.filter(p => p < a && keys.includes(2 * a - p)).length;
+  // 2つの素数 p・q が入る、続いた15個の素数の並び。まん中を はさむ組が ways 個から
+  function windowsFor([p, q], ways) {
+    const { PRIMES } = core(), first = PRIMES.indexOf(p), last = PRIMES.indexOf(q);
+    return range(Math.max(KEY_COUNT, last - KEY_COUNT + 1), Math.min(first, PRIMES.length - KEY_COUNT)).map(from => PRIMES.slice(from, from + KEY_COUNT)).filter(keys => mirrored(keys, (p + q) / 2) >= ways);
   }
 
   /* ---------- 文 ---------- */
@@ -143,6 +159,7 @@
   /* ---------- 6つの種類 ---------- */
   // pool(範囲, form) → 材料の一覧を答えごとなどに分けた物 ／ key(材料) → 印の後ろ ／ answer(材料, form) → 札か null（答えが1つでない）
   // look(q, 札) → { ok, fits } ／ text(材料, form) → 問いの行 ／ explain(材料, form, 答え) → 解き方の行 ／ more(q) → 「条件には合う」の一言
+  // blind は、「できた！」の前に できた値を見せない種類（kamiShown）
   const grouped = (list, by) => {
     const map = new Map();
     for (const m of list) { const k = by(m); if (map.has(k)) map.get(k).push(m); else map.set(k, [m]); }
@@ -178,7 +195,7 @@
       }), m => m.nums.reduce(gcd)),
       answer: m => factorsOf(m.nums.reduce(gcd)),
       look: (q, built) => { const v = product(built); return { ok: v === q.nums.reduce(gcd), fits: q.nums.every(n => n % v === 0) }; },
-      text: m => [`${and(m.nums)} の ${m.nums.length > 2 ? 'どれも' : 'どちらも'} わりきれる、`, 'いちばん大きい数を つくろう'],
+      text: m => [`${and(m.nums)} を ${m.nums.length > 2 ? 'どれも' : 'どちらも'} わりきる、`, 'いちばん大きい数を つくろう'],
       explain: (m, form, answer) => [...m.nums.map(splitText), `素数ごとに、少ない方の こ数だけ えらぶ。${countText(answer)}`, madeText(answer)],
       more: () => smaller('大きい')
     },
@@ -224,7 +241,14 @@
       text: m => (m.primes
         ? [`${and(m.primes)} を ${m.primes.length > 2 ? 'ぜんぶ' : 'どちらも'} つかい、ほかの素数は つかわない数のうち、`, `約数が ちょうど ${m.k}こ で いちばん小さい数を つくろう`]
         : [`約数が ちょうど ${m.k}こ ある数のうち、`, 'いちばん小さい数を つくろう']),
-      explain: (m, form, answer) => [madeText(answer), `約数の こ数は ${unique(answer).map(p => `(${countIn(answer, p)}＋1)`).join('×')} ＝ ${m.k}こ`, '小さい素数を 多く つかうと、いちばん小さく なるよ'],
+      // 書のやり方（分け方を ならべて くらべる）を、その問題の数で見せる。ほかの分け方は、できた数の小さい順に2つまで
+      explain: (m, form, answer) => {
+        const ways = madeBySplits(m.k, m.primes), [best] = ways, top = [madeText(answer), `約数の こ数は ${unique(answer).map(p => `(${countIn(answer, p)}＋1)`).join('×')} ＝ ${m.k}こ`];
+        if (ways.length > 1) {
+          return [...top, ...ways.slice(1, 3).map(({ split, list, n }) => `${split.length > 1 ? `${m.k} ＝ ${times(split)} だと` : `${m.k} を 分けないと`} ${countText(list)} で ${n}`), `くらべると ${best.n} が いちばん小さい`];
+        }
+        return [...top, `素数が ${m.primes.length}つ だから、${m.k} の 分け方は ${times(best.split)} だけ`, ...(unique(best.split).length > 1 ? ['大きい こ数から 順に、小さい 素数に あてるよ'] : [])];
+      },
       more: () => smaller('小さい')
     },
     pair: {
@@ -251,10 +275,13 @@
       more: q => `たすと ${q.n} には なるけど、かけた数が もっと ${q.form === 'max' ? '大きい' : '小さい'} 組が あるよ`
     },
     fermat: {
-      op: 'mul', need: () => 2, key: m => String(m.n),
-      pool: r => {
-        const list = core().PRIMES.filter(p => p > plainKeys()[KEY_COUNT - 1] && p <= r.to);
-        return [list.flatMap(p => list.filter(q => q > p && q - p <= 12).map(q => ({ n: p * q })))];
+      op: 'mul', blind: true, need: () => 2, key: m => String(m.n),
+      // 助けの行がある時は、答えが「まん中に何番目に近い組か」で分ける（3番目から先は1つにまとめる）。いつも いちばん近い組が答えだと、ヒントの両どなりを押すだけで当たる
+      pool: (r, form) => {
+        const { PRIMES } = core(), list = PRIMES.filter(p => p > plainKeys()[KEY_COUNT - 1] && p <= r.to);
+        const pairs = list.flatMap(p => list.filter(q => q > p && q - p <= r.gap && windowsFor([p, q], r.ways).length).map(q => [p, q]));
+        const near = ([p, q]) => Math.min(3, mirrored(PRIMES.filter(x => x >= p && x <= q), (p + q) / 2));
+        return grouped(pairs, form === 'help' ? near : () => 1).map(group => group.map(([p, q]) => ({ n: p * q })));
       },
       answer: m => factorsOf(m.n),
       look: (q, built) => { const ok = built.length === 2 && product(built) === q.n; return { ok, fits: ok }; },
@@ -263,13 +290,9 @@
         const a = (answer[0] + answer[1]) / 2, b = a - answer[0];
         return [`${a}×${a} ＝ ${a * a}`, `${a * a} − ${m.n} ＝ ${b * b} ＝ ${b}×${b}`, `${m.n} ＝ (${a}−${b})×(${a}＋${b}) ＝ ${times(answer)}`];
       },
-      help: m => { const a = rootOver(m.n); return `${a} × ${a} ＝ ${a * a}`; },
-      // √n の近くの素数15個。答えがいつもまん中だと数を見ずに当たるので、ずらして並べる
-      keys: (answer, rng) => {
-        const { PRIMES } = core(), first = PRIMES.indexOf(answer[0]), last = PRIMES.indexOf(answer[1]);
-        const from = intBetween(rng, Math.max(KEY_COUNT, last - KEY_COUNT + 1), Math.min(first, PRIMES.length - KEY_COUNT));
-        return PRIMES.slice(from, from + KEY_COUNT);
-      },
+      help: (m, answer) => { const a = sum(answer) / 2; return `${a} × ${a} ＝ ${a * a}`; },
+      // √n の近くの素数15個。答えがいつも並びのまん中だと数を見ずに当たるので、ずらして並べる
+      keys: (answer, rng, r) => pick(rng, windowsFor(answer, r.ways)),
       more: () => ''
     }
   };
@@ -303,11 +326,11 @@
     const at = m => recent.lastIndexOf(keyOf(kind, m)), left = recent.length ? groups.map(g => g.filter(m => at(m) < 0)).filter(g => g.length) : groups;
     return left.length ? pick(rng, pick(rng, left)) : groups.flat().reduce((a, b) => (at(b) < at(a) ? b : a));
   }
-  function makeQuestion(kind, form, m, rng) {
+  function makeQuestion(stage, kind, form, m, rng) {
     const { op, need, answer, text, explain, help, keys } = KINDS[kind], list = answer(m, form);
     return {
       land: 'pf', d: D, kami: true, kind, form, op, need: need ? need(form) : null, ...m,
-      prompt: text(m, form), help: help && form === 'help' ? help(m) : null, keys: keys ? keys(list, rng) : plainKeys(),
+      prompt: text(m, form), help: help && form === 'help' ? help(m, list) : null, keys: keys ? keys(list, rng, KAMI_RULES[stage].forms[kind][form]) : plainKeys(),
       answer: list, explain: explain(m, form, list), hints: false
     };
   }
@@ -315,7 +338,7 @@
     const rule = KAMI_RULES[stage], { recent = [], past = [] } = ctx || {};
     if (!rule) throw new Error(`神ハードに無いステージです: ${stage}`);
     const [kind, form] = nextForm(rule, rng, past);
-    return makeQuestion(kind, form, drawFrom(poolOf(stage, kind, form), kind, rng, recent), rng);
+    return makeQuestion(stage, kind, form, drawFrom(poolOf(stage, kind, form), kind, rng, recent), rng);
   }
   function kamiStage(stage) {
     const rule = KAMI_RULES[stage];
@@ -356,7 +379,10 @@
 
   /* ---------- 見せる行 ---------- */
   const kamiValue = (q, built) => (built.length ? (q.op === 'add' ? sum : product)(built) : null);
-  const kamiLine = (q, built) => (built.length ? `${built.join(q.op === 'add' ? ' ＋ ' : ' × ')} ＝ ${kamiValue(q, built)}` : '');
+  const lineOf = (q, built, value) => (built.length ? `${built.join(q.op === 'add' ? ' ＋ ' : ' × ')} ＝ ${value === null ? '？' : value}` : '');
+  const kamiLine = (q, built) => lineOf(q, built, kamiValue(q, built));
+  const kamiShown = (q, play) => (kindOf(q).blind && !sameCards(play) ? null : kamiValue(q, play.built));
+  const kamiShownLine = (q, play) => lineOf(q, play.built, kamiShown(q, play));
   function kamiAnswer(q, built) {
     const list = q.answer || (built && kamiCheck(q, built).ok ? sorted(built) : exampleOf(q.n, q.form));
     return list.length > 1 ? kamiLine(q, list) : String(list[0]);
@@ -371,7 +397,7 @@
       title: '平方の ひでん', lines: ['同じ数を 2回 かけた数（4、9、16、25…）を 平方数という', '平方数を 素因数分解すると、どの素数も ぐう数こ', '60 ＝ 2×2×3×5。3 と 5 が 1こずつ あまっている', '3×5 ＝ 15 を かけると 900 ＝ 30×30'],
       cube: ['3回 かけた数は、どの素数も 3の倍数こ']
     },
-    divisors: { title: '約数の ひでん', lines: ['約数の こ数は、素数ごとの「こ数 ＋ 1」を かけ合わせた数', '12 ＝ 2×2×3 → (2＋1)×(1＋1) ＝ 6こ（1、2、3、4、6、12）', '小さい数に したい時は、小さい素数を 多く つかう'] },
+    divisors: { title: '約数の ひでん', lines: ['約数の こ数は、素数ごとの「こ数 ＋ 1」を かけ合わせた数', '12 ＝ 2×2×3 → (2＋1)×(1＋1) ＝ 6こ（1、2、3、4、6、12）', 'こ数を かけ算に 分ける 分け方を、ぜんぶ ならべる。2 と 3 で 16こ なら、8×2 と 4×4', '大きい方を 小さい素数に あてる。8×2 なら 2 が 7こ、3 が 1こ で 384', '4×4 なら 2 が 3こ、3 が 3こ で 216', 'できた数を くらべて、いちばん小さい 数に する'] },
     pair: { title: 'ふたつの素数の ひでん', lines: ['2 より 大きい ぐう数は、2つの素数の たし算で 書けると いわれている（ゴールドバッハの よそう）', '280年いじょう、まだ だれも しょうめい できていない', 'かけた数を 大きく したい時は、まん中に 近い 2つ。小さく したい時は、はなれた 2つ'] },
     fermat: { title: '二乗の差の ひでん', lines: ['(a＋b)×(a−b) ＝ a×a − b×b', '8633 を 見たら、少し 大きい 平方数を さがす。93×93 ＝ 8649', '8649 − 8633 ＝ 16 ＝ 4×4', 'だから 8633 ＝ (93−4)×(93＋4) ＝ 89×97'] }
   };
@@ -382,7 +408,7 @@
 
   const api = {
     KAMI_RULES, KAMI_MAX_CARDS, KAMI_MAX_VALUE, KAMI_HOW, KAMI_KINDS: Object.keys(KINDS),
-    kamiStage, kamiQuestion, kamiStart, kamiAct, kamiCan, kamiCheck, kamiValue, kamiLine, kamiAnswer, kamiSolution, kamiKey, kamiBook
+    kamiStage, kamiQuestion, kamiStart, kamiAct, kamiCan, kamiCheck, kamiShown, kamiShownLine, kamiValue, kamiLine, kamiAnswer, kamiSolution, kamiKey, kamiBook
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_KAMI = api;

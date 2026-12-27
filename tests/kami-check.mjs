@@ -373,6 +373,51 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     }
   }
 
+  /* 二乗の差: かけた数は、まちがえた直後の同じ札の間だけ見える（画面の文字・読み上げの札・読み上げ） */
+  for (const stage of [6, 8]) {
+    const p = await place(stage, {}, r => {
+      if (r.q.kind === 'fermat') return r;
+      for (let seed = 1; ; seed++) { const q = KAMI.kamiQuestion(stage, CORE.makeRng(seed)); if (q.kind === 'fermat') return { ...r, q, play: KAMI.kamiStart(q) }; }
+    });
+    if (await p.page.locator('dialog').count()) await closeBook(p);
+    const { q } = (await session(p)).run, [x, y] = q.keys.filter(k => !q.answer.includes(k)), made = String(x * y), name = `二乗の差 間${stage}`;
+    // 文書の中のどこかに、その数があるか（読み上げは 60ms 後に入る）
+    const spoken = async () => { await p.page.waitForTimeout(120); return p.page.locator('#adv-say').textContent(); };
+    const found = async n => { await spoken(); return p.page.evaluate(t => document.documentElement.outerHTML.includes(t), n); };
+    await put(p, x);
+    check(`${name}: 1枚の時も値は出ない`, await sum(p) === '＝？' && await line(p) === `つくる所。${x} ＝ ？` && await spoken() === `${x} ＝ ？`, [await sum(p), await line(p)]);
+    await put(p, y);
+    check(`${name}: 置いただけでは、画面・札の名前・読み上げに かけた数が出ない`, await sum(p) === '＝？' && await line(p) === `つくる所。${x} × ${y} ＝ ？` && await spoken() === `${x} × ${y} ＝ ？` && !await found(made), [await line(p), await spoken()]);
+    if (stage === 8) { noError(p, name); await p.close(); continue; }   // 神の間は いのち1つなので、まちがえると終わる
+    await send(p);
+    check(`${name}: まちがえた直後は見える`, await sum(p) === `＝${made}` && await line(p) === `つくる所。${x} × ${y} ＝ ${made}`, [await sum(p), await line(p)]);
+    await p.page.reload();
+    await waitPhase(p, 'ask');
+    check(`${name}: 読み直しても、まちがえた札の間は見える`, await sum(p) === `＝${made}`, await sum(p));
+    await press(p, 'ひとつ もどす');
+    check(`${name}: 札を替えると消える`, await sum(p) === '＝？' && await spoken() === `${x} ＝ ？` && !await found(made), await line(p));
+    await build(p, q.answer);
+    check(`${name}: 答えの札でも、「できた！」の前は「？」`, await sum(p) === '＝？' && await line(p) === `つくる所。${q.answer.join(' × ')} ＝ ？`, await line(p));
+    await build(p, [y, x]);
+    check(`${name}: まちがえた札に戻すと また見える（いのちは減らない）`, await sum(p) === `＝${made}` && await off(p, '.adv-play-send') && (await kept(p)).mistakes === 1, await sum(p));
+    await solve(p);
+    check(`${name}: 正解の後は、式に数が出る`, (await p.page.locator('.adv-kami-foot').textContent()).replace(/\s/g, '').includes(`${q.answer.join('×')}＝${q.n}`));
+    noError(p, name);
+    await p.close();
+  }
+
+  /* 札を置いても、まちがえても、キーの位置が動かない（札の2段目と一言の場所を先にとる大きさの画面） */
+  for (const size of [PHONE, { width: 1024, height: 694 }, { width: 1180, height: 746 }]) for (const stage of [3, 6, 8]) {
+    const name = `キーの位置 ${size.width}×${size.height} 間${stage}`, p = await place(stage, size, r => (stage < 8 ? r : (() => { for (let seed = 1; ; seed++) { const q = KAMI.kamiQuestion(8, CORE.makeRng(seed)); if (q.kind === 'divisors') return { ...r, q, play: KAMI.kamiStart(q) }; } })()));
+    if (await p.page.locator('dialog').count()) await closeBook(p);
+    const top = () => p.page.locator('.adv-play-key').first().evaluate(e => e.getBoundingClientRect().top), tops = [await top()], { q } = (await session(p)).run;
+    for (let i = 0; i < (q.need || 9); i++) { await p.page.locator('.adv-play-key').nth(q.need ? i : 0).click(); tops.push(await top()); }
+    if (stage < 8) { await send(p); tops.push(await top()); }
+    check(`${name}: 2px も動かない`, Math.max(...tops) - Math.min(...tops) < 2, tops.map(Math.round));
+    noError(p, name);
+    await p.close();
+  }
+
   /* 札の上限・決まった枚数 */
   {
     const p = await place(3, {}, r => ({ ...r, play: { ...r.play, built: Array(12).fill(2) } }));

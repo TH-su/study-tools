@@ -35,6 +35,21 @@ const find = (stage, kind, form, seed = 1) => {
   throw new Error(`見つからない ${kind} ${form}`);
 };
 
+// その種類・形が次に出る past と、出うる問題の全部（出た物を recent に積んで、同じ物が出るまで）
+const pastFor = (stage, kind, form) => {
+  const { order, forms } = KAMI.KAMI_RULES[stage];
+  return order ? new Array(order.findIndex(x => x[0] === kind && x[1] === form)).fill({}) : Object.keys(forms).filter(k => k !== kind).map(k => ({ kind: k }));
+};
+function allOf(stage, kind, form) {
+  const out = [], rng = CORE.makeRng(1), past = pastFor(stage, kind, form), keys = new Set();
+  for (let recent = []; ;) {
+    const q = KAMI.kamiQuestion(stage, rng, { recent, past }), key = KAMI.kamiKey(q);
+    assert.deepEqual([q.kind, q.form], [kind, form]);
+    if (keys.has(key)) return out;
+    keys.add(key); out.push(q); recent = recent.concat(key);
+  }
+}
+
 /* ---------- 出題 ---------- */
 const HOME_STAGE = { lcm: 1, gcd: 2, square: 3, divisors: 4, pair: 5, fermat: 6 };
 for (const kind of KINDS) {
@@ -99,7 +114,7 @@ test('出題の決まり: 種類ごとの、つまらない問題を出さない
     }
     if (q.kind === 'divisors') assert.ok(!CORE.isPrime(q.k) && repeats(q.answer));
     if (q.kind === 'square') assert.ok(product(q.answer) > 1 && product(q.answer) * q.n <= 9999999);
-    if (q.kind === 'fermat') assert.ok(q.answer[0] > 47 && q.answer[0] !== q.answer[1] && q.answer[1] - q.answer[0] <= 12);
+    if (q.kind === 'fermat') assert.ok(q.answer[0] > 47 && q.answer[0] !== q.answer[1] && q.answer[1] - q.answer[0] <= (stage < 8 ? 40 : 12));
     if (q.kind === 'fermat') assert.equal(q.help !== null, stage < 8, '助けの行は、神の間では出さない');
     assert.equal(q.need, q.kind === 'fermat' ? 2 : q.kind === 'pair' ? (q.form === 'triple' ? 3 : 2) : null);
   }
@@ -111,6 +126,61 @@ test('出題: 二乗の差の答えの場所は、キーの並びの中でかた
   let middle = 0;
   for (let seed = 1; seed <= 1000; seed++) { const q = KAMI.kamiQuestion(6, CORE.makeRng(seed)); if (KAMI.kamiCheck(q, [q.keys[7], q.keys[8]]).ok || KAMI.kamiCheck(q, [q.keys[6], q.keys[7]]).ok) middle++; }
   assert.ok(middle < 120, String(middle));
+});
+
+test('出題: 二乗の差のヒントは、答えの2つの まん中の平方数。引くと必ず平方数になり、解き方とも合う。候補になる組が4つ以上あり、答えの位置はかたよらない', async () => {
+  const { fermatFacts } = await import('./kami-rates.mjs');
+  for (const stage of [6, 7]) {
+    const all = allOf(stage, 'fermat', 'help');
+    assert.ok(all.length >= 30, `${stage} ${all.length}`);
+    for (const q of all) for (let seed = 1; seed <= 6; seed++) {
+      const { keys } = KAMI.kamiQuestion(stage, CORE.makeRng(seed), { recent: all.filter(x => x !== q).map(KAMI.kamiKey), past: pastFor(stage, 'fermat') });   // 残った1問。キーの並びだけが変わる
+      const [, a, square] = q.help.match(/^(\d+) × \1 ＝ (\d+)$/).map(Number), b = Math.sqrt(square - q.n), [low, high] = q.answer;
+      assert.deepEqual([square, Number.isInteger(b), low, high, low * high], [a * a, true, a - b, a + b, q.n]);
+      assert.ok(b <= 20 && keys.includes(low) && keys.includes(high));
+      assert.ok(keys.filter(p => p < a && keys.includes(2 * a - p)).length >= 4, `${q.n} ${keys}`);
+      assert.deepEqual(q.explain, [`${a}×${a} ＝ ${square}`, `${square} − ${q.n} ＝ ${b * b} ＝ ${b}×${b}`, `${q.n} ＝ (${a}−${b})×(${a}＋${b}) ＝ ${low}×${high}`]);
+    }
+    const { near } = fermatFacts(stage);
+    for (const at of [1, 2]) assert.ok(near[at] / 2000 < 0.4, JSON.stringify(near));
+  }
+  // 助けの行の無い神の間では、「n より大きい いちばん小さい平方数」が まん中
+  for (const q of allOf(8, 'fermat', 'plain')) assert.deepEqual([q.help, Math.ceil(Math.sqrt(q.n))], [null, (q.answer[0] + q.answer[1]) / 2]);
+});
+
+test('約数: 書と解き方の言うやり方（分け方を全部ならべ、大きい こ数を小さい素数に当て、くらべる）で作った数が、4・7・8の間の全部の問題で答えと同じ', () => {
+  const primes = [2, 3, 5, 7, 11, 13, 17, 19], kinds = new Set();
+  // k の分け方の全部。1から順に当てて作る（部品の作り方は使わない）
+  const splits = (k, least = 2) => (k === 1 ? [[]] : Array.from({ length: k }, (_, i) => i + 1).filter(d => d >= least && k % d === 0).flatMap(d => splits(k / d, d).map(rest => [...rest, d])));
+  let n = 0;
+  for (const [stage, form] of [[4, 'plain'], [4, 'set'], [7, 'set'], [8, 'set']]) for (const q of allOf(stage, 'divisors', form)) {
+    n++;
+    const use = q.primes || primes, ways = splits(q.k).filter(s => !q.primes || s.length === q.primes.length).map(s => ({ s, value: s.reduce((v, d, i) => v * use[i] ** (d - 1), 1) })).sort((a, b) => a.value - b.value);
+    const at = KAMI.kamiKey(q), answer = product(q.answer), text = q.explain.join(' ／ ');
+    assert.equal(ways[0].value, answer, at);
+    assert.ok(ways.length === 1 || ways[1].value > answer, at);
+    assert.ok(q.explain.length >= 3 && q.explain.length <= 5, text);
+    assert.equal(q.explain[0], `${q.answer.join('×')} ＝ ${answer}`);
+    assert.equal(q.explain[1].match(/(\d+)＋1/g).reduce((v, x) => v * (parseInt(x, 10) + 1), 1), q.k);
+    // ほかの分け方の行: 分け方・素数の こ数・できた数が、小さい順の2番目と3番目
+    const others = q.explain.filter(x => / で \d+$/.test(x));
+    assert.equal(others.length, Math.min(2, ways.length - 1), text);
+    others.forEach((x, i) => {
+      const { s, value } = ways[i + 1], count = [...x.matchAll(/(\d+) が (\d+)こ/g)].map(m => [Number(m[1]), Number(m[2])]);
+      assert.ok(x.startsWith(s.length > 1 ? `${q.k} ＝ ${s.join('×')} だと ` : `${q.k} を 分けないと `), x);
+      assert.deepEqual(count, s.map((d, j) => [use[j], d - 1]));
+      assert.deepEqual([Number(x.match(/(\d+)$/)[1]), count.reduce((v, [p, c]) => v * p ** c, 1)], [value, value]);
+    });
+    if (others.length) assert.equal(q.explain[q.explain.length - 1], `くらべると ${answer} が いちばん小さい`);
+    else assert.ok(q.explain[2] === `素数が ${q.primes.length}つ だから、${q.k} の 分け方は ${ways[0].s.join('×')} だけ` && (q.explain.length === 4) === (new Set(ways[0].s).size > 1), text);
+    kinds.add(others.length);
+  }
+  assert.ok(n > 60 && kinds.size === 3, `${n} ${[...kinds]}`);
+  // 書の例も同じやり方で
+  const book = KAMI.kamiBook('divisors').lines.join(' ／ ');
+  assert.deepEqual([2 ** 7 * 3, 2 ** 3 * 3 ** 3, (7 + 1) * (1 + 1), (3 + 1) * (3 + 1)], [384, 216, 16, 16]);
+  assert.ok(/8×2 なら 2 が 7こ、3 が 1こ で 384/.test(book) && /4×4 なら 2 が 3こ、3 が 3こ で 216/.test(book));
+  assert.ok(KAMI.kamiCheck({ kind: 'divisors', k: 16, primes: [2, 3], keys: CORE.pfKeysFor(12) }, [2, 2, 2, 3, 3, 3]).ok);
 });
 
 /* ---------- 判定と手 ---------- */
@@ -156,6 +226,28 @@ test('手: 置く・もどす・けす は おてつきに数えない。「で�
   assert.deepEqual([done.result, done.play.judged], ['solved', q.answer]);
   for (const a of [SEND, BACK, CLEAR, put(2)]) { const late = KAMI.kamiAct(q, deepFreeze(viaJson(done.play)), a); assert.deepEqual([late.result, late.play], ['ignored', done.play]); }
   assert.deepEqual(KAMI.kamiCan(q, done.play), { put: false, back: false, clear: false, send: false });
+});
+
+test('見せてよい値: 二乗の差だけは「できた！」の前に見せない。まちがえた札と同じ中身の間だけ見せる。ほかの種類は いつも見せる', () => {
+  const q = deepFreeze(find(6, 'fermat')), [x, y] = q.keys.filter(p => !q.answer.includes(p)), shown = play => [KAMI.kamiShown(q, play), KAMI.kamiShownLine(q, play)];
+  assert.deepEqual(shown(KAMI.kamiStart(q)), [null, '']);
+  const one = place(q, [x]).play, two = act(q, one, put(y)).play;
+  assert.deepEqual([shown(one), shown(two)], [[null, `${x} ＝ ？`], [null, `${x} × ${y} ＝ ？`]]);
+  assert.deepEqual(shown(place(q, q.answer).play), [null, `${q.answer.join(' × ')} ＝ ？`], '答えの札でも、合っているかは見せない');
+  const miss = viaJson(act(q, two, SEND).play);
+  assert.deepEqual(shown(miss), [x * y, `${x} × ${y} ＝ ${x * y}`]);
+  const less = act(q, miss, BACK).play, other = act(q, less, put(q.answer[0])).play;
+  assert.deepEqual([shown(less)[0], shown(other)[0], shown(act(q, less, put(y)).play)[0], shown(act(q, miss, CLEAR, put(y), put(x)).play)[0]], [null, null, x * y, x * y]);
+  assert.equal(shown(act(q, act(q, KAMI.kamiStart(q), ...q.answer.map(put)).play, SEND).play)[0], q.n, '正解の後');
+  for (const [stage, kind] of [[1, 'lcm'], [2, 'gcd'], [3, 'square'], [4, 'divisors'], [5, 'pair']]) {
+    const m = find(stage, kind), { play } = place(m, m.keys.slice(0, 2));
+    assert.deepEqual([KAMI.kamiShown(m, play), KAMI.kamiShownLine(m, play)], [KAMI.kamiValue(m, play.built), KAMI.kamiLine(m, play.built)], kind);
+  }
+  // 解いている間の画面（つくる所）は、値を この口だけから読む
+  const page = fs.readFileSync(path.join(__dirname, '..', 'adventure-play.js'), 'utf8'), from = page.indexOf('function padKami('), pad = page.slice(from, page.indexOf('function flyOrb(', from));
+  assert.ok(from > 0 && pad.length > 1000 && /K\.kamiShown\(/.test(pad) && /K\.kamiShownLine\(/.test(pad));
+  assert.doesNotMatch(pad, /kamiValue|kamiLine|kamiAnswer|kamiCheck|kamiSolution|\.answer\b/);
+  assert.deepEqual([(page.match(/kamiValue/g) || []).length, (page.match(/kamiLine/g) || []).length], [1, 0], 'ほかで読むのは、正解の後の玉（merge）だけ');
 });
 
 test('手: 札は12枚・値は 9,999,999 まで。need のある問題は、ちょうどの枚数の時だけ「できた！」が押せる', () => {
@@ -219,7 +311,7 @@ function playKami(stage, misses, { seed = 5, level = 1, replayHalf = false, rece
 test('回: 問題数・いのち・★・クリア・いのち切れ・残り。結果に札が残り、図鑑・リベンジ・キラには何も入らない', async () => {
   const { think } = await import('./kami-rates.mjs');
   const play = (stage, misses, o) => playKami(stage, misses, o, undefined, think);
-  const want = [[6, 3], [6, 3], [6, 2], [6, 2], [7, 2], [5, 2], [6, 2], [7, 1]];
+  const want = [[6, 3], [6, 3], [6, 2], [6, 2], [7, 2], [7, 2], [6, 2], [7, 1]];
   for (const stage of STAGES) {
     const [total, lives] = want[stage - 1], rule = CORE.stageRule({ mode: 'kami', land: 'pf', stage });
     assert.deepEqual(rule, { total, needFirst: null, maxShown: 0, ds: [12], boss: stage === 8, shields: null, lives });
@@ -243,8 +335,8 @@ test('回: 問題数・いのち・★・クリア・いのち切れ・残り。
 
 test('回: 前の回に出た問題（recent）も出さない。全部出た後は、いちばん前に出た物', () => {
   let recent = [], keys = new Set();
-  for (let i = 0; i < 66; i++) { const q = KAMI.kamiQuestion(6, CORE.makeRng(i), { recent }); recent = recent.concat(KAMI.kamiKey(q)); keys.add(KAMI.kamiKey(q)); }
-  assert.equal(keys.size, 66);
+  for (let i = 0; i < 88; i++) { const q = KAMI.kamiQuestion(6, CORE.makeRng(i), { recent }); recent = recent.concat(KAMI.kamiKey(q)); keys.add(KAMI.kamiKey(q)); }
+  assert.equal(keys.size, 88);
   assert.equal(KAMI.kamiKey(KAMI.kamiQuestion(6, CORE.makeRng(1), { recent })), recent[0]);
 });
 
@@ -259,7 +351,7 @@ test('経験値: 1問は鬼と同じ式・おまけは鬼の1.5倍（ボスの2�
 
 test('難しさ: 考えない解き手は どのステージも 2% 未満・正しい解き手は 100%', async () => {
   const { kamiRate, meets, SOLVERS } = await import('./kami-rates.mjs');
-  for (const stage of STAGES) for (const name of Object.keys(SOLVERS)) { const v = kamiRate(stage, name, 300); assert.ok(meets(name, v), `${stage} ${name} ${v}`); }
+  for (const stage of STAGES) for (const name of Object.keys(SOLVERS)) { const v = kamiRate(stage, name, 300); assert.ok(meets(name, v, stage), `${stage} ${name} ${v}`); }
 });
 
 test('部品の決まり: 画面・時計・乱数の元に触らない。window だけの場所でも同じ物が読め、core だけでもほかの遊び方は動く', () => {

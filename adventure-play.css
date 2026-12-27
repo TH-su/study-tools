@@ -234,6 +234,11 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-play-finish .adv-play-scene[data-finale] .adv-play-stars[class] { position: relative; z-index: 1; margin-top: 4px; }
 .adv-play-finish .adv-play-scene[data-finale] .adv-play-stars[class] + .adv-play-hero { position: absolute; right: 3%; bottom: 4px; width: min(22vw, 12vh, 150px); margin: 0; }
 @media (min-width: 560px) { .adv-kami-ribbon { bottom: 3%; } }
+/* 横に並ぶ画面では、札の2段目と まちがいの一言の場所を先にとる（押している とちゅうで、キーの位置が動かないように） */
+@media (min-width: 900px) and (min-height: 660px) {
+  [data-kind="kami"][data-phase="ask"] .adv-kami-make { min-height: 84px; }
+  [data-kind="kami"][data-phase="ask"] .adv-play-talk { min-height: 84px; }
+}
 @media (min-width: 900px) {
   [data-kind="kami"] .adv-play-foe { width: min(38vw, 46vh, 400px); }
   .adv-kami-whole { bottom: calc(min(38vw, 46vh, 400px) * .873); }

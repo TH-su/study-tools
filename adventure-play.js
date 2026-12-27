@@ -662,6 +662,7 @@
       for (const way of TIGHT.slice(from, big ? -1 : undefined)) {   // 大きい字では、見出しの所にチャンスの丸が入らない
         if (way) root.dataset.tight = way; else delete root.dataset.tight;
         if (pad.getBoundingClientRect().bottom + window.scrollY > window.innerHeight) continue;
+        if (!way && run.q.kami && panel.getBoundingClientRect().bottom + window.scrollY > window.innerHeight + 1) continue;   // 神は札で段が増えるので、下の余白まで入らない時から絵を縮める（後から縮めると、キーが少し動く）
         if (way === 'fold' && foe() < FOE_MIN) continue;
         return;
       }
@@ -744,9 +745,9 @@
     function padKami(q) {
       const row = h('div', { class: 'adv-kami-cards', role: 'img' }), sum = h('span', { class: 'adv-kami-sum' });
       const sign = q.op === 'add' ? '＋' : '×';
-      const draw = () => {
-        const { built } = run.play, value = K.kamiValue(q, built), can = K.kamiCan(q, run.play);
-        row.setAttribute('aria-label', built.length ? `つくる所。${K.kamiLine(q, built)}` : 'つくる所。まだ からっぽ');
+      const draw = () => {   // 値は kamiShown だけから読む（見せない種類がある）
+        const { built } = run.play, value = K.kamiShown(q, run.play), can = K.kamiCan(q, run.play);
+        row.setAttribute('aria-label', built.length ? `つくる所。${K.kamiShownLine(q, run.play)}` : 'つくる所。まだ からっぽ');
         // 札の数が決まっている問題は、空いている場所も見せる
         const slots = Array.from({ length: Math.max(0, (q.need || 1) - built.length) }, () => h('i', { class: 'adv-kami-slot' }));
         row.replaceChildren(...[...built.map(p => art(ART.orb(p), 'adv-kami-card')), ...slots].map((x, i) => h('span', { class: 'adv-kami-seat' }, i ? h('i', {}, sign) : null, x)), sum);   // 「×」は、次の札と離さない
@@ -789,7 +790,7 @@
         move(sum.lastChild, [{ transform: 'scale(1.35)' }, { transform: 'none' }], { duration: 240 });
         save();
         foldScene();
-        A.say(r.play.built.length ? K.kamiLine(q, r.play.built) : 'からっぽに なったよ');
+        A.say(r.play.built.length ? K.kamiShownLine(q, r.play) : 'からっぽに なったよ');
       }
       // ふだんの一言。場所が足りない時は、これだけ隠す（data-idle）
       function sayHow() {
