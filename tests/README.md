@@ -15,6 +15,9 @@ node --test tests/*.test.js
 | `hard.test.js` | ハードと鬼ハードの中身（出題・クリアの線・いのち・記録・対戦の強さ「鬼」）と、ふつうの遊び方が前と同じ事 |
 | `before-hard.js` | 試験ではない。ハードを足す前の答え（`hard.test.js` が見比べる元） |
 | `hard-rates.mjs` | 試験ではない。ハードと鬼ハードがどのくらい難しいかを、作り物の遊び手で数えて表に出す。`node tests/hard-rates.mjs` |
+| `kami.test.js` | 神ハードの中身（出題6種類の総当たりの検算・手と判定・いのち・記録・端末の控え・クラウド保存）と、今までの遊び方が前と同じ事 |
+| `before-kami.js` | 試験ではない。神ハードを足す前の版（`kami.test.js` が見比べる元） |
+| `kami-rates.mjs` | 試験ではない。神ハードが、考えない解き方では通らず、正しく考えれば通る事を数えて表に出す。`node tests/kami-rates.mjs` |
 
 ほかの `*.test.js` は、名前と同じ部品（`adventure-<名前>.js`）の試験。
 
