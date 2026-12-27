@@ -90,6 +90,8 @@ function besideHint(q) {
 // 対称な組の from 番目に近い物から。はずれたら、まだ出していない近い物へ
 const mirrorFrom = from => (q, rng, { seen }) => { const list = mirrorPairs(q); return [...list.slice(from), ...list].find(two => !isTried(two, seen)) || null; };
 const mirrorAny = (q, rng, { seen }) => { const left = mirrorPairs(q).filter(two => !isTried(two, seen)); return left.length ? pickOne(left, rng) : null; };
+// 対称な組のうち、かけた数の下の1けたが 問いの数と同じ物。下の1けたを見るのは考えの内なので、線は当てず、数字だけ出す
+const mirrorDigit = (q, rng, { seen }) => { const left = mirrorPairs(q).filter(two => product(two) % 10 === q.n % 10 && !isTried(two, seen)); return left.length ? pickOne(left, rng) : null; };
 // 対称な組を、払った後に見えた値の大小で はさみうちにする（かけた数は、離れた組ほど小さい）
 function mirrorBySeen(q, rng, { seen }) {
   const left = mirrorPairs(q).filter(two => seen.every(({ cards, value }) => (value > q.n ? two[0] < cards[0] : two[0] > cards[0])));
@@ -129,7 +131,7 @@ export const SOLVERS = {
   でたらめ: { cards: randomCards }, 出た素数を1枚ずつ: { cards: eachOnce, never: 6 }, 早とちり: { cards: hasty },
   見える値で直す: { cards: watch, free: 5 }, ヒントの両どなり: { cards: onFermat(besideHint) },
   '対称の組・いちばん近い': { cards: onFermat(mirrorFrom(0)) }, '対称の組・2番目に近い': { cards: onFermat(mirrorFrom(1)) }, '対称の組・でたらめ': { cards: onFermat(mirrorAny) },
-  正しく考える: { cards: think, right: true }
+  '対称の組・下の1けた': { cards: onFermat(mirrorDigit), free: true }, 正しく考える: { cards: think, right: true }
 };
 
 // 札を本物の口で置く。受けてもらえない札（多すぎる）なら null
@@ -170,7 +172,8 @@ export function kamiRate(stage, name, runs = RUNS) {
   }
   return cleared / runs;
 }
-export const meets = (name, rate, stage) => (SOLVERS[name].right ? rate === 1 : rate < LINE || SOLVERS[name].free === stage);
+const isFree = (name, stage) => SOLVERS[name].free === true || SOLVERS[name].free === stage;
+export const meets = (name, rate, stage) => (SOLVERS[name].right ? rate === 1 : rate < LINE || isFree(name, stage));
 
 // 間の fermat の問題の内わけ: 出うる問題の数・対称な組の数・答えが何番目に近い組か・1問を最初の1回で当てる率
 export function fermatFacts(stage, runs = RUNS) {
@@ -187,8 +190,7 @@ export function fermatFacts(stage, runs = RUNS) {
     const q = KAMI.kamiQuestion(stage, rng, { past }), list = mirrorPairs(q), ok = two => Boolean(two) && KAMI.kamiCheck(q, two).ok;
     count(ways, list.length);
     count(near, list.findIndex(ok) + 1);
-    const ends = list.filter(two => product(two) % 10 === q.n % 10);   // 下の1けたを見るのは考えの内。線は当てず、数字だけ
-    [besideHint(q), mirrorFrom(0)(q, rng, none), mirrorFrom(1)(q, rng, none), mirrorAny(q, rng, none), ends.length ? pickOne(ends, rng) : null].forEach((two, no) => { if (ok(two)) hit[Object.keys(hit)[no]] += 1 / runs; });
+    [besideHint(q), mirrorFrom(0)(q, rng, none), mirrorFrom(1)(q, rng, none), mirrorAny(q, rng, none), mirrorDigit(q, rng, none)].forEach((two, no) => { if (ok(two)) hit[Object.keys(hit)[no]] += 1 / runs; });
   }
   return { all: all.size, ways, near, hit };
 }
@@ -199,7 +201,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   say(`### 神ハードのクリア率（1ます ${RUNS}回）\n\n| ステージ | 名前 | 問題・いのち | ${names.join(' | ')} |\n|${'---|'.repeat(names.length + 3)}`);
   for (const stage of STAGES) {
     const { name, questions, lives } = KAMI.kamiStage(stage);
-    say(`| ${stage} | ${name} | ${questions}・${lives} | ${names.map(who => { if (SOLVERS[who].never === stage) return '—'; const v = kamiRate(stage, who), ok = meets(who, v, stage); if (!ok) missed++; return (v * 100).toFixed(2) + '%' + (ok ? '' : ' ✖') + (SOLVERS[who].free === stage ? '（線なし）' : ''); }).join(' | ')} |`);
+    say(`| ${stage} | ${name} | ${questions}・${lives} | ${names.map(who => { if (SOLVERS[who].never === stage) return '—'; const v = kamiRate(stage, who), ok = meets(who, v, stage); if (!ok) missed++; return (v * 100).toFixed(2) + '%' + (ok ? '' : ' ✖') + (isFree(who, stage) ? '（線なし）' : ''); }).join(' | ')} |`);
   }
   say('\n### 二乗の差の問題（1ます ' + RUNS + '問・率は、1問を最初の1回で当てる率）\n');
   for (const stage of STAGES.filter(s => KAMI.KAMI_RULES[s].forms.fermat)) {

@@ -179,7 +179,7 @@ test('約数: 書と解き方の言うやり方（分け方を全部ならべ、
   // 書の例も同じやり方で
   const book = KAMI.kamiBook('divisors').lines.join(' ／ ');
   assert.deepEqual([2 ** 7 * 3, 2 ** 3 * 3 ** 3, (7 + 1) * (1 + 1), (3 + 1) * (3 + 1)], [384, 216, 16, 16]);
-  assert.ok(/8×2 なら 2 が 7こ、3 が 1こ で 384/.test(book) && /4×4 なら 2 が 3こ、3 が 3こ で 216/.test(book));
+  assert.ok(/8×2 は 2 が 7こ、3 が 1こ で 384。4×4 は 2 が 3こ、3 が 3こ で 216。小さいのは 216/.test(book));
   assert.ok(KAMI.kamiCheck({ kind: 'divisors', k: 16, primes: [2, 3], keys: CORE.pfKeysFor(12) }, [2, 2, 2, 3, 3, 3]).ok);
 });
 
