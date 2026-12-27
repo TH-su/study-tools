@@ -89,6 +89,11 @@ const twiceShown = (s, missed, rng) => {
   const x = s.kami.taken.reduce((n, { p }) => (n % p === 0 ? n / p : n), s.kami.show[0].v), p = s.keys.find(k => x % k === 0);
   return p ? [(s.lastTake ? 500 : 900) * (0.8 + 0.4 * rng()), move(p)] : wait;
 };
+// 同じ人が、わざの分かる人と同じ速さ（相手の k 倍の時間）で動く形。上の人の速さは決まった秒なので、相手より ずっと速い
+const twiceAt = k => {
+  const pace = seer(k);
+  return (s, missed, rng) => { const [, act] = twiceShown(s, missed, rng); return act.type === 'tap' ? [pace(s, missed, rng)[0], act] : wait; };
+};
 // くりかえしの形だけ見分けて、その形で必ず割れる素数から押し、後は当てずっぽう。残りが見えたら割る
 const MARKS = { AAA: [3], ABAB: [], ABBA: [11], AABB: [11], ABCABC: [7, 11, 13], ABABAB: [3, 7, 13] };
 const shapeOf = s => {
@@ -249,7 +254,9 @@ const withGrace = hand => perFormula(() => {
   };
 });
 const foresights = () => [1, 1.5, 2, 3].flatMap(zero => [1.5, 2, 3, 4].filter(cost => cost >= zero).flatMap(cost => [0, 0.5, 1].map(rest => ({ zero, cost, rest }))));
-const foreseeAll = searched(foresights, x => withGrace(foresee(x)), ({ zero, cost, rest }) => `おてつき${zero}／${cost}・残り${rest}`);
+const foreseeText = ({ zero, cost, rest }) => `おてつき${zero}／${cost}・残り${rest}`;
+const foreseeOnly = searched(foresights, foresee, foreseeText);                  // 同じ人の、見のがしを使わない版
+const foreseeAll = searched(foresights, x => withGrace(foresee(x)), foreseeText);
 
 /* ---------- 半分だけ分かる型・わざを知らない型 ---------- */
 // 神で、相手の1こ目を待ち、出た残りが 2・3・5 で割れなければ「素数だ！」
@@ -261,16 +268,18 @@ const waitAndLook = (s, missed, rng) => {
 const waitAndDivide = k => (s, missed, rng) => (remShown(s) ? quickHand(SPEED.ONI_BASE[s.rival] * k)(s, missed, rng) : wait);
 // わざを知らずに、見えている数をそのまま割る。数がそのまま出ない式（35×22 など）では何もしない。残りは頭で追う。鬼では、ふつうに割る人
 const plainDivide = (s, missed, rng) => (s.kami && s.kami.show.length > 1 ? wait : divide(s, missed, rng));
-// よく出る数を size こだけ、素数の並びごと覚えている
+// よく出る物を size こだけ、素数の並びごと覚えている。知らない物は押さない
+//   look 画面に出る式の文字で覚える人 ／ value 式の値で覚える人。値は画面に出ないので、「値で」の行は、式を見たとたんに値が分かるとした時の上限（くりかえしは、式の文字が値そのものなので、どちらも同じ）
+const look = f => SPEED.speedShowText(f.show), value = f => String(f.n);
 const learned = {};
-const memorize = size => (s, missed, rng) => {
-  const id = `${s.rival}/${size}`;
+const memorize = (size, nameOf) => (s, missed, rng) => {
+  const id = `${s.rival}/${size}/${nameOf.name}`;
   if (!learned[id]) {
     const sum = {};
-    for (const f of SPEED.speedFormulas(s.rival)) sum[f.n] = (sum[f.n] || 0) + f.chance;
-    learned[id] = new Set(top(Object.keys(sum), size, n => sum[n]).map(Number));
+    for (const f of SPEED.speedFormulas(s.rival)) sum[nameOf(f)] = (sum[nameOf(f)] || 0) + f.chance;
+    learned[id] = new Set(top(Object.keys(sum), size, x => sum[x]));
   }
-  return learned[id].has(s.n) ? [(s.lastTake ? 700 : 1200) * (0.8 + 0.4 * rng()), rightMove(s)] : wait;
+  return learned[id].has(nameOf({ n: s.n, show: s.kami.show })) ? [(s.lastTake ? 700 : 1200) * (0.8 + 0.4 * rng()), rightMove(s)] : wait;
 };
 const sixDigits = perFormula(s0 => {
   const list = shapeOf(s0) && s0.n > 99999 ? [...onKeys([7, 11, 13])(s0), DECLARE] : [];
@@ -278,7 +287,11 @@ const sixDigits = perFormula(s0 => {
   return (s, missed, rng) => (missed || i >= list.length ? wait : [(i ? 500 : 700) * (0.8 + 0.4 * rng()), move(list[i++])]);
 });
 
-// [名前, 手（さがす型は {measure}）, 線]。線は [下, 上] ／ null（線なし）／ 'oni'（同じ手の、鬼での勝率をこえない）／ 'half'（同じ相手の「見ぬく×1.00」の半分をこえない）
+// [名前, 手（さがす型は {measure}）, 線]。線は [下, 上] ／ null（線なし）／ 'oni'（同じ手の、鬼での勝率をこえない）／ 'half'（同じ相手の「見ぬく×1.00」の半分をこえない）／ 'grace'（見のがしを使わない同じ人の勝率＋2ポイントをこえない）
+// 'grace' の行は、はじめは 0〜5% の線だった。引き直したわけ:
+//   この行の役目は「見のがしの間に押すと得をする」抜け道の見張り。でも勝率そのものは、見のがしを使わなくても、直す前（d0311a2）から神の6人目で 5% を少しこえていて（1万戦で 5.4・5.7%）、0〜5% では、抜け道を閉じても外れる
+//   使う時と使わない時の差なら、抜け道だけが見える。1000戦の差は、直す前が +4.3〜+24.7 ポイントで 16ます全部が外れ、直した後（40b35db）は +0.8 まで
+//   式を見ない人の勝率そのものは、1つ上の「場合分けを全部覚える（式は見ない）」の 0〜5% が見張る
 export const TYPES = [
   ['見ぬく×0.85', seer(0.85), [0.85, 1]],
   ['見ぬく×1.00', evenSeer, [0.25, 0.60]],
@@ -297,7 +310,7 @@ export const TYPES = [
   ['決まった順をさがす・ゆっくり', searchedBlind({ pace: 'slow' }), [0, 0.05]],
   ['同じ素数を2回→素数だ！', searched(rival => every(keysOf(rival), [1], [true], [2], [1]), x => blind(x), ruleText), [0, 0.05]],
   ['場合分けを全部覚える（式は見ない）', memorizeAll, [0, 0.05]],
-  ['場合分けを全部覚える・先読みと見のがしも使う', foreseeAll, [0, 0.05]],
+  ['場合分けを全部覚える・先読みと見のがしも使う', foreseeAll, 'grace'],
   ['1こ目を待って 2・3・5 以外は素数だ！', waitAndLook, [0, 0.05]],
   ['1こ目を当てに行く→割る H×1.00', searched(aims, x => aim(x, dividing(1)), aimText), 'half'],
   ['1こ目を当てに行く→見た目だけ ×1.00', searched(lookAims, lookHand, aimText), [0, 0.10]],
@@ -305,8 +318,12 @@ export const TYPES = [
   ['1こ目を当てに行く→割る H×0.85', searched(aims, x => aim(x, dividing(0.85)), aimText), null],
   ['1こ目を待って割る H×0.85', waitAndDivide(0.85), null],
   ['1こ目を待って割る H×1.00', waitAndDivide(1), null],
-  ['よく出る数を10こ覚える', memorize(10), null],
-  ['よく出る数を20こ覚える', memorize(20), null],
+  ['よく出る式を10こ、見た目で覚える', memorize(10, look), null],
+  ['よく出る式を20こ、見た目で覚える', memorize(20, look), null],
+  ['よく出る式を40こ、見た目で覚える', memorize(40, look), null],
+  ['よく出る数を10こ、値で覚える（上限・画面に値は出ない）', memorize(10, value), null],
+  ['よく出る数を20こ、値で覚える（上限・画面に値は出ない）', memorize(20, value), null],
+  ['よく出る数を40こ、値で覚える（上限・画面に値は出ない）', memorize(40, value), null],
   ['6けたなら 7→11→13→素数だ！', sixDigits, null],
   ['計算の間に残りが見えたら割る', reckon(true), null],
   ['左から順→見えたら割る', press(s => s.keys, 700, { then: divide }), null],
@@ -314,14 +331,16 @@ export const TYPES = [
   ['7から当てる→割る', press(onKeys([7, 3, 5, 2, 11]), 700, { then: divide }), null],
   ['11から当てる→割る', press(onKeys([11, 3, 7, 13, 5, 2]), 700, { then: divide }), null],
   ['形の印から→割る', press(byShape, 900, { then: divide }), null],
-  ['くくる式の 2回出てくる数だけ割る', twiceShown, null],
+  ['くくる式の 2回出てくる数だけ割る・決まった秒（最初 0.9・次 0.5）', twiceShown, null],
+  ['くくる式の 2回出てくる数だけ割る ×1.00', twiceAt(1), null],
   ['見た目で 2・5だけ分かる→割る', glance([2, 5]), null],
   ['見た目で 2・3・5だけ分かる→割る', glance([2, 3, 5]), null]
 ];
 // 相手ごとに上が変わる線
 const MOVING = {
   oni: { text: '鬼の同じ手をこえない', short: '鬼', top: (rival, strength, hand, duels) => winRate(rival, 'oni', hand, duels) },
-  half: { text: '見ぬく×1.00 の半分まで', short: '半分', top: (rival, strength, hand, duels) => winRate(rival, strength, evenSeer, duels) / 2 }
+  half: { text: '見ぬく×1.00 の半分まで', short: '半分', top: (rival, strength, hand, duels) => winRate(rival, strength, evenSeer, duels) / 2 },
+  grace: { text: '見のがしを使わない同じ人 ＋2ポイントまで', short: '使わない人＋2', top: (rival, strength, hand, duels) => foreseeOnly.measure(rival, strength, duels).rate + 0.02 }
 };
 // 1ますを測る → {rate 勝率, ok 線の中か, line 線の文字, rule さがした順（さがす型だけ）}
 export function measure([, hand, line], rival, strength, duels = DUELS) {
