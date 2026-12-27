@@ -610,7 +610,7 @@ test('難しさ: 絶対神の くりかえしの相手（5・6人目）に、最
 
 test('難しさ: 線のある型は、2つの強さの どの相手でも線の中。押す順をさがす型は時間がかかるので、ここでは1・2人目だけ（全部は speed-kami-rates.mjs）', async () => {
   const { TYPES, measure } = await import('./speed-kami-rates.mjs'), out = [];
-  assert.equal(TYPES.filter(([, , line]) => line).length, 22);
+  assert.equal(TYPES.filter(([, , line]) => line).length, 23);
   for (const type of TYPES) if (type[2]) for (const strength of NEW) for (const rival of type[1].measure ? [0, 1] : RIVALS) {
     const { rate, ok, rule } = measure(type, rival, strength, 400);
     if (!ok) out.push(`${strength} ${rival + 1}人目 ${type[0]} ${rate} ${rule || ''}`);

@@ -269,7 +269,8 @@ const waitAndDivide = k => (s, missed, rng) => (remShown(s) ? quickHand(SPEED.ON
 // わざを知らずに、見えている数をそのまま割る。数がそのまま出ない式（35×22 など）では何もしない。残りは頭で追う。鬼では、ふつうに割る人
 const plainDivide = (s, missed, rng) => (s.kami && s.kami.show.length > 1 ? wait : divide(s, missed, rng));
 // よく出る物を size こだけ、素数の並びごと覚えている。知らない物は押さない
-//   look 画面に出る式の文字で覚える人 ／ value 式の値で覚える人。値は画面に出ないので、「値で」の行は、式を見たとたんに値が分かるとした時の上限（くりかえしは、式の文字が値そのものなので、どちらも同じ）
+//   look 画面に出る式の文字で覚える人 ／ value 式の値で覚える人。絶対神では値が画面に出ないので、「値で」の行は、式を見たとたんに値が分かるとした時の上限（くりかえしは、式の文字が値そのものなので、どちらも同じ）
+//   神では、1こ取られると残りの数が出る。見えた残りを覚えている人は、下の leftovers
 const look = f => SPEED.speedShowText(f.show), value = f => String(f.n);
 const learned = {};
 const memorize = (size, nameOf) => (s, missed, rng) => {
@@ -281,6 +282,40 @@ const memorize = (size, nameOf) => (s, missed, rng) => {
   }
   return learned[id].has(nameOf({ n: s.n, show: s.kami.show })) ? [(s.lastTake ? 700 : 1200) * (0.8 + 0.4 * rng()), rightMove(s)] : wait;
 };
+// 神で、1こ取られた後に出る残りの数を、よく出る方から size こだけ、素数の並びごと覚えている人。知っている残りが見えたら、そこから全部取る。知らない残りでは待つ（絶対神では残りが出ないので、何もしない）
+//   覚える残りは、いちばん小さい素数を取った後の数（相手は小さい素数から取る）。見てから 1.5秒、次から 1.0秒
+const memorizeLeft = size => {
+  const known = {};
+  const listOf = rival => {
+    const sum = {};
+    for (const { n, factors, chance } of SPEED.speedFormulas(rival)) if (keysOf(rival).includes(factors[0])) sum[n / factors[0]] = (sum[n / factors[0]] || 0) + chance;
+    return new Set(top(Object.keys(sum), size, x => sum[x]));
+  };
+  return perFormula(s0 => {
+    const list = known[s0.rival] = known[s0.rival] || listOf(s0.rival);
+    let knows = false, told = 0;
+    return (s, missed, rng) => {
+      const { rem } = SPEED.speedView(s, s.t);
+      if (rem !== null && list.has(String(rem))) knows = true;
+      return knows ? [(told++ ? 1000 : 1500) * (0.8 + 0.4 * rng()), rightMove(s)] : wait;
+    };
+  });
+};
+// 数字のならび方だけを見て押す人。書に出ている印の素数を順に押し、全部で何こか取られたら「素数だ！」と1回だけ言う。1回外したら、その式はやめる
+const LINED = { ABCABC: [[7, 11, 13], 3], ABABAB: [[3, 7, 13], 4], ABAB: [[], 2], ABBA: [[11], 2], AABB: [[11], 2], AAA: [[3], 2] };   // [押す素数, この数だけ取られたら言う]
+const linedUp = perFormula(s0 => {
+  const [marks, declareAt] = LINED[shapeOf(s0)] || [[], Infinity];
+  let i = 0, told = false;
+  return (s, missed, rng) => {
+    const { taken } = s.kami, ms = (taken.length ? 700 : 1200) * (0.8 + 0.4 * rng());
+    if (missed || told) return wait;
+    while (i < marks.length && taken.some(x => x.p === marks[i])) i++;
+    if (i < marks.length) return [ms, move(marks[i++])];
+    if (taken.length < declareAt) return wait;
+    told = true;
+    return [ms, move(DECLARE)];
+  };
+});
 const sixDigits = perFormula(s0 => {
   const list = shapeOf(s0) && s0.n > 99999 ? [...onKeys([7, 11, 13])(s0), DECLARE] : [];
   let i = 0;
@@ -291,7 +326,7 @@ const sixDigits = perFormula(s0 => {
 // 'grace' の行は、はじめは 0〜5% の線だった。引き直したわけ:
 //   この行の役目は「見のがしの間に押すと得をする」抜け道の見張り。でも勝率そのものは、見のがしを使わなくても、直す前（d0311a2）から神の6人目で 5% を少しこえていて（1万戦で 5.4・5.7%）、0〜5% では、抜け道を閉じても外れる
 //   使う時と使わない時の差なら、抜け道だけが見える。1000戦の差は、直す前が +4.3〜+24.7 ポイントで 16ます全部が外れ、直した後（40b35db）は +0.8 まで
-//   式を見ない人の勝率そのものは、1つ上の「場合分けを全部覚える（式は見ない）」の 0〜5% が見張る
+//   式を見ない人の勝率そのものは、「場合分けを全部覚える（式は見ない）」の 0〜5% と、先読みもする人（式を見ない人の、いちばん強い形）の 0〜8% が見張る
 export const TYPES = [
   ['見ぬく×0.85', seer(0.85), [0.85, 1]],
   ['見ぬく×1.00', evenSeer, [0.25, 0.60]],
@@ -310,6 +345,7 @@ export const TYPES = [
   ['決まった順をさがす・ゆっくり', searchedBlind({ pace: 'slow' }), [0, 0.05]],
   ['同じ素数を2回→素数だ！', searched(rival => every(keysOf(rival), [1], [true], [2], [1]), x => blind(x), ruleText), [0, 0.05]],
   ['場合分けを全部覚える（式は見ない）', memorizeAll, [0, 0.05]],
+  ['場合分けを全部覚える・先読みも使う（式を見ない人の上限・見のがしは使わない）', foreseeOnly, [0, 0.08]],
   ['場合分けを全部覚える・先読みと見のがしも使う', foreseeAll, 'grace'],
   ['1こ目を待って 2・3・5 以外は素数だ！', waitAndLook, [0, 0.05]],
   ['1こ目を当てに行く→割る H×1.00', searched(aims, x => aim(x, dividing(1)), aimText), 'half'],
@@ -321,9 +357,12 @@ export const TYPES = [
   ['よく出る式を10こ、見た目で覚える', memorize(10, look), null],
   ['よく出る式を20こ、見た目で覚える', memorize(20, look), null],
   ['よく出る式を40こ、見た目で覚える', memorize(40, look), null],
-  ['よく出る数を10こ、値で覚える（上限・画面に値は出ない）', memorize(10, value), null],
-  ['よく出る数を20こ、値で覚える（上限・画面に値は出ない）', memorize(20, value), null],
-  ['よく出る数を40こ、値で覚える（上限・画面に値は出ない）', memorize(40, value), null],
+  ['よく出る数を10こ、値で覚える（式を見たとたんに値が分かる人・上限）', memorize(10, value), null],
+  ['よく出る数を20こ、値で覚える（式を見たとたんに値が分かる人・上限）', memorize(20, value), null],
+  ['よく出る数を40こ、値で覚える（式を見たとたんに値が分かる人・上限）', memorize(40, value), null],
+  ['神で、出た残りの数を20こ覚える', memorizeLeft(20), null],
+  ['神で、出た残りの数を40こ覚える', memorizeLeft(40), null],
+  ['数字のならび方だけ見て押す（abcabc→7・11・13 など）', linedUp, null],
   ['6けたなら 7→11→13→素数だ！', sixDigits, null],
   ['計算の間に残りが見えたら割る', reckon(true), null],
   ['左から順→見えたら割る', press(s => s.keys, 700, { then: divide }), null],
