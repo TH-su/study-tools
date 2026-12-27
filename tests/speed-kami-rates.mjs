@@ -6,6 +6,7 @@
 // 種を決めてあるので、何度回しても同じ表になる。線を1つでも外れたら ✖ を出して終了コード 1。speed-kami.test.js も、ここの型と線を借りる
 // 式も数も見ない「決まった順」は、押す順を直に書かず、相手ごとに毎回さがす（bestBlind）。式の割合を変えると、いちばん強い順も変わるため
 // さがす所: 小さい方から 6つのキー・4手まで × 当たれば同じ素数をもう1回 × 2こか3こ取られたら（または押し切ったら）「素数だ！」× 1回か2回外したらやめる。17 以上のキーから始める順・5手以上・「とめる」での引き直しは、さがしていない
+// 「1こ目を当てに行く」型の順も毎回さがす（全部のキーから 1手か2手）。3手以上の順は、さがしていない
 // 「線なし」の型は、数字を見るだけ。ここに無い遊び方と、実機の手ざわりは、この表では分からない
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -36,13 +37,15 @@ const perFormula = make => {
   };
 };
 // 見ぬく人: 式を見て、割れる素数が全部分かる。考える時間も次の手も、相手の k 倍の時間（おてつきなし）
-const seer = k => perFormula((s0, rng0) => {
-  const ready = s0.t + SPEED.speedThinkMs(s0.rival, s0.kami.kind) * k * wobble(rng0);
+// floor は、最初の手がこの ms より速くならない人（式を読んで見ぬくのに、人ならかかる時間。相手の時間に合わせて速くなるだけの型では、人に無理な速さの相手を見つけられない）
+const seer = (k, floor = 0) => perFormula((s0, rng0) => {
+  const ready = s0.t + Math.max(floor, Math.max(floor, SPEED.speedThinkMs(s0.rival, s0.kami.kind) * k) * wobble(rng0));
   return (s, missed, rng) => {
     if (remShown(s)) return [SPEED.ONI_BASE[s.rival] * k * weightOf(s.rem) * wobble(rng), rightMove(s)];
     return [Math.max(fromNow(s, ready), s.lastTake ? SPEED.ZETTAI_NEXT[s.rival] * k * wobble(rng) : 0), rightMove(s)];
   };
 });
+const evenSeer = seer(1);
 // 計算する人: 12〜20秒かけて式を数にしてから割る。peek は、待つうちに残りの数が見えたら、すぐ割り始める人
 const reckon = peek => perFormula((s0, rng0) => {
   const ready = s0.t + 12000 + 8000 * rng0();
@@ -64,11 +67,27 @@ const press = (listOf, ms, { stick = false, then = null } = {}) => perFormula(s0
 const onKeys = list => s => list.filter(p => s.keys.includes(p));
 // 相手が取った直後に押す人
 const afterCpu = (low, high, pick) => (s, missed, rng) => (s.lastTake && s.lastTake.who === 'cpu' ? [low + (high - low) * rng(), move(pick(s))] : wait);
-// 見れば分かる素数（下の1けた・各位の和）だけは式のまま分かって 1.2秒で押し、ほかは待つ。残りが見えたら割る
+// 式の見た目だけで、素数 p で何回割れると言えるか（くくる・二乗の差の わざは使わない）
+//   かけ算は2つの数を別々に、くくる式は「2回出てくる数」と「かける数の両方」を見る。二乗の式は、下の1けたから 2 と 5 だけ。くりかえしは見えている数そのまま
+const timesIn = (n, p) => (n % p === 0 ? 1 + timesIn(n / p, p) : 0);
+const inSight = ({ show, kind }, n, p) => {
+  const [a, b, , c] = show.filter(x => x.t === 'num').map(x => timesIn(x.v, p));
+  if (kind === 'product') return a + b;
+  if (kind === 'bundle') return a + Math.min(b, c);
+  if (kind === 'sq1' || kind === 'sqdiff') return p === 3 || n % p ? 0 : p === 2 ? 2 : 1;   // 二乗の差が 2 で割れれば、必ず2回割れる
+  return a;
+};
+// 見れば分かる素数（下の1けた・各位の和）だけは式の見た目で分かって 1.2秒で押し、ほかは待つ。残りが見えたら割る
 const glance = list => (s, missed, rng) => {
   if (remShown(s)) return divide(s, missed, rng);
-  const p = list.find(k => s.rem % k === 0);
+  const p = list.find(k => inSight(s.kami, s.n, k) > s.kami.taken.filter(x => x.p === k).length);
   return p ? [1200 * wobble(rng), move(p)] : wait;
+};
+// くくる式で「2回出てくる数」だけを割る人（くくらない）
+const twiceShown = (s, missed, rng) => {
+  if (s.kami.kind !== 'bundle') return wait;
+  const x = s.kami.taken.reduce((n, { p }) => (n % p === 0 ? n / p : n), s.kami.show[0].v), p = s.keys.find(k => x % k === 0);
+  return p ? [(s.lastTake ? 500 : 900) * (0.8 + 0.4 * rng()), move(p)] : wait;
 };
 // くりかえしの形だけ見分けて、その形で必ず割れる素数から押し、後は当てずっぽう。残りが見えたら割る
 const MARKS = { AAA: [3], ABAB: [], ABBA: [11], AABB: [11], ABCABC: [7, 11, 13], ABABAB: [3, 7, 13] };
@@ -109,16 +128,49 @@ function candidates(rival, strength, opts) {
   const found = new Map(list.map(x => [x, duelStats(rival, strength, blind(x, opts), 20, SEARCH_SEED)]));
   return [...new Set([...list.filter(x => x.order.length === 1), ...top(list, 120, x => found.get(x).edge), ...top(list, 60, x => found.get(x).won)])];
 }
-const keysOf = rival => CORE.pfKeysFor(SPEED.RIVALS[rival].dMax);
+const keysOf = rival => SPEED.speedInit({ mode: 'vs', rival, strength: 'kami', seed: 1 }).keys;   // 本物の対戦に並ぶキー
 const ruleText = ({ order, stick, after, stop }) => order.join('→') + (stick ? '・当たれば2度' : '') + (after === 'end' ? '・最後に素数だ' : after ? `・${after}こで素数だ` : '') + (stop < 9 ? `・${stop}回外したらやめる` : '');
-// さがす型。measure(相手, 強さ, 回数) → {rate, rule いちばん勝率の高かった順}
-const searched = (listOf, opts) => ({
+// さがす型。listOf(相手, 強さ) は候補の並び、handOf(候補) はその手。measure(相手, 強さ, 回数) → {rate, rule いちばん勝率の高かった順}
+const searched = (listOf, handOf, textOf) => ({
   measure(rival, strength, duels) {
-    const won = n => x => duelStats(rival, strength, blind(x, opts), n, SEARCH_SEED + 1000).won;
-    const last = top(top(listOf(rival, strength, opts), 20, won(200)), 5, won(1000)).map(x => ({ rate: winRate(rival, strength, blind(x, opts), duels), rule: ruleText(x) }));
+    const won = n => x => duelStats(rival, strength, handOf(x), n, SEARCH_SEED + 1000).won;
+    const last = top(top(listOf(rival, strength), 20, won(200)), 5, won(1000)).map(x => ({ rate: winRate(rival, strength, handOf(x), duels), rule: textOf(x) }));
     return last.reduce((a, b) => (b.rate > a.rate ? b : a));   // 残った 5つの、いちばん高い数字を出す（1つだけ測ると、低く出ることがある）
   }
 });
+const searchedBlind = opts => searched((rival, strength) => candidates(rival, strength, opts), x => blind(x, opts), ruleText);
+
+/* ---------- 神で、1こ目を式を見ずに当てに行き、残りの数を見えるようにする人 ---------- */
+// order を順に押し（stop 回外したらやめる）、残りが見えたら rest の手に変わる。rest(式が出た時の様子) → 手
+const aim = ({ order, stop }, rest) => perFormula(s0 => {
+  const then = rest(s0);
+  let i = 0;
+  return (s, missed, rng) => {
+    if (remShown(s)) return then(s, missed, rng);
+    return missed < stop && i < order.length ? [PACES.fast[i ? 1 : 0] * (0.8 + 0.4 * rng()), move(order[i++])] : wait;
+  };
+});
+const aims = rival => [{ order: [], stop: 9 }, ...orders(keysOf(rival), 1).map(order => ({ order, stop: 9 })), ...orders(keysOf(rival), 2).flatMap(order => [1, 9].map(stop => ({ order, stop })))];
+const aimText = ({ order, stop, cap, seven }) => (order.join('→') || '待つ') + (stop < 9 ? `・${stop}回外したらやめる` : '') + (cap > 0 ? `・${cap === Infinity ? '全部' : `${cap}以下だけ`}素数だ` : '') + (seven ? '・外れたら7' : '');
+const dividing = k => s0 => quickHand(SPEED.ONI_BASE[s0.rival] * k);
+// わり算をせず、2・3・5 は見た目で押し、どれでもなく cap 以下なら「素数だ！」。seven は、それが外れたら 7 を押す。速さは鬼の人の k 倍
+const looking = (k, { cap, seven }) => () => {
+  let told = null, tried = null;   // 「素数だ！」と言った残り・7 を押した残り。同じ残りでまた聞かれたら、外れたという事
+  return (s, missed, rng) => {
+    const ms = SPEED.ONI_BASE[s.rival] * k * weightOf(s.rem) * wobble(rng), p = [2, 3, 5].find(x => s.rem % x === 0);
+    if (p) return [ms, move(p === s.rem ? DECLARE : p)];
+    if (told === s.rem) { if (!seven || tried === s.rem) return wait; tried = s.rem; return [ms, move(7)]; }
+    if (s.rem > cap) return wait;
+    told = s.rem;
+    return [ms, move(DECLARE)];
+  };
+};
+const lookHand = x => aim(x, looking(1, x));
+const lookAims = (rival, strength) => {
+  if (!SPEED.UPPER[strength].reveals) return aims(rival).map(x => ({ ...x, cap: 0, seven: false }));   // 残りが見えない絶対神では、見えた後の手は使われない
+  const list = aims(rival).flatMap(x => [50, 100, 200, Infinity].flatMap(cap => [false, true].map(seven => ({ ...x, cap, seven }))));
+  return top(list, 100, x => duelStats(rival, strength, lookHand(x), 40, SEARCH_SEED).won);
+};
 
 /* ---------- 当たり外れの場合分けを全部覚えた人（式は見ない） ---------- */
 // 相手に出る式の割合を全部知っていて、取られた素数・自分のおてつき・「相手は小さい素数から取る」事から、残りの見こみを毎回計算し、いちばん当たりやすい手を押す。
@@ -133,15 +185,14 @@ function factorChances(rival) {
   return chances[rival];
 }
 const hits = (left, p) => (p === DECLARE ? left.length === 1 : left.includes(p));
+// 1つの出来事（who が取った・自分が外した 'miss'）の後の見こみ
+const after = (maybe, who, p) => (who === 'miss' ? maybe.filter(x => !hits(x.left, p)) : maybe.filter(x => x.left.length > 1 && (who === 'cpu' ? x.left[0] === p : x.left.includes(p)))
+  .map(x => { const at = x.left.indexOf(p); return { left: x.left.filter((_, i) => i !== at), chance: x.chance }; }));
 const memory = least => perFormula(s0 => {
   let maybe = factorChances(s0.rival), read = 0, seenMiss = 0, mine = null;
   return (s, missed, rng) => {
-    if (missed > seenMiss) { seenMiss = missed; maybe = maybe.filter(x => !hits(x.left, mine)); }
-    for (; read < s.kami.taken.length; read++) {
-      const { p, who } = s.kami.taken[read];
-      maybe = maybe.filter(x => x.left.length > 1 && (who === 'cpu' ? x.left[0] === p : x.left.includes(p)))
-        .map(x => { const at = x.left.indexOf(p); return { left: x.left.filter((_, i) => i !== at), chance: x.chance }; });
-    }
+    if (missed > seenMiss) { seenMiss = missed; maybe = after(maybe, 'miss', mine); }
+    for (; read < s.kami.taken.length; read++) maybe = after(maybe, s.kami.taken[read].who, s.kami.taken[read].p);
     const all = maybe.reduce((sum, x) => sum + x.chance, 0);
     let best = 0;
     for (const p of [...s.keys, DECLARE]) {
@@ -154,6 +205,51 @@ const memory = least => perFormula(s0 => {
 const memorizeAll = {
   measure: (rival, strength, duels) => [0.4, 0.5, 0.6, 0.7].map(least => ({ rate: winRate(rival, strength, memory(least), duels), rule: `見こみ${least * 100}%から押す` })).reduce((a, b) => (b.rate > a.rate ? b : a))
 };
+
+// 上の人に、先読み（外した後・当てた後の手まで数える）・点の差・見のがしを足した、いちばん強い形
+//   cost おてつき1回の重さ（zero は、自分が 0こで減る物が無い時。延長は 0.1） ／ rest 押さずに待つと相手に渡る残りを、1こいくつの損と数えるか
+const LEAST = 0.25, WIDTH = 4;                                                   // 見こみがこれより低い手は数えない・1つの所で先を読む手の数
+const chanceSum = maybe => maybe.reduce((sum, x) => sum + x.chance, 0);
+function bestHand(node, keys, cost, rest, depth) {
+  const id = `${cost}/${rest}/${depth}`;
+  if (node.best[id]) return node.best[id];
+  const all = chanceSum(node.maybe);
+  if (!(all > 0)) return [0, null];
+  let best = [-rest * node.maybe.reduce((sum, x) => sum + x.chance * x.left.length, 0) / all, null];
+  if (depth > 0) {
+    const list = [...keys, DECLARE].map(p => [p, chanceSum(node.maybe.filter(x => hits(x.left, p))) / all]).filter(x => x[1] >= LEAST).sort((a, b) => b[1] - a[1]).slice(0, WIDTH);
+    for (const [p, chance] of list) {
+      const hit = 1 + (p === DECLARE ? 0 : bestHand(nextNode(node, 'me', p), keys, cost, rest, depth - 1)[0]);
+      const miss = chance < 1 ? bestHand(nextNode(node, 'miss', p), keys, cost, rest, depth - 1)[0] - cost : 0;
+      const value = chance * hit + (1 - chance) * miss;
+      if (value > best[0] + 1e-9) best = [value, p];
+    }
+  }
+  return (node.best[id] = best);
+}
+const newNode = maybe => ({ maybe, best: {}, next: {} });
+const nextNode = (node, who, p) => (node.next[who + p] = node.next[who + p] || newNode(after(node.maybe, who, p)));
+const roots = {};
+const foresee = ({ zero, cost, rest }) => perFormula(s0 => {
+  let node = roots[s0.rival] = roots[s0.rival] || newNode(factorChances(s0.rival)), read = 0, seenMiss = 0, mine = null;
+  return (s, missed, rng) => {
+    if (missed > seenMiss) { seenMiss = missed; node = nextNode(node, 'miss', mine); }
+    for (; read < s.kami.taken.length; read++) node = nextNode(node, s.kami.taken[read].who, s.kami.taken[read].p);
+    mine = bestHand(node, s.keys, s.overtime ? 0.1 : s.points.me === 0 ? zero : cost, rest, s.rival > 5 ? 4 : 6)[1];
+    return mine === null ? wait : [PACES.fast[s.kami.taken.length || missed ? 1 : 0] * (0.8 + 0.4 * rng()), move(mine)];
+  };
+});
+// 相手が取った直後の、見のがしの間に、同じ素数を1回だけ押してみる（外れても罰なし）。自分が休みの間は、間に合わないので押さない
+const withGrace = hand => perFormula(() => {
+  let used = 0;
+  return (s, missed, rng) => {
+    const { taken } = s.kami, last = taken[taken.length - 1];
+    if (last && last.who === 'cpu' && used !== taken.length && s.freeAt.me <= s.t && s.keys.includes(last.p)) { used = taken.length; return [120 + 100 * rng(), move(last.p), true]; }
+    return hand(s, missed, rng);
+  };
+});
+const foresights = () => [1, 1.5, 2, 3].flatMap(zero => [1.5, 2, 3, 4].filter(cost => cost >= zero).flatMap(cost => [0, 0.5, 1].map(rest => ({ zero, cost, rest }))));
+const foreseeAll = searched(foresights, x => withGrace(foresee(x)), ({ zero, cost, rest }) => `おてつき${zero}／${cost}・残り${rest}`);
 
 /* ---------- 半分だけ分かる型・わざを知らない型 ---------- */
 // 神で、相手の1こ目を待ち、出た残りが 2・3・5 で割れなければ「素数だ！」
@@ -182,11 +278,12 @@ const sixDigits = perFormula(s0 => {
   return (s, missed, rng) => (missed || i >= list.length ? wait : [(i ? 500 : 700) * (0.8 + 0.4 * rng()), move(list[i++])]);
 });
 
-// [名前, 手（さがす型は {measure}）, 線]。線は [下, 上] ／ null（線なし）／ 'oni'（同じ手の、鬼での勝率をこえない）
+// [名前, 手（さがす型は {measure}）, 線]。線は [下, 上] ／ null（線なし）／ 'oni'（同じ手の、鬼での勝率をこえない）／ 'half'（同じ相手の「見ぬく×1.00」の半分をこえない）
 export const TYPES = [
   ['見ぬく×0.85', seer(0.85), [0.85, 1]],
-  ['見ぬく×1.00', seer(1), [0.25, 0.60]],
+  ['見ぬく×1.00', evenSeer, [0.25, 0.60]],
   ['見ぬく×1.15', seer(1.15), [0, 0.08]],
+  ['見ぬく×0.85・最初の手は2.5秒より速くならない', seer(0.85, 2500), [0.70, 1]],
   ['計算する', reckon(false), [0, 0.05]],
   ['左から順', press(s => [...s.keys, ...s.keys, ...s.keys], 700), [0, 0.05]],
   ['左から順・当たれば2度', press(s => [...s.keys, DECLARE], 700, { stick: true }), [0, 0.05]],
@@ -195,13 +292,17 @@ export const TYPES = [
   ['まねる 0.1〜0.2秒', afterCpu(100, 200, s => s.lastTake.p), [0, 0.05]],
   ['まねる 0.5〜0.7秒', afterCpu(500, 700, s => s.lastTake.p), [0, 0.05]],
   ['素数だ！連打', (s, missed, rng) => (s.lastTake ? [300 + 300 * rng(), move(DECLARE)] : wait), [0, 0.05]],
-  ['決まった順をさがす', searched(candidates, {}), [0, 0.05]],
-  ['決まった順をさがす・見のがしも', searched(candidates, { grace: true }), [0, 0.05]],
-  ['決まった順をさがす・ゆっくり', searched(candidates, { pace: 'slow' }), [0, 0.05]],
-  ['同じ素数を2回→素数だ！', searched(rival => every(keysOf(rival), [1], [true], [2], [1])), [0, 0.05]],
+  ['決まった順をさがす', searchedBlind({}), [0, 0.05]],
+  ['決まった順をさがす・見のがしも', searchedBlind({ grace: true }), [0, 0.05]],
+  ['決まった順をさがす・ゆっくり', searchedBlind({ pace: 'slow' }), [0, 0.05]],
+  ['同じ素数を2回→素数だ！', searched(rival => every(keysOf(rival), [1], [true], [2], [1]), x => blind(x), ruleText), [0, 0.05]],
   ['場合分けを全部覚える（式は見ない）', memorizeAll, [0, 0.05]],
+  ['場合分けを全部覚える・先読みと見のがしも使う', foreseeAll, [0, 0.05]],
   ['1こ目を待って 2・3・5 以外は素数だ！', waitAndLook, [0, 0.05]],
+  ['1こ目を当てに行く→割る H×1.00', searched(aims, x => aim(x, dividing(1)), aimText), 'half'],
+  ['1こ目を当てに行く→見た目だけ ×1.00', searched(lookAims, lookHand, aimText), [0, 0.10]],
   ['見えている数をそのまま割る', plainDivide, 'oni'],
+  ['1こ目を当てに行く→割る H×0.85', searched(aims, x => aim(x, dividing(0.85)), aimText), null],
   ['1こ目を待って割る H×0.85', waitAndDivide(0.85), null],
   ['1こ目を待って割る H×1.00', waitAndDivide(1), null],
   ['よく出る数を10こ覚える', memorize(10), null],
@@ -213,21 +314,27 @@ export const TYPES = [
   ['7から当てる→割る', press(onKeys([7, 3, 5, 2, 11]), 700, { then: divide }), null],
   ['11から当てる→割る', press(onKeys([11, 3, 7, 13, 5, 2]), 700, { then: divide }), null],
   ['形の印から→割る', press(byShape, 900, { then: divide }), null],
-  ['2・5だけ分かる→割る', glance([2, 5]), null],
-  ['2・3・5だけ分かる→割る', glance([2, 3, 5]), null]
+  ['くくる式の 2回出てくる数だけ割る', twiceShown, null],
+  ['見た目で 2・5だけ分かる→割る', glance([2, 5]), null],
+  ['見た目で 2・3・5だけ分かる→割る', glance([2, 3, 5]), null]
 ];
+// 相手ごとに上が変わる線
+const MOVING = {
+  oni: { text: '鬼の同じ手をこえない', short: '鬼', top: (rival, strength, hand, duels) => winRate(rival, 'oni', hand, duels) },
+  half: { text: '見ぬく×1.00 の半分まで', short: '半分', top: (rival, strength, hand, duels) => winRate(rival, strength, evenSeer, duels) / 2 }
+};
 // 1ますを測る → {rate 勝率, ok 線の中か, line 線の文字, rule さがした順（さがす型だけ）}
 export function measure([, hand, line], rival, strength, duels = DUELS) {
   const { rate, rule } = hand.measure ? hand.measure(rival, strength, duels) : { rate: winRate(rival, strength, hand, duels) };
-  const [low, high] = line === 'oni' ? [0, winRate(rival, 'oni', hand, duels)] : line || [0, 1];
-  return { rate, rule, ok: rate >= low && rate <= high, line: line === 'oni' ? `鬼 ${pct(high)}` : '' };
+  const moving = MOVING[line], [low, high] = moving ? [0, moving.top(rival, strength, hand, duels)] : line || [0, 1];
+  return { rate, rule, ok: rate >= low && rate <= high, line: moving ? `${moving.short} ${pct(high)}` : '' };
 }
 
 /* ---------- 出し方 ---------- */
 const NAMES = { kami: '神', zettai: '絶対神' };
 const say = text => process.stdout.write(text + '\n');
 const pct = v => `${(v * 100).toFixed(1)}%`;
-const lineText = line => (line === 'oni' ? '鬼の同じ手をこえない' : line ? line.map(v => Math.round(v * 100)).join('〜') + '%' : '線なし');
+const lineText = line => (MOVING[line] ? MOVING[line].text : line ? line.map(v => Math.round(v * 100)).join('〜') + '%' : '線なし');
 function show(strength, duels, misses) {
   const rivals = SPEED.RIVALS.map((_, i) => i), rules = [];
   say(`\n### ${NAMES[strength]}の勝率（1ます ${duels}戦）\n\n| 型 | 線 | ${rivals.map(i => `${i + 1}人目`).join(' | ')} |\n|---|---|${rivals.map(() => '---').join('|')}|`);
