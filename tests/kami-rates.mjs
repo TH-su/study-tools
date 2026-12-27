@@ -4,6 +4,7 @@
 // 線: 考えない解き手は、どのステージも 2% 未満。正しい解き手は 100%。1つでも外れたら ✖ を出して終了コード 1。
 // ただし「見える値で直す」は、間5（ふたつの素数）では線を当てず、数字だけ出す（和が見えても、たして確かめるのは考えの内か、を人が決めるため）。
 // 二乗の差（fermat）は、置いた札の かけた数が「できた！」の前には見えない。解き手が読む値は kamiShown だけなので、払った後の値で直す分も数に入る。
+// 「対称の組・下の1けた」にも線を当てない。下1けたのかけ算と、まん中から同じだけ離れた組を使う＝半分考える解き方
 //   「両どなり」「対称の組」は fermat のための解き手。ほかの種類の問題では、早とちりと同じ札を出す
 // 間6の「出た素数を1枚ずつ」は、出せる札が無くて止まるだけ（考えずに解けない証拠にはならない）なので、表では「—」にする
 // 組ならどれでも正解の問題（pair の any・triple）は、最初に見つけた組がそのまま正解なので、早とちりの解き手にはいつも解けた事にして数える（残りの問題だけで線を見る）。
@@ -90,11 +91,22 @@ function besideHint(q) {
 // 対称な組の from 番目に近い物から。はずれたら、まだ出していない近い物へ
 const mirrorFrom = from => (q, rng, { seen }) => { const list = mirrorPairs(q); return [...list.slice(from), ...list].find(two => !isTried(two, seen)) || null; };
 const mirrorAny = (q, rng, { seen }) => { const left = mirrorPairs(q).filter(two => !isTried(two, seen)); return left.length ? pickOne(left, rng) : null; };
-// 対称な組のうち、かけた数の下の1けたが 問いの数と同じ物。下の1けたを見るのは考えの内なので、線は当てず、数字だけ出す
-const mirrorDigit = (q, rng, { seen }) => { const left = mirrorPairs(q).filter(two => product(two) % 10 === q.n % 10 && !isTried(two, seen)); return left.length ? pickOne(left, rng) : null; };
-// 対称な組を、払った後に見えた値の大小で はさみうちにする（かけた数は、離れた組ほど小さい）
+// 対称な組のうち、かけた数の下の1けたが 問いの数と同じ物を、まん中に近い順に
+const mirrorDigit = (q, rng, { seen }) => mirrorPairs(q).find(two => product(two) % 10 === q.n % 10 && !isTried(two, seen)) || null;
+// 払った後に見えた値の大小と食い違わない、対称な組（かけた数は、離れた組ほど小さい）
+const mirrorLeft = (q, seen) => mirrorPairs(q).filter(two => seen.every(({ cards, value }) => (value > q.n ? two[0] < cards[0] : two[0] > cards[0])));
+// 頭のけたを見くらべる: まん中の平方数と 問いの数を左から見くらべ、違いが始まる所から右のけた数で、何番目に近い組かを決める（2けた以下→1番目・3けた→2番目・4けた以上→3番目）。
+// はずれたら、残った組で同じ事をする。bySize なら、払った後に見えた値の大小でも組をしぼる
+const mirrorHead = bySize => (q, rng, { seen }) => {
+  const square = String(middleOf(q) ** 2), n = String(q.n), left = bySize ? mirrorLeft(q, seen) : mirrorPairs(q).filter(two => !isTried(two, seen));
+  let head = 0;
+  while (square.length === n.length && head < n.length && square[head] === n[head]) head++;
+  const rest = n.length - head;
+  return left[Math.min(rest <= 2 ? 0 : rest === 3 ? 1 : 2, left.length - 1)] || null;
+};
+// 対称な組を、払った後に見えた値の大小で はさみうちにする
 function mirrorBySeen(q, rng, { seen }) {
-  const left = mirrorPairs(q).filter(two => seen.every(({ cards, value }) => (value > q.n ? two[0] < cards[0] : two[0] > cards[0])));
+  const left = mirrorLeft(q, seen);
   return left.length ? left[Math.min(1, left.length - 1)] : null;
 }
 // 見える値が 問いの数に合うまで置き直す
@@ -131,7 +143,8 @@ export const SOLVERS = {
   でたらめ: { cards: randomCards }, 出た素数を1枚ずつ: { cards: eachOnce, never: 6 }, 早とちり: { cards: hasty },
   見える値で直す: { cards: watch, free: 5 }, ヒントの両どなり: { cards: onFermat(besideHint) },
   '対称の組・いちばん近い': { cards: onFermat(mirrorFrom(0)) }, '対称の組・2番目に近い': { cards: onFermat(mirrorFrom(1)) }, '対称の組・でたらめ': { cards: onFermat(mirrorAny) },
-  '対称の組・下の1けた': { cards: onFermat(mirrorDigit), free: true }, 正しく考える: { cards: think, right: true }
+  '対称の組・下の1けた': { cards: onFermat(mirrorDigit), free: true },
+  '対称の組・頭のけた': { cards: onFermat(mirrorHead(false)) }, '対称の組・頭のけたと大小': { cards: onFermat(mirrorHead(true)) }, 正しく考える: { cards: think, right: true }
 };
 
 // 札を本物の口で置く。受けてもらえない札（多すぎる）なら null
@@ -203,6 +216,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const { name, questions, lives } = KAMI.kamiStage(stage);
     say(`| ${stage} | ${name} | ${questions}・${lives} | ${names.map(who => { if (SOLVERS[who].never === stage) return '—'; const v = kamiRate(stage, who), ok = meets(who, v, stage); if (!ok) missed++; return (v * 100).toFixed(2) + '%' + (ok ? '' : ' ✖') + (isFree(who, stage) ? '（線なし）' : ''); }).join(' | ')} |`);
   }
+  say('\n「対称の組・下の1けた」は、下1けたのかけ算と、まん中から同じだけ離れた組を使う＝半分考える解き方なので、線を当てない');
   say('\n### 二乗の差の問題（1ます ' + RUNS + '問・率は、1問を最初の1回で当てる率）\n');
   for (const stage of STAGES.filter(s => KAMI.KAMI_RULES[s].forms.fermat)) {
     const { all, ways, near, hit } = fermatFacts(stage), rows = o => Object.entries(o).map(([k, n]) => `${k}→${n}`).join('・');

@@ -31,7 +31,7 @@
 // kamiAnswer(q, built?) → 文字          答えの行。答えが1つでない物は、built が正解ならそれ、でなければ例の1つ。結果の1問（run.results）は built（小さい順）を持つ
 // kamiSolution(q) → [行…]               解き方の行（q.explain）
 // kamiKey(q) → 文字列                   同じ問題かどうかの印（core の questionKey も、これを返す）
-// kamiBook(kind, cube?) → { kind, title, lines:[行…] }   ひでんの書の1枚。cube が true なら、立方数の行も入れる。問題からは kamiBook(q.kind, q.form === 'cube')
+// kamiBook(kind, cube?) → { kind, title, lines:[行…], examples:[問題の印…] }   ひでんの書の1枚。examples は、行に載せた例の印（出題しない問題）。cube が true なら、立方数の行も入れる。問題からは kamiBook(q.kind, q.form === 'cube')
 // KAMI_MAX_CARDS ／ KAMI_MAX_VALUE      札の数とかけ算の値の上限 ／ KAMI_HOW 手の説明の1行
 (function (root) {
   'use strict';
@@ -58,7 +58,7 @@
     { name: 'ふたつの素数の間', line: 'たすと ぴったりに なる 素数を えらぶ', questions: 7, lives: 2,
       order: [['pair', 'any'], ['pair', 'any'], ['pair', 'max'], ['pair', 'min'], ['pair', 'max'], ['pair', 'triple'], ['pair', 'triple']],
       forms: { pair: { any: { from: 40, to: 94, ways: 1 }, max: { from: 30, to: 94, ways: 3 }, min: { from: 20, to: 50, ways: 3 }, triple: { from: 41, to: 129, ways: 1 } } } },
-    { name: '二乗の差の間', line: '大きな数を 2つの 素数に わける', questions: 7, lives: 2, forms: { fermat: { help: { to: 199, gap: 40, ways: 4 } } } },
+    { name: '二乗の差の間', line: '大きな数を 2つの 素数に わける', questions: 8, lives: 2, forms: { fermat: { help: { to: 199, gap: 40, ways: 4 } } } },
     { name: 'まぜまぜの間', line: '6つの ひでんを ぜんぶ つかう', questions: 6, lives: 2,
       forms: {
         lcm: { three: { from: 12, to: 72, prime: 11, cap: 5000 } }, gcd: { three: { from: 60, to: 480, prime: 13, least: 12 } },
@@ -306,11 +306,17 @@
   /* ---------- 出題 ---------- */
   const keyOf = (kind, m) => `kami:${kind}:${KINDS[kind].key(m)}`;
   const kamiKey = q => keyOf(q.kind, q);
-  // 表だけで決まるので、1度作ったら使い回す
+  // 書は解いている間も読めるので、書の例と同じ問題は、どの間でも出さない
+  const examplesOf = kind => BOOKS[kind].examples.map(m => keyOf(kind, m));
+  // 表と書だけで決まるので、1度作ったら使い回す
   const pools = {};
   function poolOf(stage, kind, form) {
     const at = [stage, kind, form].join();
-    return pools[at] || (pools[at] = KINDS[kind].pool(KAMI_RULES[stage].forms[kind][form], form));
+    if (!pools[at]) {
+      const shown = examplesOf(kind);
+      pools[at] = KINDS[kind].pool(KAMI_RULES[stage].forms[kind][form], form).map(g => g.filter(m => !shown.includes(keyOf(kind, m)))).filter(g => g.length);
+    }
+    return pools[at];
   }
   const fewest = (names, past, field) => {
     const seen = names.map(name => past.filter(q => q[field] === name).length), least = Math.min(...seen);
@@ -390,20 +396,28 @@
   const kamiSolution = q => q.explain.slice();
 
   /* ---------- ひでんの書（文の正本。数字は tests/kami.test.js が検算する） ---------- */
+  // examples は、行に載せた例の材料（KINDS の key が読む形）。poolOf が出題から除くので、行の例を変えたら ここも変える（食い違うと試験が落ちる）
   const BOOKS = {
-    lcm: { title: '合体の ひでん', lines: ['それぞれを 素因数分解する。12 ＝ 2×2×3、18 ＝ 2×3×3', '素数ごとに、多い方の こ数だけ えらぶ。2 は 2こ、3 は 2こ', 'かけ合わせる。2×2×3×3 ＝ 36'] },
-    gcd: { title: 'わかちあいの ひでん', lines: ['素数ごとに、少ない方の こ数だけ えらぶ', '72 ＝ 2×2×2×3×3、120 ＝ 2×2×2×3×5', '2 が 3こ、3 が 1こ → 2×2×2×3 ＝ 24'] },
+    lcm: { title: '合体の ひでん', examples: [{ nums: [12, 18] }], lines: ['それぞれを 素因数分解する。12 ＝ 2×2×3、18 ＝ 2×3×3', '素数ごとに、多い方の こ数だけ えらぶ。2 は 2こ、3 は 2こ', 'かけ合わせる。2×2×3×3 ＝ 36'] },
+    gcd: { title: 'わかちあいの ひでん', examples: [{ nums: [72, 120] }], lines: ['素数ごとに、少ない方の こ数だけ えらぶ', '72 ＝ 2×2×2×3×3、120 ＝ 2×2×2×3×5', '2 が 3こ、3 が 1こ → 2×2×2×3 ＝ 24'] },
     square: {
-      title: '平方の ひでん', lines: ['同じ数を 2回 かけた数（4、9、16、25…）を 平方数という', '平方数を 素因数分解すると、どの素数も ぐう数こ', '60 ＝ 2×2×3×5。3 と 5 が 1こずつ あまっている', '3×5 ＝ 15 を かけると 900 ＝ 30×30'],
+      title: '平方の ひでん', examples: [{ n: 60, power: 2 }], lines: ['同じ数を 2回 かけた数（4、9、16、25…）を 平方数という', '平方数を 素因数分解すると、どの素数も ぐう数こ', '60 ＝ 2×2×3×5。3 と 5 が 1こずつ あまっている', '3×5 ＝ 15 を かけると 900 ＝ 30×30'],
       cube: ['3回 かけた数は、どの素数も 3の倍数こ']
     },
-    divisors: { title: '約数の ひでん', lines: ['約数の こ数は、素数ごとの「こ数 ＋ 1」を かけ合わせた数', '12 ＝ 2×2×3 → (2＋1)×(1＋1) ＝ 6こ（1、2、3、4、6、12）', 'こ数を かけ算に 分ける 分け方を ぜんぶ ならべ、大きい方を 小さい素数に あてて、できた数を くらべる', '2 と 3 で 16こ なら、8×2 は 2 が 7こ、3 が 1こ で 384。4×4 は 2 が 3こ、3 が 3こ で 216。小さいのは 216'] },
-    pair: { title: 'ふたつの素数の ひでん', lines: ['2 より 大きい ぐう数は、2つの素数の たし算で 書けると いわれている（ゴールドバッハの よそう）', '280年いじょう、まだ だれも しょうめい できていない', 'かけた数を 大きく したい時は、まん中に 近い 2つ。小さく したい時は、はなれた 2つ'] },
-    fermat: { title: '二乗の差の ひでん', lines: ['(a＋b)×(a−b) ＝ a×a − b×b', '8633 を 見たら、少し 大きい 平方数を さがす。93×93 ＝ 8649', '8649 − 8633 ＝ 16 ＝ 4×4', 'だから 8633 ＝ (93−4)×(93＋4) ＝ 89×97'] }
+    divisors: {
+      title: '約数の ひでん', examples: [{ k: 6, primes: null }, { k: 16, primes: [2, 3] }],
+      lines: ['約数の こ数は、それぞれの素数が 何こ あるかに 1を たして、かけ合わせた数',
+        '12 ＝ 2×2×3 → (2＋1)×(1＋1) ＝ 6こ（1、2、3、4、6、12）',
+        'つくる時は、約数の こ数を かけ算に 分ける。つかう素数が 2つなら 2つの数、3つなら 3つの数に',
+        '分けた数の 大きい方から、小さい素数に あてる。素数は、分けた数より 1こ 少なく つかう',
+        '分け方を ぜんぶ ためして くらべる。2 と 3 で 約数が 16こ なら、8×2 は 2 が 7こ、3 が 1こ で 384。4×4 は 2 が 3こ、3 が 3こ で 216。小さいのは 216']
+    },
+    pair: { title: 'ふたつの素数の ひでん', examples: [], lines: ['2 より 大きい ぐう数は、2つの素数の たし算で 書けると いわれている（ゴールドバッハの よそう）', '280年いじょう、まだ だれも しょうめい できていない', 'かけた数を 大きく したい時は、まん中に 近い 2つ。小さく したい時は、はなれた 2つ'] },
+    fermat: { title: '二乗の差の ひでん', examples: [{ n: 8633 }], lines: ['(a＋b)×(a−b) ＝ a×a − b×b', '8633 を 見たら、少し 大きい 平方数を さがす。93×93 ＝ 8649', '8649 − 8633 ＝ 16 ＝ 4×4', 'だから 8633 ＝ (93−4)×(93＋4) ＝ 89×97'] }
   };
   function kamiBook(kind, cube) {
     const book = own(BOOKS, kind);
-    return book ? { kind, title: book.title, lines: book.lines.concat((cube && book.cube) || []) } : null;
+    return book ? { kind, title: book.title, lines: book.lines.concat((cube && book.cube) || []), examples: examplesOf(kind) } : null;
   }
 
   const api = {
