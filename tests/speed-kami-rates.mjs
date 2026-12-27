@@ -120,6 +120,41 @@ const searched = (listOf, opts) => ({
   }
 });
 
+/* ---------- 当たり外れの場合分けを全部覚えた人（式は見ない） ---------- */
+// 相手に出る式の割合を全部知っていて、取られた素数・自分のおてつき・「相手は小さい素数から取る」事から、残りの見こみを毎回計算し、いちばん当たりやすい手を押す。
+// その手の当たる見こみが least に届かない時は待つ。式を見ない人は、これより上手にはほぼ なれない（おてつきの重さや点の差で押し方を変える事と、押す速さを変える事は入っていない）
+const chances = {};
+function factorChances(rival) {
+  if (!chances[rival]) {
+    const sum = {};
+    for (const f of SPEED.speedFormulas(rival)) sum[f.factors.join()] = (sum[f.factors.join()] || 0) + f.chance;
+    chances[rival] = Object.entries(sum).map(([text, chance]) => ({ left: text.split(',').map(Number), chance }));
+  }
+  return chances[rival];
+}
+const hits = (left, p) => (p === DECLARE ? left.length === 1 : left.includes(p));
+const memory = least => perFormula(s0 => {
+  let maybe = factorChances(s0.rival), read = 0, seenMiss = 0, mine = null;
+  return (s, missed, rng) => {
+    if (missed > seenMiss) { seenMiss = missed; maybe = maybe.filter(x => !hits(x.left, mine)); }
+    for (; read < s.kami.taken.length; read++) {
+      const { p, who } = s.kami.taken[read];
+      maybe = maybe.filter(x => x.left.length > 1 && (who === 'cpu' ? x.left[0] === p : x.left.includes(p)))
+        .map(x => { const at = x.left.indexOf(p); return { left: x.left.filter((_, i) => i !== at), chance: x.chance }; });
+    }
+    const all = maybe.reduce((sum, x) => sum + x.chance, 0);
+    let best = 0;
+    for (const p of [...s.keys, DECLARE]) {
+      const chance = maybe.reduce((sum, x) => sum + (hits(x.left, p) ? x.chance : 0), 0) / all;
+      if (chance > best + 1e-12) { best = chance; mine = p; }
+    }
+    return best >= least ? [PACES.fast[s.kami.taken.length || missed ? 1 : 0] * (0.8 + 0.4 * rng()), move(mine)] : wait;
+  };
+});
+const memorizeAll = {
+  measure: (rival, strength, duels) => [0.4, 0.5, 0.6, 0.7].map(least => ({ rate: winRate(rival, strength, memory(least), duels), rule: `見こみ${least * 100}%から押す` })).reduce((a, b) => (b.rate > a.rate ? b : a))
+};
+
 /* ---------- 半分だけ分かる型・わざを知らない型 ---------- */
 // 神で、相手の1こ目を待ち、出た残りが 2・3・5 で割れなければ「素数だ！」
 const waitAndLook = (s, missed, rng) => {
@@ -164,6 +199,7 @@ export const TYPES = [
   ['決まった順をさがす・見のがしも', searched(candidates, { grace: true }), [0, 0.05]],
   ['決まった順をさがす・ゆっくり', searched(candidates, { pace: 'slow' }), [0, 0.05]],
   ['同じ素数を2回→素数だ！', searched(rival => every(keysOf(rival), [1], [true], [2], [1])), [0, 0.05]],
+  ['場合分けを全部覚える（式は見ない）', memorizeAll, [0, 0.05]],
   ['1こ目を待って 2・3・5 以外は素数だ！', waitAndLook, [0, 0.05]],
   ['見えている数をそのまま割る', plainDivide, 'oni'],
   ['1こ目を待って割る H×0.85', waitAndDivide(0.85), null],

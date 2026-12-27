@@ -171,10 +171,11 @@ test('式: 出る式の全部が、設計の決まりを守る（値・素数の
 //   kinds 種類 ／ sizes かけらが 3・4・5・6こ。3この割合が、2こ取られた後の「素数だ！」が当たる率になる
 //   hit その素数で割れる式の上限 ／ again その素数で割れる式のうち、もう1回割れる物の上限。[2, 3, 5, 7以上] の順
 // 1人目だけは、どの式もキー（2・3・5・7）の素数を2つくらい含むので、ほかの相手の上限（2・5 は 35、ほかは 48）を守れない。7 を多くするのは、
-// 「7 が残っているか」を見ないと「素数だ！」で外れるようにするため。3・4人目の 2 の again は、二乗の差が 2 で割れれば必ず2回割れるので 100
+// 「7 が残っているか」を見ないと「素数だ！」で外れるようにするため。キーが 4つだけだと、当たり外れの場合分けを全部覚えた人（式は見ない）が
+// 勝ちやすく、7 が 75% の組では 7% まで上がったので、その人も線（5%）の内に入る組にした。3・4人目の 2 の again は、二乗の差が 2 で割れれば必ず2回割れるので 100
 const MIX = { kinds: { product: 100 / 6, bundle: 100 / 6, sq1: 100 / 6, sqdiff: 100 / 6, repeat: 100 / 6, repeat6: 100 / 6 }, sizes: [50, 35, 12, 3], hit: [20, 36, 20, 36], again: [30, 30, 30, 30] };
 const DESIGN = [
-  { kinds: { product: 100 }, sizes: [40, 35, 20, 5], hit: [50, 52, 45, 75], again: [22, 22, 22, 45] },
+  { kinds: { product: 100 }, sizes: [40, 35, 20, 5], hit: [50, 55, 50, 80], again: [25, 25, 25, 50] },
   { kinds: { bundle: 100 }, sizes: [50, 35, 12, 3], hit: [35, 48, 35, 48], again: [35, 35, 35, 35] },
   { kinds: { sq1: 40, sqdiff: 60 }, sizes: [50, 35, 12, 3], hit: [25, 42, 25, 42], again: [100, 30, 30, 30] },
   { kinds: { sq1: 20, sqdiff: 80 }, sizes: [50, 35, 12, 3], hit: [25, 40, 25, 40], again: [100, 30, 30, 30] },
@@ -568,7 +569,7 @@ test('経験値: 勝った時は、ふつうの式の 2倍（神）・2.5倍（�
 
 test('難しさ: 線のある型は、2つの強さの どの相手でも線の中。押す順をさがす型は時間がかかるので、ここでは1・2人目だけ（全部は speed-kami-rates.mjs）', async () => {
   const { TYPES, measure } = await import('./speed-kami-rates.mjs'), out = [];
-  assert.equal(TYPES.filter(([, , line]) => line).length, 17);
+  assert.equal(TYPES.filter(([, , line]) => line).length, 18);
   for (const type of TYPES) if (type[2]) for (const strength of NEW) for (const rival of type[1].measure ? [0, 1] : RIVALS) {
     const { rate, ok, rule } = measure(type, rival, strength, 400);
     if (!ok) out.push(`${strength} ${rival + 1}人目 ${type[0]} ${rate} ${rule || ''}`);

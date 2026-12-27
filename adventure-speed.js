@@ -318,11 +318,12 @@
   //     （2 と 5 は、下の1けたを見るだけで分かるので少なくする。二乗の差は、2 で割れれば必ず2回割れるので、その 2 の again だけは守れない）
   //   tail どの式にも、キーに無い素数を1つ入れる
   // 1人目はキーが 4つしか無く、どの式もキーの素数を2つくらい含むので、割れる率はほかの相手と同じ所まで下げられない。
-  // かわりに、同じ素数が続くことと、2こ目で終わりになることを減らし、7 を多くする（7 が残っているかを見ないと「素数だ！」で外れる）
+  // かわりに、同じ素数が続くことと、2こ目で終わりになることを減らし、7 を多くする（7 が残っているかを見ないと「素数だ！」で外れる）。
+  // この組にすると、当たり外れの場合分けを全部覚えた人（式は見ない）でも、勝率が 5% をこえない
   const SIZES = { 3: 0.5, 4: 0.35, 5: 0.12, 6: 0.03 };
   const MIXED = { sizes: SIZES, hit: { 2: 0.2, 5: 0.2, rest: 0.36 }, again: { rest: 0.3 }, kinds: { product: 1, bundle: 1, sq1: 1, sqdiff: 1, 'repeat/AAA': 0.1, 'repeat/ABAB': 0.5, 'repeat/ABBA': 0.4, 'repeat6/ABCABC': 0.8, 'repeat6/ABABAB': 0.2 } };
   const FORMULAS = [
-    { sizes: { 3: 0.4, 4: 0.35, 5: 0.2, 6: 0.05 }, hit: { 2: 0.5, 3: 0.52, 5: 0.45, 7: 0.75 }, again: { 7: 0.45, rest: 0.22 }, tail: true, kinds: { product: 1 } },
+    { sizes: { 3: 0.4, 4: 0.35, 5: 0.2, 6: 0.05 }, hit: { 2: 0.5, 3: 0.55, 5: 0.5, 7: 0.8 }, again: { 7: 0.5, rest: 0.25 }, tail: true, kinds: { product: 1 } },
     { sizes: SIZES, hit: { 2: 0.35, 5: 0.35, rest: 0.48 }, again: { rest: 0.35 }, kinds: { bundle: 1 } },
     { sizes: SIZES, hit: { 2: 0.25, 5: 0.25, rest: 0.42 }, again: { rest: 0.3 }, kinds: { sq1: 0.4, sqdiff: 0.6 } },
     { sizes: SIZES, hit: { 2: 0.25, 5: 0.25, rest: 0.4 }, again: { rest: 0.3 }, kinds: { sqdiff: 0.8, sq1: 0.2 } },
