@@ -70,7 +70,7 @@
 //       いのち・★・届かない時の決まりは鬼と同じ。おまけは鬼の1.5倍。リベンジにも図鑑（items.primes）にも残さず、キラは出ない。
 //       run.q は kamiQuestion の q、run.play は kamiStart の様子。結果の1問は built（置いた札・小さい順）も持つ
 //     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: 問題数と、森の段・要る いっぱつ（1〜6面）はハードと同じ。ほかの国は、2つ上の面の段の問題（LAP2_STEP_UP）で、全部いっぱつが要る（LAP2_ALL_FIRST）。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
-//       blind 割った後の数を見せない ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
+//       blind 割った後の数を見せない（同じ素数を2回以上使う数だけを出す。genRepeat） ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
 //       once の面（7・8面）は、表 LAP2_SPARE の数まで落としてよく、こえたら その場で終わる（needFirst は 問題数 − その数）。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
 //   stageRule({ mode:'stage'|'ura'|'oni'|'kami'|'lap2', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数。しばりのある面だけ binds（{blind:true, …}）も持つ
 //   missLimit(run) → 今の問題で、この回数まちがえたら解き方を見せる ／ missesLeft(run) → あと何回まちがえられるか ／ solvedByOf(run) → 今の問題の solvedBy
@@ -211,6 +211,16 @@
         ? `${keys.slice(0, 3).join('・')}…と、小さい じゅんに たしかめよう。どのキーでも われなければ 素数だよ`
         : divideHint(smallestFactor(n), n)
     };
+  }
+  // 裏の森の出題: その段の数のうち、同じ素数を2回以上使う数だけ。どの素数も1回だけの数は、割った後の数を覚えなくても、割れる素数を1回ずつ押すだけで解ける。
+  // 12＝2×2×3 のように1つだけ多い数も、1回ずつ押すと素数（2）が残って解けてしまうので、その割合を LAP2_EASY に決める（全部は外さない。「残りはいつも合成数」と分かると手がかりになり、小さい段の数の種類も足りなくなる）
+  const LAP2_EASY = 0.3;
+  function genRepeat(d, rng) {
+    const easy = rng() < LAP2_EASY;
+    for (;;) {   // どの段でも、10回に1回より多く当たる
+      const q = genPf(d, rng), left = q.n / [...new Set(q.factors)].reduce((a, b) => a * b, 1);   // どの素数も1回ずつ割った残り
+      if (left > 1 && isPrime(left) === easy) return q;
+    }
   }
   function pfFromRef(ref) {
     const d = clampD(ref.d);
@@ -677,6 +687,7 @@
     if (!LANDS.includes(land)) throw new Error(`知らない国です: ${land}`);
     return drawFresh(() => MAKERS[land](clampD(d), rng, ctx), ctx);
   }
+  const genRepeatQuestion = (d, rng, ctx) => drawFresh(() => genRepeat(clampD(d), rng), ctx);
   function genOniQuestion(stage, rng, ctx) {
     if (!ONI_RULES[stage]) throw new Error(`鬼ハードに無いステージです: ${stage}`);
     return drawFresh(() => genOni(stage, rng), ctx);
@@ -981,7 +992,7 @@
     if (run.mode === 'oni') return genOniQuestion(run.stage, rng, more);
     if (run.mode === 'kami') return kamiPart().kamiQuestion(run.stage, rng, { recent, past: run.results.map(r => r.q) });
     const [land, d] = nextLandAndD(run, rng, ctx), { plainArt, binds } = planOf(run);
-    return Object.assign({}, genQuestion(land, d, rng, more), land === 'pf' && plainArt ? { hints: false } : null, binds);
+    return Object.assign({}, binds.blind ? genRepeatQuestion(d, rng, more) : genQuestion(land, d, rng, more), land === 'pf' && plainArt ? { hints: false } : null, binds);
   }
   function runNextQuestion(run, rng, ctx) {
     if (run.q || isDone(run)) return run;

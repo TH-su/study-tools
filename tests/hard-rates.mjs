@@ -90,7 +90,8 @@ export function mashRate(stage, way, gap, runs = RUNS) {
   }
   return cleared / runs;
 }
-export const MASH_LINE = 0.02;   // 7面・ボスで、はずれるまで連打する解き手の上。反応を手がかりにする連打は、1回ずつの解き手より得をしない事が線
+export const MASH_HANDS = [['miss', 200, 'はずれるまで連打 200ms'], ['miss', 900, '同 900ms'], ['silent', 200, '反応が無ければ次へ 200ms'], ['once', 900, '1回ずつ 900ms']];
+export const mashLine = stage => (stage >= 7 ? 0.02 : 0.05);   // どの解き手も、クリア率はこれ未満
 // 鬼の線 [下, 上]（じょうずの遊び手）
 export const ONI_LINES = stage => (stage <= 3 ? [0.30, 0.60] : stage <= 6 ? [0.10, 0.30] : stage === 7 ? [0, 0.15] : [0, 0.05]);
 
@@ -126,9 +127,10 @@ function forest() {
     }))];
   });
   table(`素因数の森のクリア率（1ます ${RUNS}回）`, ['ステージ', ...modes.flatMap(([, label]) => names.map(name => `${label}・${name}`))], rows);
-  table('森の裏の、残りを覚えない解き手のクリア率', ['ステージ', 'はずれるまで連打 200ms', '同 900ms', '反応が無ければ次へ 200ms', '1回ずつ 900ms'], STAGES.map(stage => {
-    const [quick, slow, silent, once] = [['miss', 200], ['miss', 900], ['silent', 200], ['once', 900]].map(([way, gap]) => mashRate(stage, way, gap));
-    return [stageName(stage), pct(quick) + check(stage < 7 || quick < MASH_LINE, `はずれるまで連打 ${stageName(stage)} ${pct(quick)}`), pct(slow), pct(silent) + check(silent <= once, `連打の得 ${stageName(stage)} ${pct(silent)}・1回ずつ ${pct(once)}`), pct(once)];
+  table('森の裏の、残りを覚えない解き手のクリア率', ['ステージ', ...MASH_HANDS.map(([, , label]) => label)], STAGES.map(stage => {
+    const rate = MASH_HANDS.map(([way, gap]) => mashRate(stage, way, gap)), [, , silent, once] = rate;
+    if (silent > once) misses.push(`連打の得 ${stageName(stage)} ${pct(silent)}・1回ずつ ${pct(once)}`);
+    return [stageName(stage), ...rate.map((v, i) => pct(v) + check(v < mashLine(stage), `残りを覚えない解き手 ${stageName(stage)} ${MASH_HANDS[i][2]} ${pct(v)}`))];
   }));
 }
 

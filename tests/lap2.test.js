@@ -233,11 +233,12 @@ test('決まり: 問題数はハードと同じ。森のほかは、2つ上の�
   for (const bad of [['x', 1], ['pf', 9], ['pf', 0]]) assert.equal(rule('lap2', ...bad), null);
 });
 
-test('問題: 森は、同じ種ならハードと同じ問題で、しばりの印だけが付く。ほかの国は、2つ上の面のハードの問題（7面・ボスは いちばん上の段）。先出しのヒントは無い', () => {
+test('問題: 森は、ハードと同じ段の問題（数の決まりは下の「同じ素数を2回以上」の試験）。ほかの国は、2つ上の面のハードの問題（7面・ボスは いちばん上の段）。先出しのヒントは無い', () => {
   for (const land of LANDS) for (const stage of STAGES) for (let seed = 1; seed <= 20; seed++) {
     const make = (mode, at) => CORE.runNextQuestion(CORE.startRun({ mode, land, stage: at }), CORE.makeRng(seed), CTX), lap = make('lap2', stage);
     const { blind, nolist, nohint, once, ...q } = lap.q;
-    if (land === 'pf' || stage <= 6) assert.deepEqual(q, make('ura', land === 'pf' ? stage : stage + 2).q, land + stage);
+    if (land === 'pf') assert.deepEqual([Object.keys(q), q.hints, q.keys, rule('ura', land, stage).ds.includes(q.d)], [Object.keys(make('ura', stage).q), false, CORE.pfKeysFor(q.d), true], land + stage);
+    else if (stage <= 6) assert.deepEqual(q, make('ura', stage + 2).q, land + stage);
     else assert.equal(q.d, CORE.RULES.D_MAX, land + stage);
     assert.deepEqual(Object.entries({ blind, nolist, nohint, once }).filter(([, v]) => v !== undefined).map(([k, v]) => (v === true ? k : `${k}=${v}`)).sort().join('+'), bindsOf(land, stage));
     assert.equal(lap.eased, false);
@@ -276,13 +277,31 @@ test('森: 同じキーを 300ms 以内にもう一度押した手は、割れ�
   assert.deepEqual(CORE.pfAct({ ...q, n: 4 }, said.st, { type: 'declare', t: 1200 }), { st: said.st, result: 'ignored', hint: '' });
 });
 
-test('森: 連打しても得をしない。はずれるまで連打する解き手は 7面とボスをクリアできず、反応を手がかりにする連打は、どの素数も1回だけ押す解き手と同じ率', async t => {
-  const { mashRate, MASH_LINE } = await import('./hard-rates.mjs');
+test('森: 残りを覚えない解き手は、どの面もクリアできない（はずれるまで連打・反応を手がかりにする連打・どの素数も1回ずつ）。連打の得も無い', async t => {
+  const { mashRate, MASH_HANDS, mashLine } = await import('./hard-rates.mjs');
   for (const stage of STAGES) {
-    const [quick, slow, silent, once] = [['miss', 200], ['miss', 900], ['silent', 200], ['once', 900]].map(([way, gap]) => mashRate(stage, way, gap, 400));
-    t.diagnostic(`${stage}面: はずれるまで連打 ${quick}・900ms ${slow}・反応が無ければ次へ ${silent}・1回ずつ ${once}`);
-    assert.equal(silent, once, `${stage}面 連打の得`);
-    if (stage >= 7) assert.ok(quick < MASH_LINE && slow < MASH_LINE, `${stage}面 ${quick} ${slow}`);
+    const rate = MASH_HANDS.map(([way, gap]) => mashRate(stage, way, gap, 1000)), [, , silent, once] = rate;
+    t.diagnostic(`${stage}面: ${rate.map((v, i) => `${MASH_HANDS[i][2]} ${(v * 100).toFixed(1)}%`).join('・')}`);
+    assert.ok(silent <= once, `${stage}面 連打の得`);
+    rate.forEach((v, i) => assert.ok(v < mashLine(stage), `${stage}面 ${MASH_HANDS[i][2]} ${v}`));
+  }
+});
+
+test('森: 裏は、同じ素数を2回以上使う数だけを出す。作れる数は1回の問題数の10倍以上で、1回の中で同じ数は出ない', () => {
+  for (const stage of STAGES) {
+    const rng = CORE.makeRng(stage), seen = new Set(), { total, ds } = rule('lap2', 'pf', stage);
+    for (let i = 0; i < 300; i++) {
+      let run = CORE.startRun({ mode: 'lap2', land: 'pf', stage });
+      while (!CORE.runSummary(run).done) {
+        run = CORE.runNextQuestion(run, rng, CTX);
+        const { n, factors, d } = run.q;
+        assert.ok(new Set(factors).size < factors.length && ds.includes(d), `${stage}面 ${n}`);
+        seen.add(n);
+        run = CORE.runAnswer(run, { solvedBy: 'first' });
+      }
+      assert.equal(new Set(run.results.map(r => r.q.n)).size, total);
+    }
+    assert.ok(seen.size >= total * 10, `${stage}面 ${seen.size}種類`);
   }
 });
 
@@ -315,16 +334,14 @@ test('7面と8面: 落としてよい数までならクリア（★2）・こえ
   assert.equal(CORE.runSummary(play({ mode: 'ura', land: 'pf', stage: 7 }, Array(5).fill('shown'))).done, false);
 });
 
-test('キラ: 図鑑に入れない遊び方では立たない。問題の並びは、乱数を引く回数が同じなので、ハードと同じまま', () => {
+test('キラ: 図鑑に入れない遊び方では立たない', () => {
   const kiras = (mode, land = 'pf') => {
     const rng = CORE.makeRng(77), seen = [];
-    for (let i = 0; i < 60; i++) { let run = CORE.startRun({ mode, land, stage: 1 }); for (let n = 0; n < 5; n++) { run = CORE.runNextQuestion(run, rng, CTX); seen.push([run.kira, run.q.n]); run = CORE.runAnswer(run, { solvedBy: 'first' }); } }
+    for (let i = 0; i < 60; i++) { let run = CORE.startRun({ mode, land, stage: 1 }); for (let n = 0; n < 5; n++) { run = CORE.runNextQuestion(run, rng, CTX); seen.push([run.kira, CORE.questionKey(run.q)]); run = CORE.runAnswer(run, { solvedBy: 'first' }); } }
     return seen;
   };
-  const hard = kiras('ura'), lap = kiras('lap2');
-  assert.ok(hard.some(([kira]) => kira), 'ハードには出る');
-  assert.ok(lap.every(([kira]) => kira === false));
-  assert.deepEqual(lap.map(([, n]) => n), hard.map(([, n]) => n));
+  assert.ok(kiras('ura').some(([kira]) => kira), 'ハードには出る');
+  assert.ok(kiras('lap2').every(([kira]) => kira === false));
   for (const mode of ['stage', 'ura', 'oni', 'kami', 'lap2']) if (!STATE.keeps(mode, 'zukan')) assert.ok(kiras(mode).every(([kira]) => !kira), mode);
 });
 
@@ -334,9 +351,12 @@ test('経験値の数え方はハードと同じ（キラを除く。1問ごと�
       const rng = CORE.makeRng(9);
       let run = CORE.startRun({ mode, land, stage: at, level: 20 });
       while (!CORE.runSummary(run).done) run = CORE.runAnswer({ ...CORE.runNextQuestion(run, rng, CTX), kira: false }, { solvedBy: 'first' });
+      // 1問ごとの分は、どちらの遊び方も同じ式（段は出した問題の物）
+      for (const r of run.results) assert.equal(r.xp, CORE.xpForAnswer({ d: r.q.d, attempt: 'first', combo: r.combo, comboMul: run.perks.comboMul }), mode + land + at);
       return CORE.runSummary(run).xp;
     };
-    if (land === 'pf' || stage <= 5) assert.deepEqual(sum('lap2', stage), sum('ura', land === 'pf' ? stage : stage + 2), land + stage);
+    if (land === 'pf' && stage === 8) assert.equal(sum('lap2', 8).bonus, sum('ura', 8).bonus);   // 森のボスは段（10〜12）をくじで引くので、合計は同じ種でも変わる
+    else if (land === 'pf' || stage <= 5) assert.deepEqual(sum('lap2', stage), sum('ura', land === 'pf' ? stage : stage + 2), land + stage);
     else assert.ok(sum('lap2', stage).total >= sum('ura', stage).total, land + stage);
     assert.deepEqual(CORE.runSummary(play({ mode: 'lap2', land, stage }, ['retry', 'first', 'shown', 'first'])).items, { primes: {}, kiraPrimes: [], cards: [], missed: [] });
   }
