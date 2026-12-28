@@ -216,17 +216,18 @@ function play(params, outcomes, seed = 7) {
 
 const SPARE = { pf: { 7: 2, 8: 1 }, mul: { 7: 0, 8: 0 }, dl: { 7: 0, 8: 0 }, kj: { 7: 0, 8: 0 } };   // 7面とボスで、落としてよい数
 const URA_STEPS = stage => rule('ura', 'pf', stage).ds, lapSteps = (land, stage) => (land === 'pf' ? URA_STEPS(stage) : stage <= 6 ? URA_STEPS(stage + 2) : [CORE.RULES.D_MAX]);
-test('決まり: 問題数はハードと同じ。森のほかは、2つ上の面の段の問題で、全部いっぱつが要る。しばりと、7面・ボスで落としてよい数は表どおり', () => {
+const isEarly = (land, stage) => land !== 'pf' && stage <= 3;   // 問題がふえる面
+test('決まり: 問題数はハードと同じ（森のほかの1〜3面は2問多く、落としてよいのは1問）。森のほかは、2つ上の面の段の問題で、4面からは全部いっぱつが要る。しばりと、7面・ボスで落としてよい数は表どおり', () => {
   const want = land => STAGES.map(stage => (land !== 'pf' ? (stage < 7 ? 'nohint' : 'nohint+once') : stage < 4 ? 'blind' : stage < 7 ? 'blind+nolist' : 'blind+nolist+once'));
   for (const land of LANDS) {
     assert.deepEqual(STAGES.map(stage => bindsOf(land, stage)), want(land), land);
     for (const stage of STAGES) for (const level of [1, 10, 45]) {
       const { binds, needFirst, maxShown, shields, ds, ...lap } = rule('lap2', land, stage, level), { needFirst: hardNeed, maxShown: hardShown, shields: hardShields, ds: hardDs, ...hard } = rule('ura', land, stage, level);
-      assert.deepEqual(lap, hard, land + stage);
+      assert.deepEqual(lap, isEarly(land, stage) ? { ...hard, total: { mul: 8, dl: 8, kj: 12 }[land] } : hard, land + stage);
       assert.deepEqual(ds, lapSteps(land, stage), land + stage);
       // 7面と8面は、画面に出す「要る いっぱつ」と落としてよい数を足すと、問題数になる。ボスのまもりは、相棒のちから（レベル）で変わらない
       const spare = stage < 7 ? null : SPARE[land][stage];
-      assert.deepEqual([needFirst, maxShown, shields], stage < 7 ? [land === 'pf' ? hardNeed : hard.total, hardShown, hardShields] : [hard.total - spare, spare, stage === 8 ? spare + 1 : null], land + stage);
+      assert.deepEqual([needFirst, maxShown, shields], stage < 7 ? [land === 'pf' ? hardNeed : isEarly(land, stage) ? { mul: 7, dl: 7, kj: 11 }[land] : hard.total, hardShown, hardShields] : [hard.total - spare, spare, stage === 8 ? spare + 1 : null], land + stage);
     }
   }
   assert.equal('binds' in rule('ura', 'pf', 8), false, 'しばりの無い遊び方には、項目が無い');
@@ -334,6 +335,23 @@ test('7面と8面: 落としてよい数までならクリア（★2）・こえ
   assert.equal(CORE.runSummary(play({ mode: 'ura', land: 'pf', stage: 7 }, Array(5).fill('shown'))).done, false);
 });
 
+test('1〜6面（森のほか）: 1〜3面は1問までまちがえてもクリアで★2、2問でとどかない。4〜6面は1問でとどかない。どちらも最後の問題まで続く', () => {
+  for (const land of ['mul', 'dl', 'kj']) for (const stage of [1, 2, 3, 4, 5, 6]) {
+    const params = { mode: 'lap2', land, stage }, { total } = rule('lap2', land, stage);
+    const result = (drops, by = 'retry') => { const s = CORE.runSummary(play(params, [...Array(drops).fill(by), ...Array(total - drops).fill('first')])); return [s.done, s.cleared, s.stars, s.answered]; };
+    assert.deepEqual([result(0), result(1), result(2)], [[true, true, 3, total], stage <= 3 ? [true, true, 2, total] : [true, false, 0, total], [true, false, 0, total]], land + stage);
+    assert.equal(result(1, 'shown')[1], false, 'とき方を見たら、とどかない');
+  }
+});
+
+test('経験値: 全部いっぱつ・レベル99でも、どの面も1回の上限（2000）の内。とどかなかった回は0', () => {
+  for (const land of LANDS) for (const stage of STAGES) {
+    const { total } = rule('lap2', land, stage), params = { mode: 'lap2', land, stage, level: 99 };
+    for (let seed = 1; seed <= 20; seed++) { const xp = CORE.runSummary(play(params, Array(total).fill('first'), seed)).xp.total; assert.ok(xp > 0 && xp <= 2000, `${land}${stage} ${xp}`); }
+    assert.equal(CORE.runSummary(play(params, Array(total).fill('retry'))).xp.total, 0, land + stage);
+  }
+});
+
 test('キラ: 図鑑に入れない遊び方では立たない', () => {
   const kiras = (mode, land = 'pf') => {
     const rng = CORE.makeRng(77), seen = [];
@@ -356,7 +374,8 @@ test('経験値の数え方はハードと同じ（キラを除く。1問ごと�
       return CORE.runSummary(run).xp;
     };
     if (land === 'pf' && stage === 8) assert.equal(sum('lap2', 8).bonus, sum('ura', 8).bonus);   // 森のボスは段（10〜12）をくじで引くので、合計は同じ種でも変わる
-    else if (land === 'pf' || stage <= 5) assert.deepEqual(sum('lap2', stage), sum('ura', land === 'pf' ? stage : stage + 2), land + stage);
+    else if (land === 'pf' || stage === 4 || stage === 5) assert.deepEqual(sum('lap2', stage), sum('ura', land === 'pf' ? stage : stage + 2), land + stage);
+    else if (stage <= 3) assert.equal(sum('lap2', stage).bonus, sum('ura', stage + 2).bonus, land + stage);   // 問題が2問多い分、合計は多い
     else assert.ok(sum('lap2', stage).total >= sum('ura', stage).total, land + stage);
     assert.deepEqual(CORE.runSummary(play({ mode: 'lap2', land, stage }, ['retry', 'first', 'shown', 'first'])).items, { primes: {}, kiraPrimes: [], cards: [], missed: [] });
   }
@@ -381,6 +400,8 @@ test('難しさ: 4つの国の全部の面で、ハードより難しい（ク�
     assert.equal(forestRate('lap2', stage, '完ぺき', 60, 'ura'), 1);
   }
   for (const land of ['mul', 'dl', 'kj']) {
+    const middle = stage => landRate('lap2', land, stage, 0.85, 'ura', 1000), rates = [1, 2, 3, 4, 5, 6].map(middle);
+    assert.ok(Math.min(...rates.slice(0, 3)) > Math.max(...rates.slice(3)), `${land} 1〜3面は、4〜6面よりやさしい ${rates}`);
     for (const stage of STAGES) {
       for (const p of [0.70, 0.85, 0.95]) {
         const lap = landRate('lap2', land, stage, p, 'ura', 500), hard = landRate('ura', land, stage, p, 'ura', 500);

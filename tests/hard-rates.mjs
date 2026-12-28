@@ -162,7 +162,7 @@ function lands() {
     rows.push([CORE.LAND_NAMES[land], stageName(stage), ...cells]);
   }
   table(`峠・分配・里のクリア率（1ます ${RUNS}回）`, ['国', 'ステージ', ...rates.flatMap(p => [`${p.toFixed(2)} ふつう`, `${p.toFixed(2)} ハード`])], rows);
-  // 裏。この遊び手の いっぱつ率は、問題の段が上がっても変わらない。だから、率の差は クリアの決まり（全部いっぱつ・チャンス1回）だけから出る
+  // 裏。この遊び手の いっぱつ率は、問題の段が上がっても変わらない。だから、率の差は クリアの決まり（1〜3面は問題が2問多い・4面からは全部いっぱつ・7面とボスは その場で終わる）だけから出る
   const lap = [];
   for (const land of ['mul', 'dl', 'kj']) for (const stage of STAGES) {
     lap.push([CORE.LAND_NAMES[land], stageName(stage), ...rates.flatMap(p => {

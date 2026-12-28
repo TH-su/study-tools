@@ -362,6 +362,7 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-play-cheer { position: relative; align-self: center; flex: 0 1 15em; padding: 12px 16px; border: 3px solid var(--adv-edge); border-radius: 20px; background: var(--adv-face); font-size: min(1rem, 6vw); font-weight: 700; line-height: 1.5; word-break: keep-all; transform-origin: 0 80%; }
 .adv-play-cheer::before { content: ""; position: absolute; left: -12px; bottom: 22px; border: 9px solid transparent; border-left: 0; border-right: 12px solid var(--adv-edge); }
 .adv-play-report .adv-play-need { display: flex; justify-content: center; gap: clamp(7px, 2.4vw, 14px); margin-top: 12px; }
+[data-tier="lap2"] .adv-play-report .adv-play-need { flex-wrap: wrap; }   /* 裏は丸が11こまである。せまい画面では、つぶさずに2段にする */
 .adv-play-report .adv-play-need i { display: grid; place-items: center; width: clamp(30px, 10vw, 46px); height: clamp(30px, 10vw, 46px); border-width: 4px; }
 .adv-play-report .adv-play-need i[data-is="on"]::after { content: ""; width: 44%; height: 24%; margin-top: -12%; border: solid var(--adv-gold-ink); border-width: 0 0 5px 5px; transform: rotate(-45deg); }
 .adv-play-report .adv-play-need i:not([data-is="on"]) { border-style: dashed; }

@@ -165,14 +165,16 @@
     const rule = (mode, land, stage) => stageRule({ mode, land, stage, level: 1 }), last = RULES.BOSS_STAGE, need = r => `${r.total}問中${r.needFirst}問`;
     const firstBind = name => Array.from({ length: last }, (_, i) => i + 1).find(stage => rule('lap2', 'pf', stage).binds[name]), once = firstBind('once');
     const lapLands = is => LANDS.filter(l => is(l)).map(landName).join('・'), noSpare = lapLands(l => rule('lap2', l, once).maxShown === 0);
-    const allFirst = lapLands(l => Array.from({ length: last }, (_, i) => rule('lap2', l, i + 1)).every(r => r.needFirst === r.total));
+    // 森のほかの国の、クリアの線（どの国も同じ形なので、1つの国から読む）
+    const others = LANDS.filter(l => l !== 'pf').map(landName).join('・'), firstRule = rule('lap2', 'mul', 1), more = firstRule.total - rule('ura', 'mul', 1).total;
+    const allFrom = Array.from({ length: last }, (_, i) => i + 1).find(stage => (r => r.needFirst === r.total)(rule('lap2', 'mul', stage)));
     const livesOf = mode => [...new Set(Array.from({ length: last }, (_, i) => rule(mode, 'pf', i + 1).lives))].join('・'), lives = livesOf('oni');
     return [
       h('p', {}, `慣れた子のための、任意の遊び方です。「ハード」は、その国のステージ${URA_OPEN_AT - 1}をクリアすると開きます。問題が難しくなり、クリアに要る「いっぱつ」も増え、ステージでは解き方を見るとクリアになりません。`),
       h('p', {}, `要る「いっぱつ」は、${LANDS.map(l => `${landName(l)}が${need(rule('ura', l, 1))}`).join('、')}です。ボスは、どの国も${need(rule('ura', 'pf', last))}です。`),
       h('p', {}, `「鬼ハード」は${landName('pf')}だけで、ハードのステージ${ONI_OPEN_AT}をクリアすると開きます。全部の問題を解ききるとクリアです。1回まちがえるごとに「いのち」（ステージの番号が進むほど少なく、${lives}こ）が1つ減り、無くなると終わります。なかなかクリアできない難しさにしてあります。`),
       root.ADV_KAMI ? h('p', {}, `「神ハード」も${landName('pf')}だけで、鬼ハードのステージ${KAMI_OPEN_AT}をクリアすると開きます。素数の札を置いて、条件に合う数を「つくる」遊び方で、最小公倍数・最大公約数・平方数・約数の個数などの考え方を使います。考え方は、始める前に「ひでんの書」で読めます。いのち（${livesOf('kami')}こ）とクリアの決まりは、鬼ハードと同じです。`) : null,
-      h('p', {}, `「裏モード」は、4つの国をもう1周する遊び方で、はじめから選べます。${landName('pf')}では、割った後の数を画面に出さないので、暗算して覚えておく必要があります（ステージ${firstBind('nolist')}からは、選んだ素数も見えません）。ここは、問題の大きさはハードと同じです。${allFirst}では、ハードより2つ上のステージの大きさの問題が出て（ステージ${once}とボスは、いちばん難しい問題）、どのステージも全問いっぱつでクリアです。まちがえてもヒントは出ません。ステージ${once}とボスは、1問につき答えられるのは1回だけです。${noSpare}のステージ${once}とボスは、1問でもまちがえると、そこで終わります。まちがえた問題は、苦手なところ・リベンジには入りません。正解した問題も、図鑑・札には入りません。`),
+      h('p', {}, `「裏モード」は、4つの国をもう1周する遊び方で、はじめから選べます。${landName('pf')}では、割った後の数を画面に出さないので、暗算して覚えておく必要があります（ステージ${firstBind('nolist')}からは、選んだ素数も見えません）。ここは、問題の大きさはハードと同じです。${others}では、ハードより2つ上のステージの大きさの問題が出ます（ステージ${once}とボスは、いちばん難しい問題）。ステージ${allFrom - 1}まではハードより問題が${more}問多く、まちがえてよいのは${firstRule.total - firstRule.needFirst}問までです。ステージ${allFrom}からは、全問いっぱつでクリアです。まちがえてもヒントは出ません。ステージ${once}とボスは、1問につき答えられるのは1回だけです。${noSpare}のステージ${once}とボスは、1問でもまちがえると、そこで終わります。まちがえた問題は、苦手なところ・リベンジには入りません。正解した問題も、図鑑・札には入りません。`),
       h('p', {}, '届かなくても、ふつうのステージの記録やすすめ方は変わりません。')];
   }
 
