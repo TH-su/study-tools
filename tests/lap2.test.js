@@ -288,22 +288,38 @@ test('森: 残りを覚えない解き手は、どの面もクリアできない
   }
 });
 
-test('森: 裏は、同じ素数を2回以上使う数だけを出す。作れる数は1回の問題数の10倍以上で、1回の中で同じ数は出ない', () => {
+test('森: 決まった押し方（残りを計算しない手）では、どの面もクリアできない。出る形の割合を知っていて いちばん得な順に押す手・小さい素数だけ2回押す手でも', async t => {
+  const { guessRate, GUESS_HANDS, mashLine } = await import('./hard-rates.mjs');
+  const over = [];
   for (const stage of STAGES) {
-    const rng = CORE.makeRng(stage), seen = new Set(), { total, ds } = rule('lap2', 'pf', stage);
-    for (let i = 0; i < 300; i++) {
+    const rate = GUESS_HANDS.map(([way]) => guessRate(stage, way, 1000));
+    t.diagnostic(`${stage}面: ${rate.map((v, i) => `${GUESS_HANDS[i][1]} ${(v * 100).toFixed(1)}%`).join('・')}`);
+    rate.forEach((v, i) => { if (v >= mashLine(stage)) over.push(`${stage}面 ${GUESS_HANDS[i][1]} ${v}`); });
+  }
+  assert.deepEqual(over, []);
+});
+
+test('森: 裏は、同じ素数を2回以上使い、違う素数が2つ以上ある数だけを出す。1回の中で同じ数は出ず、同じ数ばかりにもならない（いちばん多い数でも、出る回は25%まで・種類は問題数の20倍以上）', t => {
+  const few = [];
+  for (const stage of STAGES) {
+    const rng = CORE.makeRng(stage), seen = new Map(), { total, ds } = rule('lap2', 'pf', stage), runs = 3000;
+    for (let i = 0; i < runs; i++) {
       let run = CORE.startRun({ mode: 'lap2', land: 'pf', stage });
       while (!CORE.runSummary(run).done) {
         run = CORE.runNextQuestion(run, rng, CTX);
         const { n, factors, d } = run.q;
-        assert.ok(new Set(factors).size < factors.length && ds.includes(d), `${stage}面 ${n}`);
-        seen.add(n);
+        assert.ok(new Set(factors).size < factors.length && new Set(factors).size > 1 && ds.includes(d), `${stage}面 ${n}`);
+        seen.set(n, (seen.get(n) || 0) + 1);
         run = CORE.runAnswer(run, { solvedBy: 'first' });
       }
       assert.equal(new Set(run.results.map(r => r.q.n)).size, total);
     }
-    assert.ok(seen.size >= total * 10, `${stage}面 ${seen.size}種類`);
+    const most = Math.max(...seen.values()) / runs;
+    t.diagnostic(`${stage}面: ${seen.size}種類・いちばん多い数が出る回 ${(most * 100).toFixed(1)}%`);
+    if (seen.size < total * 20) few.push(`${stage}面 ${seen.size}種類`);
+    assert.ok(most <= 0.25, `${stage}面 ${most}`);
   }
+  assert.deepEqual(few, []);
 });
 
 test('チャンス1回: 1回まちがえたら、その問は落とす。割れた直後の同じキーの二度押しは まちがいにしない', () => {

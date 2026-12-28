@@ -64,9 +64,9 @@ export function forestRate(mode, stage, name, runs = RUNS, seedAs = mode) {
   }
   return cleared / runs;
 }
-// 残りを覚えない解き手（裏の森）。はじめの数を割る素数だけは分かり、小さい順に gap ミリ秒おきに押して、最後に「素数だ！」と言う。way は、次の素数へ移る時:
-//   'miss' はずれと言われるまで同じキーを押し続ける ／ 'silent' 反応が無くなったら移る（連打の返事を手がかりにする） ／ 'once' どの素数も1回だけ
-export function mashRate(stage, way, gap, runs = RUNS) {
+const HANDS_MAX = 200;   // 1問の手数の上限。こえたら例外（決まりをこわした時に、終わらなくならないように）
+// 残りを覚えない解き手（裏の森）を遊ばせる。hand(q, press) は1問の解き方。press(手, あける時間ms) は結果を返し、もう答えられない時は null
+function blindRate(stage, runs, hand) {
   const rng = CORE.makeRng(stage * 1000 + 77);
   let cleared = 0;
   for (let i = 0; i < runs; i++) {
@@ -74,23 +74,93 @@ export function mashRate(stage, way, gap, runs = RUNS) {
     while (!CORE.runSummary(run).done) {
       run = CORE.runNextQuestion(run, rng, {});
       const { q } = run;
-      let t = 0, done = false;
-      const hit = action => { t += gap; const r = CORE.pfAct(q, run.play, { ...action, t }); run = { ...run, play: r.st }; done = r.result === 'finished'; return r.result; };
-      for (const p of q.keys.filter(k => q.n % k === 0)) {
-        for (let more = true; more && !done && CORE.missesLeft(run) > 0;) {
-          const got = hit({ type: 'tap', p });
-          more = way === 'miss' ? got !== 'miss' : way === 'silent' && got === 'divided';
-        }
-      }
-      t += 1000;
-      while (!done && CORE.missesLeft(run) > 0) hit({ type: 'declare' });
+      let t = 0, done = false, hands = 0;
+      hand(q, (action, gap = 1000) => {
+        if (done || CORE.missesLeft(run) === 0) return null;
+        if (++hands > HANDS_MAX) throw new Error(`1問で ${HANDS_MAX} 手をこえた: ${stage}面 ${q.n}`);
+        t += gap;
+        const r = CORE.pfAct(q, run.play, { ...action, t });
+        run = { ...run, play: r.st };
+        done = r.result === 'finished';
+        return r.result;
+      });
       run = CORE.runAnswer(run, { solvedBy: CORE.solvedByOf(run) });
     }
     if (CORE.runSummary(run).cleared) cleared++;
   }
   return cleared / runs;
 }
+const DECLARE = { type: 'declare' }, tapOf = p => ({ type: 'tap', p }), dividing = q => q.keys.filter(p => q.n % p === 0);
+// はじめの数を割る素数だけは分かり、小さい順に gap ミリ秒おきに押して、最後に「素数だ！」と言う。way は、次の素数へ移る時:
+//   'miss' はずれと言われるまで同じキーを押し続ける ／ 'silent' 反応が無くなったら移る（連打の返事を手がかりにする） ／ 'once' どの素数も1回だけ
+export function mashRate(stage, way, gap, runs = RUNS) {
+  return blindRate(stage, runs, (q, press) => {
+    for (const p of dividing(q)) for (let more = true; more;) {
+      const got = press(tapOf(p), gap);
+      more = got !== null && got !== 'finished' && (way === 'miss' ? got !== 'miss' : way === 'silent' && got === 'divided');
+    }
+    while (press(DECLARE) === 'miss');
+  });
+}
+// 数の形: 小さい順の素数ごとの、使う回数（2×2×3×7 → '211'）
+export const shapeOf = q => dividing(q).map(p => q.factors.filter(f => f === p).length).join('');
+// その面で出る形の割合 [[形, 割合], …]（多い順）
+export function shapeShares(stage, count = 40000) {
+  const rng = CORE.makeRng(stage * 7919), seen = new Map();
+  for (let i = 0; i < count; i++) {
+    const shape = shapeOf(CORE.runNextQuestion(CORE.startRun({ mode: 'lap2', land: 'pf', stage }), rng, {}).q);
+    seen.set(shape, (seen.get(shape) || 0) + 1);
+  }
+  return [...seen].map(([shape, n]) => [shape, n / count]).sort((a, b) => b[1] - a[1]);
+}
+const isOneLeft = (shape, took) => shape.reduce((sum, n, i) => sum + n - took[i], 0) === 1;   // 残りが素数1つ（「素数だ！」が当たる）
+// 今の割り方 took から先で、いちばん当たりやすい次の手（押す素数の番号。「素数だ！」は -1）。もう分からなければ -1
+function bestPress(open, took) {
+  const share = new Map(open.map(([shape, v]) => [shape.join(), v])), most = took.map((_, i) => Math.max(0, ...open.map(([shape]) => shape[i]))), seen = new Map();
+  const best = at => {   // at まで割った後に、これから当たる割合と、次の手
+    const key = at.join();
+    if (seen.has(key)) return seen.get(key);
+    const next = at.map((n, i) => (n < most[i] ? at.map((m, k) => m + (k === i ? 1 : 0)) : null));
+    let out = [next.reduce((sum, to) => sum + ((to && share.get(to.join())) || 0), 0), -1];
+    next.forEach((to, i) => {
+      if (!to) return;
+      const v = (share.get(to.join()) || 0) + best(to)[0];
+      if (v > out[0]) out = [v, i];
+    });
+    seen.set(key, out);
+    return out;
+  };
+  return best(took)[1];
+}
+// 決まった押し方をする解き手。残りは計算しない。way は:
+//   'best' いちばん得な手。割れる素数の数だけは見えているので、出る形の割合から、いちばん当たりやすい押す順を選ぶ（素数を押し切っても、残りが素数1つの時に「素数だ！」と言っても当たるので、1つの順が いくつもの形に当たる）。
+//          はずれたら、返事に合う形だけを残して選び直す
+//   'two' いちばん小さい素数を2回・ほかを1回ずつ ／ 'twoRetry' それで はずれた後だけ、小さい順に1つずつ押し足す
+export function guessRate(stage, way, runs = RUNS) {
+  const shares = way === 'best' ? shapeShares(stage).map(([shape, v]) => [[...shape].map(Number), v]) : null;
+  return blindRate(stage, runs, (q, press) => {
+    const primes = dividing(q);
+    if (way === 'best') {
+      const took = primes.map(() => 0);
+      let open = shares.filter(([shape]) => shape.length === primes.length);   // まだありうる形
+      for (;;) {
+        const at = bestPress(open, took);
+        const got = press(at < 0 ? DECLARE : tapOf(primes[at]));
+        if (got === null || got === 'finished') return;
+        if (got === 'divided') { took[at]++; open = open.filter(([shape]) => shape[at] >= took[at]); }
+        else open = open.filter(([shape]) => (at < 0 ? !isOneLeft(shape, took) : shape[at] === took[at]));
+      }
+    }
+    let plan = [primes[0], ...primes].map(tapOf).concat(DECLARE), next = 0;
+    for (;;) {
+      const action = plan.shift() || DECLARE, got = press(action);
+      if (got === null || got === 'finished') return;
+      if (way === 'twoRetry' && action === DECLARE) plan = [tapOf(primes[next++ % primes.length]), DECLARE];
+    }
+  });
+}
 export const MASH_HANDS = [['miss', 200, 'はずれるまで連打 200ms'], ['miss', 900, '同 900ms'], ['silent', 200, '反応が無ければ次へ 200ms'], ['once', 900, '1回ずつ 900ms']];
+export const GUESS_HANDS = [['best', 'いちばん得な決まった手'], ['two', '小さい素数だけ2回'], ['twoRetry', '同・はずれた後だけ押し足す']];
 export const mashLine = stage => (stage >= 7 ? 0.02 : 0.05);   // どの解き手も、クリア率はこれ未満
 // 鬼の線 [下, 上]（じょうずの遊び手）
 export const ONI_LINES = stage => (stage <= 3 ? [0.30, 0.60] : stage <= 6 ? [0.10, 0.30] : stage === 7 ? [0, 0.15] : [0, 0.05]);
@@ -132,6 +202,11 @@ function forest() {
     if (silent > once) misses.push(`連打の得 ${stageName(stage)} ${pct(silent)}・1回ずつ ${pct(once)}`);
     return [stageName(stage), ...rate.map((v, i) => pct(v) + check(v < mashLine(stage), `残りを覚えない解き手 ${stageName(stage)} ${MASH_HANDS[i][2]} ${pct(v)}`))];
   }));
+  table('森の裏の、決まった押し方をする解き手のクリア率と、出る形の割合', ['ステージ', ...GUESS_HANDS.map(([, label]) => label), '多い形（2×2×3×7 は 211）'], STAGES.map(stage => [
+    stageName(stage),
+    ...GUESS_HANDS.map(([way, label]) => { const v = guessRate(stage, way); return pct(v) + check(v < mashLine(stage), `決まった押し方 ${stageName(stage)} ${label} ${pct(v)}`); }),
+    shapeShares(stage).slice(0, 5).map(([shape, v]) => `${shape} ${pct(v)}`).join('・')
+  ]));
 }
 
 /* ---------- 峠・分配・里 ---------- */

@@ -212,16 +212,6 @@
         : divideHint(smallestFactor(n), n)
     };
   }
-  // 裏の森の出題: その段の数のうち、同じ素数を2回以上使う数だけ。どの素数も1回だけの数は、割った後の数を覚えなくても、割れる素数を1回ずつ押すだけで解ける。
-  // 12＝2×2×3 のように1つだけ多い数も、1回ずつ押すと素数（2）が残って解けてしまうので、その割合を LAP2_EASY に決める（全部は外さない。「残りはいつも合成数」と分かると手がかりになり、小さい段の数の種類も足りなくなる）
-  const LAP2_EASY = 0.3;
-  function genRepeat(d, rng) {
-    const easy = rng() < LAP2_EASY;
-    for (;;) {   // どの段でも、10回に1回より多く当たる
-      const q = genPf(d, rng), left = q.n / [...new Set(q.factors)].reduce((a, b) => a * b, 1);   // どの素数も1回ずつ割った残り
-      if (left > 1 && isPrime(left) === easy) return q;
-    }
-  }
   function pfFromRef(ref) {
     const d = clampD(ref.d);
     const keys = pfKeysFor(d);
@@ -264,6 +254,23 @@
       prime: [creaturePrimes(keys[keys.length - 1]).filter(p => p <= prime.cap).map(p => [p])]
     });
   }
+  // 裏の森の出題: その段の数（PF_RULES の上限と個数）のうち、同じ素数を2回以上使い、違う素数が2つ以上ある数だけ。
+  //   どの素数も1回だけの数は、割れる素数を1回ずつ押すだけで、素数1つだけの数（8・27）は、同じ素数を押し続けるだけで、割った後の数を覚えなくても解ける
+  // 数の形（小さい順の素数ごとの、使う回数。2×2×3×7 は 2・1・1）を先に引き、その形の数を同じ割合で引く。形がかたよると、決まった押し方でよく当たってしまう（tests/hard-rates.mjs の guessRate）
+  //   数の種類が少ない形も LAP2_SHAPE_MAX 種までは重みをそろえる（それより多い形ばかりにならず、1つの数ばかりも出ない）
+  const LAP2_SHAPE_MAX = 3;
+  const repeatPools = [];
+  function repeatPool(d) {
+    if (repeatPools[d]) return repeatPools[d];
+    const { use, cap, count: [low, high] } = PF_RULES[d], shapes = new Map();
+    for (let n = low; n <= high; n++) for (const factors of productsOf(primesUpTo(use), n, cap)) {
+      const primes = [...new Set(factors)], shape = primes.map(p => factors.filter(f => f === p).length).join();
+      if (primes.length === n || primes.length === 1) continue;
+      shapes.set(shape, (shapes.get(shape) || []).concat([factors]));
+    }
+    return (repeatPools[d] = [...shapes.values()].map(list => [Math.min(list.length, LAP2_SHAPE_MAX), list]));
+  }
+  const genRepeat = (d, rng) => makePf(d, pick(rng, pickWeighted(rng, repeatPool(d))));
   // quiet は鬼の問題の印。割れる素数を教えず、同じキーの連打を おてつきに数えない（pfAct）
   function genOni(stage, rng) {
     const kind = pickWeighted(rng, Object.entries(ONI_RULES[stage].mix).map(([name, rate]) => [rate, name]));
