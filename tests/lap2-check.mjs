@@ -173,6 +173,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
       const text = await p.page.locator('dialog').innerText(), rule = CORE.stageRule({ mode: MODE, land, stage, level: xp ? 10 : 1 }), b = rule.binds, name = `窓 ${land} ${stage}面 ${xp ? 'レベル10' : 'レベル1'}`;
       check(`${name}: 題と、問題数・いっぱつの数`, text.includes(NAME) && text.includes(`${rule.total}問中 ${rule.needFirst}問 いっぱつ`), text);
       check(`${name}: しばりの文`, /わった あとの/.test(text) === Boolean(b.blind) && /えらんだ 素数も 見えないよ/.test(text) === Boolean(b.nolist) && /ヒントは 出ないよ/.test(text) === Boolean(b.nohint) && /チャンスは 1回/.test(text) === Boolean(b.once), text);
+      if (land !== 'pf') check(`${name}: 全部いっぱつが要ると言い、落としてよい数を言わない`, rule.needFirst === rule.total && !/いいのは/.test(text), text);
       const none = Boolean(b.once) && land !== 'pf';   // 1問も落とせない面
       check(`${name}: 1問でも落としたら終わる面だけ、そう言う`, /1問でも まちがえたら、そこで おしまい/.test(text) === none && (!none || !/つぎの 問題へ すすむよ|まちがえて いいのは/.test(text)), text);
       if (stage === 7 && !none) check(`${name}: まちがえてよい数`, text.includes(`まちがえて いいのは ${rule.total - rule.needFirst}問まで`), text);
@@ -442,7 +443,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     check('おうちの方へ: 裏の行は、遊んだ国だけ', rows.filter(r => r.includes(NAME)).join() === `${NAME} 分配の塔 2回 2/8 4/24`, rows);
     check('おうちの方へ: 記録の題に裏が入る', await p.page.getByRole('heading', { name: 'ハード・鬼ハード・裏モードの記録' }).isVisible());
     const rules = (await p.page.locator('.adv-parent').textContent()).replace(/\s/g, '');
-    check('おうちの方へ: 全部いっぱつが要る面を言う', rules.includes('かけ算の峠・分配の塔・ことわざの里のステージ7とボスだけは、1問でもまちがえると、そこで終わります'), rules.slice(rules.indexOf('「裏モード」は'), rules.indexOf('「裏モード」は') + 400));
+    check('おうちの方へ: 全部いっぱつが要る面を言う', rules.includes('かけ算の峠・分配の塔・ことわざの里では、ハードより2つ上のステージの大きさの問題が出て（ステージ7とボスは、いちばん難しい問題）、どのステージも全問いっぱつでクリアです') && rules.includes('かけ算の峠・分配の塔・ことわざの里のステージ7とボスは、1問でもまちがえると、そこで終わります'), rules.slice(rules.indexOf('「裏モード」は'), rules.indexOf('「裏モード」は') + 400));
     check('おうちの方へ: 裏の決まり', text.includes('ステージ4からは、選んだ素数も見えません') && text.includes('ステージ7とボスは、1問につき答えられるのは1回だけ') && !/undefined|NaN|null/.test(text));
     await checkPage(p, 'おうちの方へ');
     noError(p, 'おうちの方へ');

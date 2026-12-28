@@ -104,6 +104,13 @@ function table(title, heads, rows) {
 }
 const stageName = stage => (stage === CORE.RULES.BOSS_STAGE ? 'ボス' : String(stage));
 
+// 裏は、ハードよりクリア率が低い。両方とも 0% か 100% に張り付いた所だけは、同じを許して並べる
+const stuck = [];
+function harder(lap, hard, where) {
+  if (lap === hard && (lap === 0 || lap === 1)) { stuck.push(where); return true; }
+  return lap < hard;
+}
+
 function forest() {
   const names = Object.keys(PLAYERS), modes = [['stage', 'ふつう'], ['ura', 'ハード'], ['oni', '鬼'], ['lap2', '裏']];
   const rows = STAGES.map(stage => {
@@ -113,7 +120,7 @@ function forest() {
       let ok = name !== '完ぺき' || v === 1;
       if (name === 'じょうず' && mode === 'ura') ok = v < rate.stage[name];
       if (name === 'じょうず' && mode === 'oni') ok = v >= ONI_LINES(stage)[0] && v <= ONI_LINES(stage)[1];
-      if (name !== '完ぺき' && mode === 'lap2') ok = v <= rate.ura[name];
+      if (name !== '完ぺき' && mode === 'lap2') ok = harder(v, rate.ura[name], where);
       if (name === 'ふつう' && mode === 'oni' && stage === CORE.RULES.BOSS_STAGE) ok = v < 0.01;
       return pct(v) + check(ok, where);
     }))];
@@ -153,12 +160,12 @@ function lands() {
     rows.push([CORE.LAND_NAMES[land], stageName(stage), ...cells]);
   }
   table(`峠・分配・里のクリア率（1ます ${RUNS}回）`, ['国', 'ステージ', ...rates.flatMap(p => [`${p.toFixed(2)} ふつう`, `${p.toFixed(2)} ハード`])], rows);
-  // 裏。1〜6面はヒントが無いだけなので、この遊び手には同じ難しさ（同じ種なら同じ率）。7面とボスは、チャンスが1回で、1問も落とせない（1問でも落としてよいと、解き方を見られないハードより易しくなる）
+  // 裏。この遊び手の いっぱつ率は、問題の段が上がっても変わらない。だから、率の差は クリアの決まり（全部いっぱつ・チャンス1回）だけから出る
   const lap = [];
   for (const land of ['mul', 'dl', 'kj']) for (const stage of STAGES) {
     lap.push([CORE.LAND_NAMES[land], stageName(stage), ...rates.flatMap(p => {
       const hard = landRate('ura', land, stage, p), v = landRate('lap2', land, stage, p, 'ura');
-      return [pct(hard), pct(v) + check(p === 1 ? v === 1 : stage < 7 ? v === hard : v <= hard, `${land} ${stageName(stage)} いっぱつ率${p}: ハード ${pct(hard)}・裏 ${pct(v)}`)];
+      return [pct(hard), pct(v) + check(p === 1 ? v === 1 : harder(v, hard, `${land} ${stageName(stage)} いっぱつ率${p}`), `${land} ${stageName(stage)} いっぱつ率${p}: ハード ${pct(hard)}・裏 ${pct(v)}`)];
     })]);
   }
   table(`峠・分配・里の裏モードのクリア率（1ます ${RUNS}回）`, ['国', 'ステージ', ...rates.flatMap(p => [`${p.toFixed(2)} ハード`, `${p.toFixed(2)} 裏`])], lap);
@@ -260,6 +267,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(2);
   }
   for (const name of names.length ? names : Object.keys(parts)) parts[name]();
+  if (stuck.length) say(`\n両方とも 0% か 100% の所（同じを許した） ${stuck.length}件\n${stuck.map(x => `・${x}`).join('\n')}`);
   say(misses.length ? `\n満たしていない線 ${misses.length}件\n${misses.map(x => `✖ ${x}`).join('\n')}` : '\n線は全部みたした');
   process.exitCode = misses.length ? 1 : 0;
 }

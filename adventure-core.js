@@ -69,7 +69,7 @@
 //     神（mode 'kami'・land は 'pf' だけ）: 数をつくる問題。問題と手の口・数の範囲・問題数・いのちは adventure-kami.js（この部品が無いと、神だけ始められない）。
 //       いのち・★・届かない時の決まりは鬼と同じ。おまけは鬼の1.5倍。リベンジにも図鑑（items.primes）にも残さず、キラは出ない。
 //       run.q は kamiQuestion の q、run.play は kamiStart の様子。結果の1問は built（置いた札・小さい順）も持つ
-//     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: 段・問題数・おまけはハードと同じ。要る いっぱつも、7・8面のほかは同じ。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
+//     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: 問題数と、森の段・要る いっぱつ（1〜6面）はハードと同じ。ほかの国は、2つ上の面の段の問題（LAP2_STEP_UP）で、全部いっぱつが要る（LAP2_ALL_FIRST）。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
 //       blind 割った後の数を見せない ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
 //       once の面（7・8面）は、表 LAP2_SPARE の数まで落としてよく、こえたら その場で終わる（needFirst は 問題数 − その数）。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
 //   stageRule({ mode:'stage'|'ura'|'oni'|'kami'|'lap2', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数。しばりのある面だけ binds（{blind:true, …}）も持つ
@@ -828,6 +828,11 @@
   // 裏モード（mode は 'lap2'）の、面ごとの しばり。ほかはハードと同じ。割った後の数を画面が見せるのは森だけなので、ほかの国はヒントを無くす
   const LAP2_BINDS = [null, ['blind'], ['blind'], ['blind'], ['blind', 'nolist'], ['blind', 'nolist'], ['blind', 'nolist'], ['blind', 'nolist', 'once'], ['blind', 'nolist', 'once']];
   const LAP2_BINDS_REST = [null, ...Array(6).fill(['nohint']), ['nohint', 'once'], ['nohint', 'once']];
+  // 森のほかは、2つ上の面の段の問題を出す（7面とボスは いちばん上の段）
+  const LAP2_STEP_UP = 2;
+  // 全部いっぱつが要る面。段を上げるだけでは、ハードと同じ いっぱつ率の子の クリア率が変わらない（tests/hard-rates.mjs の表で決めた）
+  const ALL_FIRST = [1, 2, 3, 4, 5, 6];
+  const LAP2_ALL_FIRST = { pf: [], mul: ALL_FIRST, dl: ALL_FIRST, kj: ALL_FIRST };
   // チャンス1回の面で、落としてよい数。森のほかは 1 でもハードより易しくなるので 0（tests/hard-rates.mjs の表で決めた）
   const NO_SPARE = { 7: 0, 8: 0 };
   const LAP2_SPARE = { pf: { 7: 2, 8: 1 }, mul: NO_SPARE, dl: NO_SPARE, kj: NO_SPARE };
@@ -897,7 +902,8 @@
       const hard = PLANS.ura(run, perk), { land, stage } = run;
       if (!hard.total) return {};
       const names = (land === 'pf' ? LAP2_BINDS : LAP2_BINDS_REST)[stage], binds = Object.fromEntries(names.map(name => [name, true])), spare = LAP2_SPARE[land][stage];
-      return { ...hard, ...(binds.once ? { needFirst: hard.total - spare, maxShown: spare, shields: hard.boss ? spare + 1 : null } : {}), binds, stars: lifeStars, review: false, zukan: false };
+      const ds = land === 'pf' ? hard.ds : stage < 7 ? URA_DS[stage + LAP2_STEP_UP] : [MAX_D];
+      return { ...hard, ds, bonus: clearBonus({ d: Math.max(...ds), boss: hard.boss }), ...(LAP2_ALL_FIRST[land].includes(stage) ? { needFirst: hard.total } : {}), ...(binds.once ? { needFirst: hard.total - spare, maxShown: spare, shields: hard.boss ? spare + 1 : null } : {}), binds, stars: lifeStars, review: false, zukan: false };
     },
     trial: ({ stage }) => ({ total: TRIAL_QUESTIONS, needFirst: TRIAL_QUESTIONS, ds: [stage] }),
     tower: ({ floor }) => ({ total: TOWER_QUESTIONS, needFirst: towerPass(floor) }),
