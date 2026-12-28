@@ -23,7 +23,7 @@ function saved({ lap = {}, xp = 0, more = [] } = {}) {
   const events = [{ type: 'profile', name: 'ハル', onboarded: true }, ...(xp ? [{ type: 'runEnd', mode: 'tower', floor: 1, cleared: true, stars: 0, climb: 1, xp: { first: xp, retry: 0, bonus: 0, total: xp }, firstCount: 0, comboMax: 0, ms: 1000 }] : []),
     ...more, ...Object.entries(lap).flatMap(([land, top]) => clears(MODE, land, top))];
   events.forEach((ev, i) => { s = STATE.applyEvent(s, { eid: 'pre:' + i, ...ev }, now - DAY).state; });
-  return { adv_state_v1: JSON.stringify(s), advcfg_howto: JSON.stringify(CORE.LANDS) };
+  return { adv_state_v1: JSON.stringify(s), advcfg_howto: JSON.stringify([...CORE.LANDS, ...CORE.LANDS.map(land => `lap2:${land}`)]) };
 }
 
 /* ---------- 問題の用意 ---------- */
@@ -291,6 +291,27 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     const text = await p.page.locator('dialog').innerText();
     check('やめるの窓: 裏の戦いの画面でも', /けいけんちは 入らないよ/.test(text) && !/ずかん/.test(text), text);
     noError(p, 'やめるの窓');
+    await p.close();
+  }
+
+  /* あそびかた: 裏で見た印と、ふつうで見た印は別 */
+  {
+    const { advcfg_howto, ...none } = saved(), p = await open('', { ...PHONE, reduced: true, storage: none }), box = p.page.locator('dialog'), kept = () => p.page.evaluate(() => JSON.parse(localStorage.getItem('advcfg_howto')));
+    const begin = async (mode, land) => { await p.page.evaluate(params => { window.ADV_APP.session.clear(); window.ADV_APP.go('play', params); }, { mode, land, stage: 1 }); await waitPhase(p, 'ask'); };
+    await begin(MODE, 'pf');
+    await box.waitFor({ timeout: 4000 });
+    check('あそびかた: はじめての裏の森では、裏の説明', /わった あとの 数は 見えないよ/.test(await box.innerText()), await box.innerText());
+    await press(p, 'わかった');
+    await p.page.waitForFunction(() => localStorage.getItem('advcfg_howto') !== null, null, { timeout: 3000 });
+    check('あそびかた: 裏は裏の印', JSON.stringify(await kept()) === '["lap2:pf"]', await kept());
+    await begin('stage', 'pf');
+    await box.waitFor({ timeout: 4000 }).catch(() => {});
+    check('あそびかた: 裏で始めた後、ふつうの森でも自動で出る', await box.count() === 1 && /数を 小さくしよう/.test(await box.innerText()));
+    if (await box.count()) await press(p, 'わかった');
+    await p.page.waitForTimeout(200);
+    check('あそびかた: 両方の印', JSON.stringify(await kept()) === '["lap2:pf","pf"]', await kept());
+    for (const mode of [MODE, 'stage']) { await begin(mode, 'pf'); await p.page.waitForTimeout(500); check(`あそびかた: 2回目の ${mode} では出ない`, await box.count() === 0); }
+    noError(p, 'あそびかたの印');
     await p.close();
   }
 
