@@ -181,10 +181,31 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
       const none = Boolean(b.once) && land !== 'pf';   // 1問も落とせない面
       check(`${name}: 1問でも落としたら終わる面だけ、そう言う`, /1問でも まちがえたら、そこで おしまい/.test(text) === none && (!none || !/つぎの 問題へ すすむよ|まちがえて いいのは/.test(text)), text);
       if (stage === 7 && !none) check(`${name}: まちがえてよい数`, text.includes(`まちがえて いいのは ${rule.total - rule.needFirst}問まで`), text);
+      check(`${name}: 全部いっぱつが要る4〜6面だけ、そう言う`, text.includes('ぜんぶ 1回で 正解すると クリア') === (rule.needFirst === rule.total && !b.once), text);
+      check(`${name}: まもりが無くなったら終わる事`, text.includes('まもりが なくなったら おしまい') === (stage === 8 && !none), text);
       if (stage === 8) check(`${name}: まもりの数`, text.includes(`まもりは ${rule.total - rule.needFirst + 1}まい。1回 まちがえると`), text);
       await press(p, 'とじる');
     }
     noError(p, `窓 ${xp}`);
+    await p.close();
+  }
+
+  /* 始める前の窓: 決まりの行がボタンに かくれる時は、続きがある印を出す。下まで送れば全部読める */
+  for (const [stage, width, height, fontScale, long] of [[7, 375, 667, 1, false], [8, 320, 568, 1, true], [7, 320, 568, 2, true]]) {
+    const p = await open('', { width, height, fontScale, reduced: true, storage: { ...saved({ lap: { pf: 7 } }), advcfg_tier: MODE } }), name = `窓 森${stage}面 ${width}×${height} 文字${fontScale}倍`, box = p.page.locator('dialog');
+    await toMap(p);
+    await p.page.locator(`.adv-square[data-stage="${stage}"] button`).click();
+    await p.page.waitForTimeout(400);
+    const hidden = () => box.evaluate(d => { const top = d.querySelector('.adv-dialog-acts').getBoundingClientRect().top; return [d.hasAttribute('data-more'), [...d.querySelectorAll('.adv-sheet-rule > *, .adv-sheet-line')].filter(x => x.getBoundingClientRect().bottom > top + 1).length]; });
+    const at = await hidden();
+    check(`${name}: かくれた行がある時だけ、続きがある印`, at[0] === long && at[1] > 0 === long, at);
+    if (long) check(`${name}: 印が1行（上下の余白 24px こみ）`, await box.locator('.adv-dialog-acts').evaluate(x => parseFloat(getComputedStyle(x, '::before').height)) <= 48, await box.locator('.adv-dialog-acts').evaluate(x => getComputedStyle(x, '::before').height));
+    if (shotDir) await shot(p, path.join(shotDir, `sheet-${stage}-${width}-${fontScale}.png`));
+    await box.evaluate(d => { d.scrollTop = d.scrollHeight; });
+    await p.page.waitForTimeout(200);
+    check(`${name}: 下まで送ると、全部の行が読めて印が消える`, (await hidden()).join() === 'false,0', await hidden());
+    if (shotDir && long) await shot(p, path.join(shotDir, `sheet-${stage}-${width}-${fontScale}-end.png`));
+    noError(p, name);
     await p.close();
   }
 
@@ -203,8 +224,8 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
       check(`${name}: ${i + 1}回目の後、残り ${rem} が画面・読み上げ・絵の どこにも無い`, found.length === 0, found);
       check(`${name}: ${i + 1}回目の後、体の数・大きさ・目・印が変わらない`, JSON.stringify(await body(p)) === JSON.stringify(start), await body(p));
       check(`${name}: ${i + 1}回目の後、落ちる印が無い`, await p.page.locator('.adv-play-part').count() === 0);
-      const said = [(await says(p)).replace(/\s/g, ''), (await heard(p)).replace(/\s/g, '')], head = hidden ? 'われた！' : `${q.factors[i]}でわれた！`;
-      check(`${name}: ${i + 1}回目の後の文`, said[0] === `${head}のこりの数はまだわれるかな？` && said[1] === head, said);
+      const said = [(await says(p)).replace(/\s/g, ''), (await heard(p)).replace(/\s/g, '')], tail = '？の数をおぼえてね。まだわれるかな？', head = hidden ? 'われた！' : `${q.factors[i]}でわれた！`;
+      check(`${name}: ${i + 1}回目の後の文`, said[0] === `${head}${tail}` && said[1] === head, said);
       const bag = p.page.locator('.adv-play-bag'), pieces = bag.locator('.adv-play-shard');
       check(`${name}: かけらの数`, await pieces.count() === i + 1);
       const texts = (await pieces.allTextContents()).join(''), label = await bag.getAttribute('aria-label');
@@ -225,21 +246,53 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     await p.close();
   }
 
-  /* 森: 300ms以内の2度目は、残りが割れる時も割れない時も、画面が同じ（何も変わらない） */
-  for (const stage of [1, 7]) for (const more of [true, false]) {
+  /* 森: 300ms以内の2度目は、残りが割れる時も割れない時も、押したキーが同じ時間だけ薄くなる。ほかは何も変わらない（合図から、まだ割れるかが分からない） */
+  for (const stage of [1, 7]) for (const reduced of [true, false]) {
+    const seen = [];
+    for (const more of [true, false]) {
+      let run = null;
+      for (let seed = 1; !run && seed < 6000; seed++) { const r = draw(newRun('pf', stage), seed), [f, g] = r.q.factors; if (r.q.factors.length > 2 && (g === f) === more) run = r; }
+      const p = await place(run, { reduced }), [f] = run.q.factors, name = `森 ${stage}面 二度押し（残りが${more ? '割れる' : '割れない'}・${reduced ? '動きを減らす' : '動く'}）`;
+      await canAct(p);
+      const got = await p.page.evaluate(async label => {
+        const key = document.querySelector(`.adv-play-key[aria-label="${label}"]`), view = document.querySelector('.adv-view');
+        const look = () => { const c = view.cloneNode(true); c.querySelectorAll('[data-dropped]').forEach(x => x.removeAttribute('data-dropped')); return c.innerHTML; };
+        key.click();
+        const before = look(), said = document.getElementById('adv-say').textContent;
+        key.click();
+        const same = before === look() && said === document.getElementById('adv-say').textContent, from = performance.now(), marked = [...view.querySelectorAll('[data-dropped]')], opacity = getComputedStyle(key).opacity;
+        while (key.dataset.dropped && performance.now() - from < 2000) await new Promise(requestAnimationFrame);
+        return { same, mark: marked.length === 1 && marked[0] === key ? key.dataset.dropped === undefined && 'key' : 'none', opacity, ms: performance.now() - from, attrs: key.getAttributeNames().join() };
+      }, `${f}で わる`);
+      check(`${name}: 押したキーだけが 0.3秒 薄くなり、ほかは変わらない`, got.same && got.mark === 'key' && got.opacity === '0.4' && got.ms >= 280 && got.ms <= 480, got);
+      check(`${name}: 数えない`, (await session(p)).run.play.taken.length === 1 && (await session(p)).run.play.mistakes === 0, (await session(p)).run.play);
+      seen.push([got.same, got.mark, got.opacity, got.attrs]);
+      noError(p, name);
+      await p.close();
+    }
+    check(`森 ${stage}面 二度押し: 割れる時と割れない時で、合図が同じ`, JSON.stringify(seen[0]) === JSON.stringify(seen[1]), seen);
+  }
+
+  /* 森: 押した時刻は、やりかけの再開の後に持ち越さない（正しい1押しが消えない） */
+  {
     let run = null;
-    for (let seed = 1; !run && seed < 6000; seed++) { const r = draw(newRun('pf', stage), seed), [f, g] = r.q.factors; if (!r.q.isPrimeCreature && r.q.factors.length > 2 && (g === f) === more) run = r; }
-    const p = await place(run), [f] = run.q.factors, name = `森 ${stage}面 二度押し（残りが${more ? '割れる' : '割れない'}）`;
+    for (let seed = 1; !run && seed < 6000; seed++) { const r = draw(newRun('pf', 1), seed), [f, g] = r.q.factors; if (r.q.factors.length > 2 && g === f) run = r; }
+    const [f] = run.q.factors, p = await place({ ...run, play: { ...CORE.pfAct(run.q, run.play, { type: 'tap', p: f, t: 0 }).st, last: { key: f, t: 1e5 } } });
     await canAct(p);
-    const same = await p.page.evaluate(label => {
-      const key = document.querySelector(`.adv-play-key[aria-label="${label}"]`), look = () => document.querySelector('.adv-view').innerHTML;
-      key.click();
-      const before = look();
-      key.click();
-      return before === look();
-    }, `${f}で わる`);
-    check(`${name}: 画面が変わらない`, same && (await session(p)).run.play.taken.length === 1 && (await session(p)).run.play.mistakes === 0, (await session(p)).run.play);
-    noError(p, name);
+    await p.page.evaluate(() => { performance.now = () => 1e5 + 100; });   // 前の回に押した時刻のすぐ後と同じ時計にする
+    await p.page.locator(`.adv-play-key[aria-label="${f}で わる"]`).click();
+    check('森: 続きから開いた後の1押しは、前に押した時刻に関係なく数える', (await session(p)).run.play.taken.length === 2, (await session(p)).run.play);
+    await p.close();
+  }
+
+  /* 森: 指で押した後に残る「上に乗せた時」の見え方で、選んだ素数が分からない */
+  {
+    const p = await place(draw(newRun('pf', 5), 11)), key = p.page.locator('.adv-play-key').first(), look = () => key.evaluate(x => [getComputedStyle(x).borderColor, getComputedStyle(x.querySelector('.adv-art')).transform].join());
+    await canAct(p);
+    const before = await look();
+    await key.hover();
+    await p.page.waitForTimeout(200);
+    check('森 5面: キーに乗せても、枠と絵が変わらない', await look() === before, [before, await look()]);
     await p.close();
   }
 
@@ -267,7 +320,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
   }
 
   /* 登場: しばりの1行は、狭い画面・大きい文字でも画面の中に全部入る。動きを控える時は、登場は出ず読み上げで言う */
-  for (const [land, stage, fontScale, reduced] of [['pf', 4, 1, false], ['pf', 4, 2, false], ['mul', 8, 2, false], ['pf', 4, 1, true]]) {
+  for (const [land, stage, fontScale, reduced] of [['pf', 4, 1, false], ['pf', 4, 2, false], ['mul', 8, 2, false], ['kj', 6, 2, false], ['pf', 4, 1, true]]) {
     const p = await open('', { width: 320, height: 640, fontScale, reduced, storage: saved({ lap: { [land]: stage - 1 } }) }), name = `登場 ${land} ${stage}面 幅320 文字${fontScale}倍`, box = p.page.locator('.adv-play-intro');
     await p.page.evaluate(params => window.ADV_APP.go('play', params), { mode: MODE, land, stage });
     await p.page.waitForTimeout(1900);
@@ -276,6 +329,8 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     } else {
       const rows = await box.locator(':scope > *').evaluateAll(list => list.map(x => { const r = x.getBoundingClientRect(); return [x.className || x.tagName, r.left, r.top, r.right, r.bottom].map(v => (typeof v === 'number' ? Math.round(v) : v)); }));
       check(`${name}: 文が切れない`, rows.filter(r => r[0] === 'P' || r[0] === 'adv-play-intro-bind').length === 2 && rows.filter(r => r[0] === 'P' || r[0] === 'adv-play-intro-bind').every(([, l, t, r, b]) => l >= 0 && r <= 320 && t >= 0 && b <= 640), rows);
+      const band = await box.locator('.adv-play-intro-band').evaluate(x => { const list = [], walk = document.createTreeWalker(x, NodeFilter.SHOW_TEXT); while (walk.nextNode()) { const r = document.createRange(); r.selectNodeContents(walk.currentNode); list.push(...r.getClientRects()); } return [Math.min(...list.map(b => b.left)), Math.max(...list.map(b => b.right))].map(Math.round); });
+      check(`${name}: 帯の字も切れない`, band[0] >= 4 && band[1] <= 316, band);
       if (shotDir) await shot(p, path.join(shotDir, `entrance-320-${land}-${fontScale}.png`));
     }
     noError(p, name);
@@ -390,11 +445,28 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     await none('はじめ');
     await slip(p);
     await none('まちがえた後');
+    check(`${name}: 1問までまちがえてよい面では、クリアできなくなったと言わない`, !/つぎの ちょうせんで/.test(await says(p)), await says(p));
     check(`${name}: もういちど と言う`, /おしい！/.test(await says(p)) && /おしい！ もういちど/.test(await heard(p)), [await says(p), await heard(p)]);
     await p.page.reload();
     await waitPhase(p, 'ask');
     await none('まちがえた後に読み直しても');
     check(`${name}: 読み直しても、チャンスは減ったまま`, (await session(p)).run.play.mistakes === 1);
+    noError(p, name);
+    await p.close();
+  }
+
+  /* 峠・分配・里の4〜6面: 1問まちがえるとクリアできない。最初の1回だけ それを言い、最後まで続けられる */
+  for (const [land, stage] of [['mul', 4], ['dl', 5], ['kj', 6]]) {
+    const p = await place(draw(newRun(land, stage), 7), { width: 320, height: 568 }), name = `${land} ${stage}面の はじめてのまちがい`, flat = t => t.replace(/\s/g, ''), line = 'この回のクリアはつぎのちょうせんで。さいごまでやってみよう';
+    await slip(p);
+    check(`${name}: 文と読み上げ`, flat(await says(p)).includes(line) && flat(await heard(p)).includes(line), [await says(p), await heard(p)]);
+    check(`${name}: 続けられる`, await p.page.locator('.adv-view[data-phase="ask"]').count() === 1);
+    if (shotDir) await shot(p, path.join(shotDir, `slip-${land}-${stage}.png`));
+    await solve(p);
+    await onward(p);
+    await waitPhase(p, 'ask');
+    await slip(p);
+    check(`${name}: 2回目からは言わない`, !flat(await says(p)).includes('つぎのちょうせんで'), await says(p));
     noError(p, name);
     await p.close();
   }
@@ -467,7 +539,8 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     await p.page.evaluate(() => document.activeElement.blur());   // 窓を閉じると「？」に戻るので、Enter で また開かないようにする
     for (let i = 0; i <= maxShown; i++) { if (i) { await onward(p); await waitPhase(p, 'ask'); } await slip(p); await waitPhase(p, 'after'); }
     check(`${name}: 落としてよい数をこえたら、そこで終わる`, await p.page.locator('.adv-play-acts .adv-btn--main').innerText() === 'けっかを 見る');
-
+    check(`${name}: 終わる理由を言う`, (await says(p)).replace(/\s/g, '').includes('まちがえたので、この回はここまで') && (await heard(p)).includes('この回は ここまで'), await says(p));
+    if (shotDir) await shot(p, path.join(shotDir, `stop-${land}-${stage}.png`));
     await onward(p);
     await waitPhase(p, 'result');
     const text = await p.page.locator('.adv-play-report').innerText();
@@ -546,22 +619,25 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
   }
 
   /* 問題がふえる面（里は12問中11問）: 狭い画面・大きい文字でも、いま何問目かの所と、結果の丸が切れない */
-  for (const land of ['mul', 'kj']) for (const fontScale of [1, 2]) {
-    let run = newRun(land, 1);
-    const { total, needFirst } = CORE.stageRule({ mode: MODE, land, stage: 1 }), name = `問題がふえる面 ${land} 幅320 文字${fontScale}倍`;
-    while (run.results.length < total - 1) run = CORE.runAnswer(draw(run, 40 + run.results.length), { solvedBy: run.results.length < 2 ? 'retry' : 'first' });
+  for (const [land, stage] of [['mul', 1], ['kj', 1], ['pf', 1], ['kj', 4]]) for (const fontScale of [1, 2]) {
+    let run = newRun(land, stage);
+    const { total, needFirst } = CORE.stageRule({ mode: MODE, land, stage }), name = `丸の数 ${land} ${stage}面 幅320 文字${fontScale}倍`;
+    while (run.results.length < total - 1) run = CORE.runAnswer(draw(run, 40 + run.results.length), { solvedBy: run.results.length < 3 ? 'retry' : 'first' });
     const p = await place(draw(run, 3), { width: 320, height: 640, fontScale });
     const inside = sel => p.page.locator(sel).evaluateAll(list => list.map(x => { const r = x.getBoundingClientRect(); return [r.left, r.right, r.width, r.height].map(v => Math.round(v)); }));
     const at = await inside('.adv-play-steps');
     check(`${name}: 何問目かが切れない`, at.length === 1 && at[0][0] >= 0 && at[0][1] <= 320 && (await p.page.locator('.adv-play-steps').innerText()).replace(/\s/g, '').includes(`${total}/${total}問`), at);
-    if (shotDir) await shot(p, path.join(shotDir, `more-${land}-${fontScale}-play.png`));
+    if (shotDir) await shot(p, path.join(shotDir, `more-${land}${stage}-${fontScale}-play.png`));
     await solve(p);
     await onward(p);
     await waitPhase(p, 'result');
     await p.page.waitForTimeout(400);
     const pips = await inside('.adv-play-report .adv-play-need i');
     check(`${name}: 結果の丸が画面の中で、つぶれない`, pips.length === needFirst && pips.every(([l, r, w, h]) => l >= 0 && r <= 320 && Math.abs(w - h) <= 1), pips);
-    if (shotDir) { await p.page.locator('.adv-play-report .adv-play-need').scrollIntoViewIfNeeded(); await shot(p, path.join(shotDir, `more-${land}-${fontScale}-result.png`)); }
+    const rowsOf = list => [...new Set(list)].map(top => list.filter(t => t === top).length);
+    const tops = await p.page.locator('.adv-play-report .adv-play-need i').evaluateAll(list => list.map(x => Math.round(x.getBoundingClientRect().top)));
+    check(`${name}: 2段になる時、段の丸の数が かたよらない`, needFirst > 10 || Math.max(...rowsOf(tops)) - Math.min(...rowsOf(tops)) <= 1, rowsOf(tops));
+    if (shotDir) { await p.page.locator('.adv-play-report .adv-play-need').scrollIntoViewIfNeeded(); await shot(p, path.join(shotDir, `more-${land}${stage}-${fontScale}-result.png`)); }
     noError(p, name);
     await p.close();
   }
@@ -576,6 +652,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     check('おうちの方へ: 記録の題に裏が入る', await p.page.getByRole('heading', { name: 'ハード・鬼ハード・裏モードの記録' }).isVisible());
     const rules = (await p.page.locator('.adv-parent').textContent()).replace(/\s/g, '');
     check('おうちの方へ: 面ごとに要る いっぱつを言う', rules.includes('かけ算の峠・分配の塔・ことわざの里では、ハードより2つ上のステージの大きさの問題が出ます（ステージ7とボスは、いちばん難しい問題）。ステージ3まではハードより問題が2問多く、まちがえてよいのは1問までです。ステージ4からは、全問いっぱつでクリアです。') && rules.includes('かけ算の峠・分配の塔・ことわざの里のステージ7とボスは、1問でもまちがえると、そこで終わります'), rules.slice(rules.indexOf('「裏モード」は'), rules.indexOf('「裏モード」は') + 400));
+    check('おうちの方へ: 裏の文は、森・ほかの国・チャンス1回・記録の4つの段落', await p.page.locator('.adv-parent p').evaluateAll(list => { const at = list.findIndex(x => x.textContent.startsWith('「裏モード」は')); return [1, 2, 3].map(i => list[at + i].textContent.slice(0, 5)); }).then(heads => heads.join('|') === 'かけ算の峠|ステージ7|まちがえた'));
     check('おうちの方へ: 裏の決まり', text.includes('ステージ4からは、選んだ素数も見えません') && text.includes('ステージ7とボスは、1問につき答えられるのは1回だけ') && !/undefined|NaN|null/.test(text));
     await checkPage(p, 'おうちの方へ');
     noError(p, 'おうちの方へ');
@@ -597,6 +674,22 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     const text = await p.page.locator('dialog').innerText();
     check('食い違い: 裏の記録が無い方を残す時の注意', text.includes(`${NAME}の記録が無い方を残します。`) && !/神ハード|素数スピード/.test(text), text);
     noError(p, '食い違い');
+    await p.close();
+  }
+
+  /* クラウドの記録との食い違い: 後から足した遊び方（state の TIER_EXTRAS）の全部が、要点の行に出る */
+  for (const row of STATE.TIER_EXTRAS) {
+    const other = JSON.parse(saved().adv_state_v1), strength = { speedKami: 'kami', speedZettai: 'zettai' }[row.key];
+    const ev = strength ? { type: 'speedEnd', mode: 'vs', rival: 0, strength, shards: 0, won: true, stars: 1, ms: 1000 } : last(clears(row.key, 'pf', 1)), s = STATE.applyEvent(other, { eid: 'y', ...ev }, Date.now()).state;
+    const state = JSON.parse(JSON.stringify(s)), none = { ...other, xp: 1 };
+    check(`食い違い ${row.key}: 記録が作れた`, Boolean(state.tiers && state.tiers[row.key]), Object.keys(state.tiers));
+    const p = await open('', { ...PHONE, reduced: true, storage: { ...saved(), adv_state_v1: JSON.stringify(none) }, init: `(${x => document.addEventListener('DOMContentLoaded', () => {
+      Object.assign(window.ADV_APP.cloud, { configured: () => true, status: () => ({ kind: 'conflict', at: null, conflict: { cloud: x } }), syncNow: () => Promise.resolve() });
+    }, { capture: true, once: true })})(${JSON.stringify(state)});` });
+    await p.page.evaluate(() => window.ADV_APP.go('parent'));
+    const lines = await p.page.locator('.adv-sync .adv-swap-kami').allTextContents();
+    check(`食い違い ${row.key}: 要点の行が、両方の記録に出る`, lines.length === 2 && /まだ/.test(lines[0]) && !/まだ/.test(lines[1]), lines);
+    noError(p, `食い違い ${row.key}`);
     await p.close();
   }
 });

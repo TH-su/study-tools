@@ -325,9 +325,11 @@
 
   /* ---------- 戦い ---------- */
   const HOLD_MS = 400, HOLD_MS_ONI = 600;   // 問題が出てから（その間に押されたら、最後の手から）この長さ 静かになるまで、答えの手を受け取らない。鬼ハードと、チャンスが1回の問題は、1手で終わるので長め
+  const FADE_MS = 300;   // 捨てた手のキーを薄く見せる長さ
   function battle(root, box, fresh) {
     const { runId, mode, params } = box, tally = box.tally = { ...newTally(), ...box.tally };   // 前の版のやりかけには、足した項目が無い
     let { run } = box;
+    if (run.q && run.q.blind && run.play.last) run = { ...run, play: { ...run.play, last: undefined } };   // 押した時刻は、続きから開いた後の時計とは比べられない
     let phase = 'ask';           // 'intro' ボスの登場中 ／ 'ask' 考え中 ／ 'after' 答えが決まった後
     let tick = performance.now(), readyAt = 0, offKeys = () => {};
     let ui = {};                 // 今の問題の部品
@@ -718,12 +720,18 @@
       };
       bag.setAttribute('role', 'img');
       drawBag();
+      // 裏の連打よけで捨てた手の合図。残りが割れても割れなくても同じ（ちがうと、まだ割れるかが分かってしまう）
+      function fade(button) {
+        if (button.dataset.dropped) return;
+        button.dataset.dropped = '1';
+        A.after(FADE_MS, () => { delete button.dataset.dropped; });
+      }
       function act(action, button) {
         if (!canAnswer()) return;
         const before = ui.foe.querySelector('svg'), rem = run.play.rem;
         const r = C.pfAct(q, run.play, { ...action, t: performance.now() });
         run = { ...run, play: r.st };   // 数えない手でも入れかえる（鬼ハードは、続けて押した時刻をここに持つ）
-        if (r.result === 'ignored') return;
+        if (r.result === 'ignored') { if (q.blind) fade(button); return; }
         if (r.result === 'miss') { miss(r.hint, button); return; }
         const p = last(r.st.taken);
         ui.play = r.st;
@@ -739,7 +747,7 @@
         flyShard(p, last([...bag.querySelectorAll('.adv-play-shard')]));
         save();
         A.after(140, () => A.sfx('shard'));
-        const [title, text, said] = q.blind ? [q.nolist ? 'われた！' : `${p}で われた！`, 'のこりの 数は まだ われるかな？', q.nolist ? 'われた！' : `${p} で われた！`]
+        const [title, text, said] = q.blind ? [q.nolist ? 'われた！' : `${p}で われた！`, run.results.length ? 'のこりの 数は まだ われるかな？' : '？の 数を おぼえてね。まだ われるかな？', q.nolist ? 'われた！' : `${p} で われた！`]
           : [`${rem}÷${p}＝${r.st.rem}`, `小さく なったよ。${r.st.rem}は まだ われるかな？`, `${rem} わる ${p} は ${r.st.rem}`];
         speak(title, text);
         foldScene();
@@ -956,10 +964,12 @@
         return;
       }
       drawPips();
-      const { nohint, blind } = ui.q;
-      speak(first ? `おしい！ ${first}` : 'おしい！ もういちど', nohint ? null : hint, 'cheer');
+      const { nohint, blind } = ui.q, { needFirst, total } = C.runSummary(run);
+      // ヒントの無い面で、全部いっぱつが要る時の、はじめての まちがい。もうクリアには届かない
+      const over = nohint && needFirst === total && run.play.mistakes === 1 && run.results.every(r => r.solvedBy === 'first') ? 'この回の クリアは つぎの ちょうせんで。さいごまで やってみよう' : null;
+      speak(first ? `おしい！ ${first}` : 'おしい！ もういちど', nohint ? over : hint, 'cheer');
       foldScene();
-      A.say(nohint ? 'おしい！ もういちど。' : `おしい！ もういちど。${blind ? '' : 'ヒント。'}${hint}`);
+      A.say(nohint ? `おしい！ もういちど。${over || ''}` : `おしい！ もういちど。${blind ? '' : 'ヒント。'}${hint}`);
     }
     function answerEvent(r) {
       const { q } = r;
@@ -1066,15 +1076,16 @@
       if (hop && now.height) move(boss, [{ transform: `translateY(${was.bottom - now.bottom}px) scale(${Math.min(was.width, was.height) / Math.min(now.width, now.height)})` }, { transform: 'none' }], { duration: 380 });
     }
     function drawAfter(q, solvedBy, light) {
-      const shown = solvedBy === 'shown', [title, text] = praise(q, solvedBy), { built } = last(run.results);
-      const { done } = C.runSummary(run);
+      const shown = solvedBy === 'shown', { built } = last(run.results), { done, answered, total } = C.runSummary(run);
+      const stopped = shown && q.once && done && answered < total;   // チャンス1回の面で、もう届かないので途中で終わる
+      const [title, text] = stopped ? ['まちがえたので、この回は ここまで', praise(q, solvedBy)[1]] : praise(q, solvedBy);
       const steps2 = h('ol', { class: 'adv-play-solution', hidden: true });
-      const openSolution = () => {
+      const openSolution = lead => {
         steps2.replaceChildren(...solutionRows(q));
         steps2.hidden = false;
         explain.hidden = true;
         [...steps2.children].forEach((li, i) => move(li, [{ transform: 'translateX(-24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, delay: 200 + i * 520 }));
-        A.say(steps2.textContent);
+        A.say(`${lead ? `${lead}。` : ''}${steps2.textContent}`);
       };
       const explain = h('button', { class: 'adv-btn', onclick: () => { A.sfx('tap'); openSolution(); keepFocus(steps2); } }, 'かいせつ');
       const nextButton = h('button', { class: 'adv-btn adv-btn--main', onclick: next }, done ? 'けっかを 見る' : 'つぎへ');
@@ -1089,7 +1100,7 @@
       if (shown && withLives) speak('いのちが なくなった！', q.kami ? 'さいごの 数は こう つくるよ' : 'さいごの 数は こう わけるよ', 'idle');
       else speak(title, text, shown ? 'idle' : last(run.results).combo >= 3 ? 'trick' : 'happy');
       A.say([title, answerLine(q, shown ? null : built), text, q.land === 'kj' ? q.explain.m : '', ...lights.map(l => l.text)].filter(Boolean).join('。'));
-      if (shown && q.land !== 'kj') openSolution();
+      if (shown && q.land !== 'kj') openSolution(stopped ? title : null);
       lights.forEach((l, i) => later(500 + i * 260, () => A.sfx(l.tone)));
       panel.querySelectorAll('.adv-play-lights li').forEach((li, i) => move(li, RISE, { delay: 500 + i * 260 }));
       offKeys = A.keys({ Enter: next, ' ': next });
