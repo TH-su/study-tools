@@ -69,11 +69,11 @@
 //     神（mode 'kami'・land は 'pf' だけ）: 数をつくる問題。問題と手の口・数の範囲・問題数・いのちは adventure-kami.js（この部品が無いと、神だけ始められない）。
 //       いのち・★・届かない時の決まりは鬼と同じ。おまけは鬼の1.5倍。リベンジにも図鑑（items.primes）にも残さず、キラは出ない。
 //       run.q は kamiQuestion の q、run.play は kamiStart の様子。結果の1問は built（置いた札・小さい順）も持つ
-//     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: 森の段・問題数・要る いっぱつ（1〜6面）はハードと同じ。ほかの国は、2つ上の面の段の問題（LAP2_DS_REST）で、1〜3面は問題がハードより2問多く、落としてよいのは1問（LAP2_MORE）。4面からは問題数がハードと同じで、全部いっぱつが要る。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
+//     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: 森の段・問題数・要る いっぱつ（1〜6面）はハードと同じ（数の幅は、1・2・7面とボスだけ裏の表 LAP2_WIDTH）。ほかの国は、2つ上の面の段の問題（LAP2_DS_REST）で、1〜3面は問題がハードより2問多く、落としてよいのは1問（LAP2_MORE）。4面からは問題数がハードと同じで、全部いっぱつが要る。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
 //       blind 割った後の数を見せない（同じ素数を2回以上使う数だけを出す。genRepeat） ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
 //       once の面（7・8面）は、しばりの表に書いた数まで落としてよく、こえたら その場で終わる（needFirst は 問題数 − その数）。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
 //   stageRule({ mode:'stage'|'ura'|'oni'|'kami'|'lap2', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数。しばりのある面だけ binds（{blind:true, …}）も持つ
-//   longestRun() → 1回で答える問題の、いちばん多い数（全部の遊び方の中で。今は 裏の里の12問） ／ lap2Line(land, stage, ハードの決まり＋once) → 裏のクリアの線（試験も使う）
+//   longestRun() → 1回で答える問題の、いちばん多い数（全部の遊び方の中で。今は 裏の里の12問） ／ lap2Width(stage, d) → 裏の森の数の幅 {cap 上限, count:[少, 多] 素数の個数, wide 裏だけの幅か}（使う素数は段 d の物） ／ lap2Line(land, stage, ハードの決まり＋once) → 裏のクリアの線（試験も使う）
 //   missLimit(run) → 今の問題で、この回数まちがえたら解き方を見せる ／ missesLeft(run) → あと何回まちがえられるか ／ solvedByOf(run) → 今の問題の solvedBy
 //     どれも run.play.mistakes から毎回数える。今の問題が無い時は null
 //   startRun({ mode:'stage'|'ura'|'oni'|'kami'|'lap2'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
@@ -255,23 +255,29 @@
       prime: [creaturePrimes(keys[keys.length - 1]).filter(p => p <= prime.cap).map(p => [p])]
     });
   }
-  // 裏の森の出題: その段の数（PF_RULES の上限と個数）のうち、同じ素数を2回以上使い、違う素数が2つ以上ある数だけ。
+  // 裏の森の出題: その面の幅（lap2Width の上限と個数）の数のうち、同じ素数を2回以上使い、違う素数が2つ以上ある数だけ。
   //   どの素数も1回だけの数は、割れる素数を1回ずつ押すだけで、素数1つだけの数（8・27）は、同じ素数を押し続けるだけで、割った後の数を覚えなくても解ける
   // 数の形（小さい順の素数ごとの、使う回数。2×2×3×7 は 2・1・1）を先に引き、その形の数を同じ割合で引く。形がかたよると、決まった押し方でよく当たってしまう（tests/hard-rates.mjs の guessRate）
   //   数の種類が少ない形も LAP2_SHAPE_MAX 種までは重みをそろえる（それより多い形ばかりにならず、1つの数ばかりも出ない）
   const LAP2_SHAPE_MAX = 3;
-  const repeatPools = [];
-  function repeatPool(d) {
-    if (repeatPools[d]) return repeatPools[d];
-    const { use, cap, count: [low, high] } = PF_RULES[d], shapes = new Map();
+  // 裏の森だけの、数の幅。無い面は、段の幅（PF_RULES）のまま。使う素数とキーは、どの面も段の物。面が進んでも、上限も個数も下がらないようにする
+  //   1・2面: 段の幅だと数が106・162種類しか無く、形が少ないので、決まった押し方で当たる
+  //   7面・ボス: 段の幅だと、鬼と同じくらいのクリア率になる（tests/hard-rates.mjs の表で決めた）
+  const LAP2_WIDTH = { 1: { cap: 1700, count: [2, 6] }, 2: { cap: 2000, count: [2, 6] }, 7: { cap: 100000, count: [5, 8] }, 8: { cap: 100000, count: [5, 8] } };
+  const lap2Width = (stage, d) => { const { cap, count } = LAP2_WIDTH[stage] || PF_RULES[d]; return { cap, count, wide: stage in LAP2_WIDTH }; };
+  const repeatPools = {};
+  function repeatPool(stage, d) {
+    const key = `${stage}:${d}`;
+    if (repeatPools[key]) return repeatPools[key];
+    const { use } = PF_RULES[d], { cap, count: [low, high] } = lap2Width(stage, d), shapes = new Map();
     for (let n = low; n <= high; n++) for (const factors of productsOf(primesUpTo(use), n, cap)) {
       const primes = [...new Set(factors)], shape = primes.map(p => factors.filter(f => f === p).length).join();
       if (primes.length === n || primes.length === 1) continue;
       shapes.set(shape, (shapes.get(shape) || []).concat([factors]));
     }
-    return (repeatPools[d] = [...shapes.values()].map(list => [Math.min(list.length, LAP2_SHAPE_MAX), list]));
+    return (repeatPools[key] = [...shapes.values()].map(list => [Math.min(list.length, LAP2_SHAPE_MAX), list]));
   }
-  const genRepeat = (d, rng) => makePf(d, pick(rng, pickWeighted(rng, repeatPool(d))));
+  const genRepeat = (stage, d, rng) => makePf(d, pick(rng, pickWeighted(rng, repeatPool(stage, d))));
   // quiet は鬼の問題の印。割れる素数を教えず、同じキーの連打を おてつきに数えない（pfAct）
   function genOni(stage, rng) {
     const kind = pickWeighted(rng, Object.entries(ONI_RULES[stage].mix).map(([name, rate]) => [rate, name]));
@@ -695,7 +701,7 @@
     if (!LANDS.includes(land)) throw new Error(`知らない国です: ${land}`);
     return drawFresh(() => MAKERS[land](clampD(d), rng, ctx), ctx);
   }
-  const genRepeatQuestion = (d, rng, ctx) => drawFresh(() => genRepeat(clampD(d), rng), ctx);
+  const genRepeatQuestion = (stage, d, rng, ctx) => drawFresh(() => genRepeat(stage, clampD(d), rng), ctx);
   function genOniQuestion(stage, rng, ctx) {
     if (!ONI_RULES[stage]) throw new Error(`鬼ハードに無いステージです: ${stage}`);
     return drawFresh(() => genOni(stage, rng), ctx);
@@ -1011,7 +1017,7 @@
     if (run.mode === 'oni') return genOniQuestion(run.stage, rng, more);
     if (run.mode === 'kami') return kamiPart().kamiQuestion(run.stage, rng, { recent, past: run.results.map(r => r.q) });
     const [land, d] = nextLandAndD(run, rng, ctx), { plainArt, binds } = planOf(run);
-    return Object.assign({}, binds.blind ? genRepeatQuestion(d, rng, more) : genQuestion(land, d, rng, more), land === 'pf' && plainArt ? { hints: false } : null, binds);
+    return Object.assign({}, binds.blind ? genRepeatQuestion(run.stage, d, rng, more) : genQuestion(land, d, rng, more), land === 'pf' && plainArt ? { hints: false } : null, binds);
   }
   function runNextQuestion(run, rng, ctx) {
     if (run.q || isDone(run)) return run;
@@ -1103,7 +1109,7 @@
     genQuestion, genOniQuestion, questionKey, questionRef, questionFromRef,
     pfStart, pfAct, pfSolution, checkNumber, dlWeight, firstMeet,
     xpForAnswer, clearBonus, totalForLevel, levelFromXp, titleFor, companionFormFor, unlocksAt, updateRating, perks, withPerk, nextMilestone,
-    startRun, runNextQuestion, runAnswer, runSummary, stageRule, lap2Line, longestRun, missLimit, missesLeft, solvedByOf, towerD, isGuardFloor, towerPass, towerStartFloor
+    startRun, runNextQuestion, runAnswer, runSummary, stageRule, lap2Line, lap2Width, longestRun, missLimit, missesLeft, solvedByOf, towerD, isGuardFloor, towerPass, towerStartFloor
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_CORE = api;
