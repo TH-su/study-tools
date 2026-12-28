@@ -64,6 +64,33 @@ export function forestRate(mode, stage, name, runs = RUNS, seedAs = mode) {
   }
   return cleared / runs;
 }
+// 残りを覚えない解き手（裏の森）。はじめの数を割る素数だけは分かり、小さい順に gap ミリ秒おきに押して、最後に「素数だ！」と言う。way は、次の素数へ移る時:
+//   'miss' はずれと言われるまで同じキーを押し続ける ／ 'silent' 反応が無くなったら移る（連打の返事を手がかりにする） ／ 'once' どの素数も1回だけ
+export function mashRate(stage, way, gap, runs = RUNS) {
+  const rng = CORE.makeRng(stage * 1000 + 77);
+  let cleared = 0;
+  for (let i = 0; i < runs; i++) {
+    let run = CORE.startRun({ mode: 'lap2', land: 'pf', stage });
+    while (!CORE.runSummary(run).done) {
+      run = CORE.runNextQuestion(run, rng, {});
+      const { q } = run;
+      let t = 0, done = false;
+      const hit = action => { t += gap; const r = CORE.pfAct(q, run.play, { ...action, t }); run = { ...run, play: r.st }; done = r.result === 'finished'; return r.result; };
+      for (const p of q.keys.filter(k => q.n % k === 0)) {
+        for (let more = true; more && !done && CORE.missesLeft(run) > 0;) {
+          const got = hit({ type: 'tap', p });
+          more = way === 'miss' ? got !== 'miss' : way === 'silent' && got === 'divided';
+        }
+      }
+      t += 1000;
+      while (!done && CORE.missesLeft(run) > 0) hit({ type: 'declare' });
+      run = CORE.runAnswer(run, { solvedBy: CORE.solvedByOf(run) });
+    }
+    if (CORE.runSummary(run).cleared) cleared++;
+  }
+  return cleared / runs;
+}
+export const MASH_LINE = 0.02;   // 7面・ボスで、はずれるまで連打する解き手の上。反応を手がかりにする連打は、1回ずつの解き手より得をしない事が線
 // 鬼の線 [下, 上]（じょうずの遊び手）
 export const ONI_LINES = stage => (stage <= 3 ? [0.30, 0.60] : stage <= 6 ? [0.10, 0.30] : stage === 7 ? [0, 0.15] : [0, 0.05]);
 
@@ -92,6 +119,10 @@ function forest() {
     }))];
   });
   table(`素因数の森のクリア率（1ます ${RUNS}回）`, ['ステージ', ...modes.flatMap(([, label]) => names.map(name => `${label}・${name}`))], rows);
+  table('森の裏の、残りを覚えない解き手のクリア率', ['ステージ', 'はずれるまで連打 200ms', '同 900ms', '反応が無ければ次へ 200ms', '1回ずつ 900ms'], STAGES.map(stage => {
+    const [quick, slow, silent, once] = [['miss', 200], ['miss', 900], ['silent', 200], ['once', 900]].map(([way, gap]) => mashRate(stage, way, gap));
+    return [stageName(stage), pct(quick) + check(stage < 7 || quick < MASH_LINE, `はずれるまで連打 ${stageName(stage)} ${pct(quick)}`), pct(slow), pct(silent) + check(silent <= once, `連打の得 ${stageName(stage)} ${pct(silent)}・1回ずつ ${pct(once)}`), pct(once)];
+  }));
 }
 
 /* ---------- 峠・分配・里 ---------- */

@@ -745,6 +745,8 @@
       const buttons = q.keys.map((p, i) => h('button', { class: 'adv-btn adv-play-key', 'aria-label': `${p}で わる`, 'aria-keyshortcuts': PF_KEYS[i], 'data-key': PF_KEYS[i].toUpperCase(), onclick: e => act({ type: 'tap', p }, e.currentTarget), onmousedown: stay },
         art(ART.shard(p))));
       const declare = h('button', { class: 'adv-btn adv-btn--main adv-play-declare', 'aria-label': '素数だ！', onclick: e => act({ type: 'declare' }, e.currentTarget), onmousedown: stay }, rt('素数だ！'));
+      // 裏は、同じキーの2度目を 300ms の間しか捨てない。ボタンの上で Enter を押し続けた時に、手が入り続けないようにする
+      if (q.blind) for (const b of [...buttons, declare]) b.addEventListener('keydown', e => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); });
       const byKey = (action, button) => () => act(action, button);
       const keys = { Enter: byKey({ type: 'declare' }, declare), p: byKey({ type: 'declare' }, declare) };
       q.keys.forEach((p, i) => { keys[PF_KEYS[i]] = byKey({ type: 'tap', p }, buttons[i]); });

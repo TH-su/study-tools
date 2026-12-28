@@ -258,18 +258,42 @@ test('森: まちがえた時の文は決まった2つだけで、残り・商�
   assert.deepEqual([...hints].sort(), ['declare まだ われるよ', 'tap その 数では われないよ']);
 });
 
-test('チャンス1回: 1回まちがえたら、その問は落とす。正しい二度押し（同じ素数を2回）は通り、割れた直後の同じキーの二度押しは まちがいにしない', () => {
+test('森: 同じキーを 300ms 以内にもう一度押した手は、割れても割れなくても同じに 何も起きない（どの面でも。素数だ！も）', () => {
+  for (const stage of STAGES) for (const [n, action] of [[4 * 53, { type: 'tap', p: 2 }], [2 * 53, { type: 'tap', p: 2 }]]) {
+    const run = start('pf', stage), q = { ...run.q, n, factors: undefined }, act = (st, t, a = action) => CORE.pfAct(q, st, { ...a, t });
+    const first = act(CORE.pfStart(q), 1000);
+    assert.equal(first.result, 'divided');
+    for (const t of [1000, 1100, 1300]) assert.deepEqual(act(first.st, t), { st: first.st, result: 'ignored', hint: '' }, `${stage}面 ${n} ${t}`);
+    // 300ms は最初の押しから数える。無かった事にした手では延びない
+    assert.equal(act(act(first.st, 1290).st, 1301).result, n % 4 ? 'miss' : 'divided', `${stage}面 ${n}`);
+  }
+  const { q, play: st } = start('pf', 1), said = CORE.pfAct({ ...q, n: 4 }, { ...st, rem: 4 }, { type: 'declare', t: 1000 });
+  assert.equal(said.result, 'miss');
+  assert.deepEqual(CORE.pfAct({ ...q, n: 4 }, said.st, { type: 'declare', t: 1200 }), { st: said.st, result: 'ignored', hint: '' });
+});
+
+test('森: 連打しても得をしない。はずれるまで連打する解き手は 7面とボスをクリアできず、反応を手がかりにする連打は、どの素数も1回だけ押す解き手と同じ率', async t => {
+  const { mashRate, MASH_LINE } = await import('./hard-rates.mjs');
+  for (const stage of STAGES) {
+    const [quick, slow, silent, once] = [['miss', 200], ['miss', 900], ['silent', 200], ['once', 900]].map(([way, gap]) => mashRate(stage, way, gap, 400));
+    t.diagnostic(`${stage}面: はずれるまで連打 ${quick}・900ms ${slow}・反応が無ければ次へ ${silent}・1回ずつ ${once}`);
+    assert.equal(silent, once, `${stage}面 連打の得`);
+    if (stage >= 7) assert.ok(quick < MASH_LINE && slow < MASH_LINE, `${stage}面 ${quick} ${slow}`);
+  }
+});
+
+test('チャンス1回: 1回まちがえたら、その問は落とす。割れた直後の同じキーの二度押しは まちがいにしない', () => {
   const make = (n, stage = 7) => { const run = start('pf', stage), q = { ...run.q, n, factors: undefined }; return { ...run, q, play: CORE.pfStart(q) }; };
   const press = (run, p, t) => { const r = CORE.pfAct(run.q, run.play, { type: 'tap', p, t }); return [r.result, { ...run, play: r.st }]; };
   let run = make(12 * 53), out;
   assert.equal(CORE.missLimit(run), 1);
   [out, run] = press(run, 2, 1000); assert.equal(out, 'divided');
-  [out, run] = press(run, 2, 1100); assert.equal(out, 'divided', '2回目の2も割れる');
-  [out, run] = press(run, 2, 1200); assert.deepEqual([out, run.play.mistakes], ['ignored', 0]);
+  [out, run] = press(run, 2, 1400); assert.equal(out, 'divided', '間をあければ、2回目の2も割れる');
+  [out, run] = press(run, 2, 1500); assert.deepEqual([out, run.play.mistakes], ['ignored', 0]);
   [out, run] = press(run, 2, 2000); assert.deepEqual([out, run.play.mistakes, CORE.missesLeft(run), CORE.solvedByOf(run)], ['miss', 1, 0, 'shown'], '間をあけた同じキーは、まちがい');
   // 1〜6面は、今までどおり3回まで
   [out, run] = press(make(6 * 53, 1), 2, 1000);
-  [out, run] = press(run, 2, 1100); assert.deepEqual([out, CORE.missesLeft(run)], ['miss', 2]);
+  [out, run] = press(run, 2, 1400); assert.deepEqual([out, CORE.missesLeft(run)], ['miss', 2]);
   for (const land of ['mul', 'dl', 'kj']) assert.deepEqual([CORE.missLimit(start(land, 6)), CORE.missLimit(start(land, 7)), CORE.missLimit(start(land, 8))], [2, 1, 1], land);
 });
 

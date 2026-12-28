@@ -50,7 +50,8 @@ const waitPhase = (p, name) => p.page.waitForFunction(n => { const v = document.
 const canAct = p => p.page.locator('.adv-view[data-hold]').waitFor({ state: 'detached' });
 const tier = (p, name) => p.page.locator('.adv-tier').filter({ hasText: name });
 const press = (p, name) => p.page.getByRole('button', { name, exact: true }).click();
-const cut = async (p, n) => { await canAct(p); await p.page.locator(`.adv-play-key[aria-label="${n}で わる"]`).click(); };
+const PRESS_GAP = 320;   // 同じキーの 300ms 以内の2度目は数えないので、人の速さで押す
+const cut = async (p, n) => { await canAct(p); await p.page.waitForTimeout(PRESS_GAP); await p.page.locator(`.adv-play-key[aria-label="${n}で わる"]`).click(); };
 const says = p => p.page.locator('.adv-play-words').innerText();
 // 読み上げは、少し遅れて入る。続けて押すと、前の文が一瞬だけ入ってから新しい文に替わるので、落ち着いてから読む
 const spoken = p => p.page.waitForFunction(() => document.getElementById('adv-say').textContent.trim() !== '', null, { timeout: 3000 }).catch(() => {});
@@ -219,6 +220,37 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     await p.close();
   }
 
+  /* 森: 300ms以内の2度目は、残りが割れる時も割れない時も、画面が同じ（何も変わらない） */
+  for (const stage of [1, 7]) for (const more of [true, false]) {
+    let run = null;
+    for (let seed = 1; !run && seed < 6000; seed++) { const r = draw(newRun('pf', stage), seed), [f, g] = r.q.factors; if (!r.q.isPrimeCreature && r.q.factors.length > 2 && (g === f) === more) run = r; }
+    const p = await place(run), [f] = run.q.factors, name = `森 ${stage}面 二度押し（残りが${more ? '割れる' : '割れない'}）`;
+    await canAct(p);
+    const same = await p.page.evaluate(label => {
+      const key = document.querySelector(`.adv-play-key[aria-label="${label}"]`), look = () => document.querySelector('.adv-view').innerHTML;
+      key.click();
+      const before = look();
+      key.click();
+      return before === look();
+    }, `${f}で わる`);
+    check(`${name}: 画面が変わらない`, same && (await session(p)).run.play.taken.length === 1 && (await session(p)).run.play.mistakes === 0, (await session(p)).run.play);
+    noError(p, name);
+    await p.close();
+  }
+
+  /* 森: ボタンに選択を置いて Enter を押し続けても、1手しか入らない */
+  {
+    const { run } = clearForest(7), { q } = run, p = await place(run);
+    await canAct(p);
+    await p.page.locator(`.adv-play-key[aria-label="${q.factors[0]}で わる"]`).focus();
+    for (let i = 0; i < 24; i++) { await p.page.keyboard.down('Enter'); await p.page.waitForTimeout(40); }
+    await p.page.keyboard.up('Enter');
+    const { run: now } = await session(p);
+    check('森: Enter を押し続けても1手だけ', now.results.length === 0 && now.play.taken.length === 1 && now.play.mistakes === 0, now.play);
+    noError(p, '押し続け');
+    await p.close();
+  }
+
   /* 森: まちがいの文 */
   {
     const { run, rems } = clearForest(2), { q } = run, p = await place(run);
@@ -291,7 +323,10 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     check('チャンス1回: 問題が出た直後の手は受け取らない', (await session(p)).run.play.taken.length === 0);
     await canAct(p);
     await key.dblclick({ delay: 5 });
-    check('チャンス1回: 正しい二度押し（同じ素数を2回）は通る', (await session(p)).run.play.taken.join() === `${f},${f}`, (await session(p)).run.play);
+    check('森: 素早い二度押しの2回目は、割れる時も数えない', (await session(p)).run.play.taken.join() === `${f}` && (await session(p)).run.play.mistakes === 0, (await session(p)).run.play);
+    await p.page.waitForTimeout(320);
+    await key.click();
+    check('森: 間をあければ、同じ素数で もう1回割れる', (await session(p)).run.play.taken.join() === `${f},${f}`, (await session(p)).run.play);
     await key.click();
     check('チャンス1回: 続けて もう1回押しても落ちない', await p.page.locator('.adv-view[data-phase="ask"]').count() === 1 && (await session(p)).run.play.mistakes === 0, (await session(p)).run.play);
     noError(p, '二度押し');

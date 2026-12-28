@@ -26,7 +26,7 @@
 //     st は { rem, taken, mistakes }。result は 'divided' 'finished' 'miss'。
 //     完成した後の手・キーに無い数は 'ignored'（st はそのまま・ミスに数えない）
 //     鬼の問題（q.quiet）だけの決まり: まちがった「素数だ！」の hint は「まだ われるよ」だけ。
-//       action に押した時刻 t（ms・進むだけの時計）を付けると、直前と同じキーを 300ms 以内に押して おてつきになる時は 'ignored'（連打よけ。正しい2度押しは通る）。
+//       action に押した時刻 t（ms・進むだけの時計）を付けると、直前と同じキーを 300ms 以内に押して おてつきになる時は 'ignored'（連打よけ。正しい2度押しは通る）。残りを見せない問題（q.blind）では、割れる時も同じに 'ignored' で、st も変わらない（返事の違いで「まだ割れるか」が分かるため）。
 //       この時の st は、押した時刻（st.last）だけが新しい。画面は 'ignored' でも st を入れ替える（入れ替えないと、押しっぱなしが 300ms ごとに おてつきになる）
 //     残りを見せない問題（q.blind）の hint は「その 数では われないよ」「まだ われるよ」の2つだけ（残り・商・あまりを言わない）。チャンスが1回の問題（q.once）にも、上の連打よけが効く
 //   pfSolution(q) → { rows:[{n,p,quotient,remainder,text}…], formula }   はしご算の行
@@ -300,11 +300,13 @@
     const p = declared ? st.rem : action.p;
     if (st.rem === 1 || (!declared && !q.keys.includes(p))) return { st, result: 'ignored', hint: '' };
     const right = declared ? isPrime(st.rem) : st.rem % p === 0;
-    // 鬼と、チャンスが1回の問題だけ、押したキーと時刻を控える（連打よけ）。時計が戻った時（再読み込みの後など）は連打と見ない
-    const last = (q.quiet || q.once) && Number.isFinite(action.t) ? { key: declared ? 'declare' : p, t: action.t } : null, before = st.last, pressed = last ? { last } : {};
+    // 鬼と裏だけ、押したキーと時刻を控える（連打よけ）。時計が戻った時（再読み込みの後など）は連打と見ない
+    const last = (q.quiet || q.blind) && Number.isFinite(action.t) ? { key: declared ? 'declare' : p, t: action.t } : null, before = st.last, pressed = last ? { last } : {};
+    const since = last && before && before.key === last.key ? last.t - before.t : -1, again = since >= 0 && since <= REPEAT_MS;
+    // 裏は、残りを見せない。連打の返事で「まだ割れるか」が分からないよう、割れる時も同じに捨てる
+    if (again && q.blind) return { st, result: 'ignored', hint: '' };
     if (!right) {
-      const since = last && before && before.key === last.key ? last.t - before.t : -1;
-      if (since >= 0 && since <= REPEAT_MS) return { st: { ...st, last }, result: 'ignored', hint: '' };
+      if (again) return { st: { ...st, last }, result: 'ignored', hint: '' };
       const hint = !declared ? (q.blind ? 'その 数では われないよ' : divideHint(p, st.rem)) : q.quiet || q.blind ? 'まだ われるよ' : `まだ われるよ。${divideHint(smallestFactor(st.rem), st.rem)}`;
       return { st: { rem: st.rem, taken: st.taken, mistakes: st.mistakes + 1, ...pressed }, result: 'miss', hint };
     }
