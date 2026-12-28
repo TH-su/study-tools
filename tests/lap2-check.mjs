@@ -263,6 +263,22 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     await p.close();
   }
 
+  /* 登場: しばりの1行は、狭い画面・大きい文字でも画面の中に全部入る。動きを控える時は、登場は出ず読み上げで言う */
+  for (const [land, stage, fontScale, reduced] of [['pf', 4, 1, false], ['pf', 4, 2, false], ['mul', 8, 2, false], ['pf', 4, 1, true]]) {
+    const p = await open('', { width: 320, height: 640, fontScale, reduced, storage: saved({ lap: { [land]: stage - 1 } }) }), name = `登場 ${land} ${stage}面 幅320 文字${fontScale}倍`, box = p.page.locator('.adv-play-intro');
+    await p.page.evaluate(params => window.ADV_APP.go('play', params), { mode: MODE, land, stage });
+    await p.page.waitForTimeout(1900);
+    if (reduced) {
+      check('動きを控える時の登場: 絵は出ず、読み上げで言う', await box.count() === 0 && /えらんだ\s*素数も/.test(await heard(p)), await heard(p));
+    } else {
+      const rows = await box.locator(':scope > *').evaluateAll(list => list.map(x => { const r = x.getBoundingClientRect(); return [x.className || x.tagName, r.left, r.top, r.right, r.bottom].map(v => (typeof v === 'number' ? Math.round(v) : v)); }));
+      check(`${name}: 文が切れない`, rows.filter(r => r[0] === 'P' || r[0] === 'adv-play-intro-bind').length === 2 && rows.filter(r => r[0] === 'P' || r[0] === 'adv-play-intro-bind').every(([, l, t, r, b]) => l >= 0 && r <= 320 && t >= 0 && b <= 640), rows);
+      if (shotDir) await shot(p, path.join(shotDir, `entrance-320-${land}-${fontScale}.png`));
+    }
+    noError(p, name);
+    await p.close();
+  }
+
   /* 里: 正解しても、札は手に入らない。持っていない札のメダルを見せない（持っている時は見せる） */
   for (const have of [false, true]) {
     const run = draw(newRun('kj', 2), 9), { q } = run, name = `里の正解 札${have ? 'あり' : 'なし'}`;
