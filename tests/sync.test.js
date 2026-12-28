@@ -11,6 +11,7 @@ const STORE = require('../adventure-store.js');
 const SYNC = require('../adventure-sync.js');
 const core = require('../adventure-core.js');
 const { before, skip } = require('./before-hard.js');
+const RUN = core.longestRun();   // 1回分の、いちばん多い問題の数
 
 const G = vm.createContext({});
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', 'adventure-sync.js'), 'utf8'), G);
@@ -230,7 +231,7 @@ test('decide: seen・端末の経験値・クラウドの経験値・指紋・�
     const xp = (base || 0) + (up ? 50 : 0);
     const cloud = { rev: 9, fp: cloudFp, by, shape: 1, hist: ['H', 'C'], state: { xp: xp + diff, days: { d: { solved: 1, plays: 1 } } } };
     const r = SYNC.decide({ cloud, local: { fp, xp, runs: runs ? 'fueta' : 'mae'.slice(0, base === null ? 0 : 3), chests: 2 * (base !== null) + chests, solved: (base === null ? 0 : 70) + solved, empty: false, saveId: 's' },
-      seen: base === null ? null : { rev: 3, fp: 'S', saveId, xp: base, runs: 'mae', chests: 2, solved: 70 }, sent, dev: 'me', shape: 1, hold, run: 10 });
+      seen: base === null ? null : { rev: 3, fp: 'S', saveId, xp: base, runs: 'mae', chests: 2, solved: 70 }, sent, dev: 'me', shape: 1, hold, run: RUN });
     return r.act + (r.kind ? ':' + r.kind : '');
   };
   // 答えの並びは、クラウドの経験値が端末より 多い・同じ・少ない
@@ -272,10 +273,10 @@ test('decide: seen・端末の経験値・クラウドの経験値・指紋・�
   assert.equal(n, 864);
   // 経験値が基準のままでも、回を終えた・宝箱を開けた・1回分より多く答えた時は、fork（黙って取り込まない）。ほかの行の答えは変わらない
   for (const base of [100, null]) for (const diff of [10, 0, -10]) for (const fp of ['L', 'H']) for (const by of ['me', 'other']) for (const cloudFp of ['C', 'S']) for (const hold of [null, 'L'])
-    for (const runs of [0, 1]) for (const chests of [0, 1]) for (const solved of [0, 1, 10, 11, 40]) {
+    for (const runs of [0, 1]) for (const chests of [0, 1]) for (const solved of [0, 1, RUN, RUN + 1, 40]) {
       const x = { base, up: false, diff, fp, by, cloudFp, hold }, act = ask({ ...x, runs, chests, solved }), plain = ask(x), why = JSON.stringify({ ...x, runs, chests, solved });
       const only8b = plain === 'adopt' && !hold && fp === 'L';
-      assert.equal(act, only8b && (runs || chests || solved > 10) ? F : plain, why);
+      assert.equal(act, only8b && (runs || chests || solved > RUN) ? F : plain, why);
     }
   // 送って返事の無い物: 並びにあれば（または今のクラウドなら）、その指紋と経験値が基準。無い時・記録の番号が違う時は、無いのと同じ
   let m = 0;
@@ -633,8 +634,8 @@ test('経験値が増えない進み（宝箱・負けた対戦・クリアで�
     負けた対戦: [lost()],
     クリアできなかった回: [failed(), failed(), failed()],
     '途中でやめた40問': Array.from({ length: 40 }, answerEv),
-    '1回分より1問多い': Array.from({ length: 11 }, answerEv),
-    '1回分まで': Array.from({ length: 10 }, answerEv)
+    '1回分より1問多い': Array.from({ length: RUN + 1 }, answerEv),
+    '1回分まで': Array.from({ length: RUN }, answerEv)
   };
   for (const [name, events] of Object.entries(cases)) {
     const { w, a, b } = await pair();
@@ -1419,8 +1420,8 @@ test('ハード・鬼の回: 終えた回・鬼の対戦・途中でやめた何
   const missed = mode => tierEnd(mode, 1, { cleared: false, stars: 0, xp: { total: 0 } }), many = (n, mode) => Array.from({ length: n }, () => tierAnswer(mode));
   const cases = {
     ハードの届かない回: [missed('ura')], 鬼の届かない回: [missed('oni')], 鬼に負けた対戦: [oniMatch(false)],
-    '途中でやめたハード11問': many(11, 'ura'), '途中でやめた鬼11問': many(11, 'oni'), '途中でやめた鬼40問': many(40, 'oni'), 'ふつうと鬼で11問': [...many(5, 'oni'), ...Array.from({ length: 6 }, answerEv)],
-    '鬼10問まで': many(10, 'oni'), 'ハード10問まで': many(10, 'ura')
+    [`途中でやめたハード${RUN + 1}問`]: many(RUN + 1, 'ura'), [`途中でやめた鬼${RUN + 1}問`]: many(RUN + 1, 'oni'), [`途中でやめた裏${RUN + 1}問`]: many(RUN + 1, 'lap2'), '途中でやめた鬼40問': many(40, 'oni'), [`ふつうと鬼で${RUN + 1}問`]: [...many(5, 'oni'), ...Array.from({ length: RUN - 4 }, answerEv)],
+    [`鬼${RUN}問まで`]: many(RUN, 'oni'), [`ハード${RUN}問まで`]: many(RUN, 'ura'), [`裏${RUN}問まで`]: many(RUN, 'lap2')
   };
   for (const [name, events] of Object.entries(cases)) for (const lost of [false, true]) {   // lost は、最後にそろった時の返事を受け取れず、送った控えが基準になる時
     const { w, a, b } = await tierPair();

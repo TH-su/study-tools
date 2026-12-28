@@ -215,9 +215,9 @@ function play(params, outcomes, seed = 7) {
 }
 
 const SPARE = { pf: { 7: 2, 8: 1 }, mul: { 7: 0, 8: 0 }, dl: { 7: 0, 8: 0 }, kj: { 7: 0, 8: 0 } };   // 7面とボスで、落としてよい数
-const URA_STEPS = stage => rule('ura', 'pf', stage).ds, lapSteps = (land, stage) => (land === 'pf' ? URA_STEPS(stage) : stage <= 6 ? URA_STEPS(stage + 2) : [CORE.RULES.D_MAX]);
+const URA_STEPS = stage => rule('ura', 'pf', stage).ds, lapSteps = (land, stage) => (land === 'pf' ? URA_STEPS(stage) : [null, [7], [8], [9], [10], [11], [11, 12], [12], [12]][stage]);
 const isEarly = (land, stage) => land !== 'pf' && stage <= 3;   // 問題がふえる面
-test('決まり: 問題数はハードと同じ（森のほかの1〜3面は2問多く、落としてよいのは1問）。森のほかは、2つ上の面の段の問題で、4面からは全部いっぱつが要る。しばりと、7面・ボスで落としてよい数は表どおり', () => {
+test('決まり: 問題数はハードと同じ（森のほかの1〜3面は2問多く、落としてよいのは1問）。森のほかは、2つ上の面の段の問題（6面は、ハード6面と同じ段を入れない）で、4面からは全部いっぱつが要る。しばりと、7面・ボスで落としてよい数は表どおり', () => {
   const want = land => STAGES.map(stage => (land !== 'pf' ? (stage < 7 ? 'nohint' : 'nohint+once') : stage < 4 ? 'blind' : stage < 7 ? 'blind+nolist' : 'blind+nolist+once'));
   for (const land of LANDS) {
     assert.deepEqual(STAGES.map(stage => bindsOf(land, stage)), want(land), land);
@@ -234,18 +234,47 @@ test('決まり: 問題数はハードと同じ（森のほかの1〜3面は2問
   for (const bad of [['x', 1], ['pf', 9], ['pf', 0]]) assert.equal(rule('lap2', ...bad), null);
 });
 
-test('問題: 森は、ハードと同じ段の問題（数の決まりは下の「同じ素数を2回以上」の試験）。ほかの国は、2つ上の面のハードの問題（7面・ボスは いちばん上の段）。先出しのヒントは無い', () => {
+test('問題: 森は、ハードと同じ段の問題（数の決まりは下の「同じ素数を2回以上」の試験）。ほかの国は、2つ上の面のハードの問題（6面からは いちばん上の段まで）。先出しのヒントは無い', () => {
   for (const land of LANDS) for (const stage of STAGES) for (let seed = 1; seed <= 20; seed++) {
     const make = (mode, at) => CORE.runNextQuestion(CORE.startRun({ mode, land, stage: at }), CORE.makeRng(seed), CTX), lap = make('lap2', stage);
     const { blind, nolist, nohint, once, ...q } = lap.q;
     if (land === 'pf') assert.deepEqual([Object.keys(q), q.hints, q.keys, rule('ura', land, stage).ds.includes(q.d)], [Object.keys(make('ura', stage).q), false, CORE.pfKeysFor(q.d), true], land + stage);
-    else if (stage <= 6) assert.deepEqual(q, make('ura', stage + 2).q, land + stage);
-    else assert.equal(q.d, CORE.RULES.D_MAX, land + stage);
+    else if (stage <= 5) assert.deepEqual(q, make('ura', stage + 2).q, land + stage);
+    else assert.ok(lapSteps(land, stage).includes(q.d), land + stage);
     assert.deepEqual(Object.entries({ blind, nolist, nohint, once }).filter(([, v]) => v !== undefined).map(([k, v]) => (v === true ? k : `${k}=${v}`)).sort().join('+'), bindsOf(land, stage));
     assert.equal(lap.eased, false);
   }
   const twice = CORE.runNextQuestion(play({ mode: 'lap2', land: 'mul', stage: 3 }, ['shown', 'shown']), CORE.makeRng(1), CTX);
   assert.deepEqual([twice.eased, twice.lowered], [false, false], '続けて落としても、やさしくしない');
+});
+
+test('段: 森のほかは、面が進んでも易しくならない。どの面も、ハードの同じ面で出る いちばん上の段より上の問題だけが出る（ボスは、ハードにも いちばん上の段がまざる）', () => {
+  for (const land of LANDS.filter(l => l !== 'pf')) {
+    const low = STAGES.map(stage => Math.min(...rule('lap2', land, stage).ds)), hardTop = STAGES.map(stage => Math.max(...rule('ura', land, stage).ds));
+    low.forEach((d, i) => {
+      assert.ok(d > hardTop[i] || i === 7, `${land} ${i + 1}面 裏${d}・ハード${hardTop[i]}`);
+      assert.ok(!i || d >= low[i - 1], `${land} ${i + 1}面 ${low}`);
+    });
+  }
+});
+
+test('クリアの線: チャンス1回を どの面に付けても、落としてよい数を いくつにしても、数が合う', () => {
+  for (const land of LANDS) for (const stage of STAGES) for (const once of [undefined, 0, 1, 2]) {
+    const { total, needFirst, maxShown, shields } = CORE.lap2Line(land, stage, { ...rule('ura', land, stage), once }), name = `${land} ${stage}面 ${once}`;
+    assert.ok([total, needFirst, maxShown].every(Number.isInteger) && needFirst <= total && needFirst > 0, name);
+    if (once !== undefined) assert.deepEqual([needFirst, maxShown, shields], [total - once, once, stage === 8 ? once + 1 : null], name);
+  }
+});
+
+test('連打よけは、チャンス1回だけの問題にも効く', () => {
+  const q = { ...start('pf', 1).q, n: 12, factors: [2, 2, 3], keys: [2, 3, 5], blind: undefined, once: true };
+  const first = CORE.pfAct(q, CORE.pfStart(q), { type: 'tap', p: 3, t: 0 });
+  assert.deepEqual([first.result, CORE.pfAct(q, first.st, { type: 'tap', p: 3, t: 200 }).result, CORE.pfAct(q, first.st, { type: 'tap', p: 3, t: 400 }).result], ['divided', 'ignored', 'miss']);
+});
+
+test('クラウド: 途中でやめた1回分（いちばん長い 里の12問まで）は聞かずに取り込む。1問でもこえたら聞く', { skip }, () => {
+  const longest = Math.max(...['stage', 'ura', 'oni', 'kami', 'lap2'].flatMap(mode => LANDS.flatMap(land => STAGES.map(stage => (rule(mode, land, stage) || { total: 0 }).total))));
+  assert.deepEqual([CORE.longestRun(), longest, rule('lap2', 'kj', 1).total], [12, 12, 12]);
 });
 
 test('森: まちがえた時の文は決まった2つだけで、残り・商・あまりの数を言わない', () => {

@@ -69,10 +69,11 @@
 //     神（mode 'kami'・land は 'pf' だけ）: 数をつくる問題。問題と手の口・数の範囲・問題数・いのちは adventure-kami.js（この部品が無いと、神だけ始められない）。
 //       いのち・★・届かない時の決まりは鬼と同じ。おまけは鬼の1.5倍。リベンジにも図鑑（items.primes）にも残さず、キラは出ない。
 //       run.q は kamiQuestion の q、run.play は kamiStart の様子。結果の1問は built（置いた札・小さい順）も持つ
-//     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: 森の段・問題数・要る いっぱつ（1〜6面）はハードと同じ。ほかの国は、2つ上の面の段の問題（LAP2_STEP_UP）で、1〜3面は問題がハードより2問多く、落としてよいのは1問（LAP2_MORE）。4面からは問題数がハードと同じで、全部いっぱつが要る。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
+//     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: 森の段・問題数・要る いっぱつ（1〜6面）はハードと同じ。ほかの国は、2つ上の面の段の問題（LAP2_DS_REST）で、1〜3面は問題がハードより2問多く、落としてよいのは1問（LAP2_MORE）。4面からは問題数がハードと同じで、全部いっぱつが要る。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
 //       blind 割った後の数を見せない（同じ素数を2回以上使う数だけを出す。genRepeat） ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
-//       once の面（7・8面）は、表 LAP2_SPARE の数まで落としてよく、こえたら その場で終わる（needFirst は 問題数 − その数）。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
+//       once の面（7・8面）は、しばりの表に書いた数まで落としてよく、こえたら その場で終わる（needFirst は 問題数 − その数）。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
 //   stageRule({ mode:'stage'|'ura'|'oni'|'kami'|'lap2', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数。しばりのある面だけ binds（{blind:true, …}）も持つ
+//   longestRun() → 1回で答える問題の、いちばん多い数（全部の遊び方の中で。今は 裏の里の12問） ／ lap2Line(land, stage, ハードの決まり＋once) → 裏のクリアの線（試験も使う）
 //   missLimit(run) → 今の問題で、この回数まちがえたら解き方を見せる ／ missesLeft(run) → あと何回まちがえられるか ／ solvedByOf(run) → 今の問題の solvedBy
 //     どれも run.play.mistakes から毎回数える。今の問題が無い時は null
 //   startRun({ mode:'stage'|'ura'|'oni'|'kami'|'lap2'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
@@ -317,8 +318,8 @@
     const p = declared ? st.rem : action.p;
     if (st.rem === 1 || (!declared && !q.keys.includes(p))) return { st, result: 'ignored', hint: '' };
     const right = declared ? isPrime(st.rem) : st.rem % p === 0;
-    // 鬼と裏だけ、押したキーと時刻を控える（連打よけ）。時計が戻った時（再読み込みの後など）は連打と見ない
-    const last = (q.quiet || q.blind) && Number.isFinite(action.t) ? { key: declared ? 'declare' : p, t: action.t } : null, before = st.last, pressed = last ? { last } : {};
+    // 鬼と裏・チャンスが1回の問題だけ、押したキーと時刻を控える（連打よけ）。時計が戻った時（再読み込みの後など）は連打と見ない
+    const last = (q.quiet || q.blind || q.once) && Number.isFinite(action.t) ? { key: declared ? 'declare' : p, t: action.t } : null, before = st.last, pressed = last ? { last } : {};
     const since = last && before && before.key === last.key ? last.t - before.t : -1, again = since >= 0 && since <= REPEAT_MS;
     // 裏は、残りを見せない。連打の返事で「まだ割れるか」が分からないよう、割れる時も同じに捨てる
     if (again && q.blind) return { st, result: 'ignored', hint: '' };
@@ -844,20 +845,20 @@
   const KAMI_BONUS_MUL = 1.5;    // 神のクリアのおまけは、鬼の おまけの何倍か
 
   // 裏モード（mode は 'lap2'）の、面ごとの しばり。割った後の数を画面が見せるのは森だけなので、ほかの国はヒントを無くす
-  const LAP2_BINDS = [null, ['blind'], ['blind'], ['blind'], ['blind', 'nolist'], ['blind', 'nolist'], ['blind', 'nolist'], ['blind', 'nolist', 'once'], ['blind', 'nolist', 'once']];
-  const LAP2_BINDS_REST = [null, ...Array(6).fill(['nohint']), ['nohint', 'once'], ['nohint', 'once']];
-  // 森のほかは、2つ上の面の段の問題を出す（7面とボスは いちばん上の段）
-  const LAP2_STEP_UP = 2;
+  //   once はチャンス1回。数は、落としてよい問題の数（こえたら、そこで終わる）。森のほかは 1 でもハードより易しくなるので 0（tests/hard-rates.mjs の表で決めた）
+  const LAP2_BINDS = [null, ...Array(3).fill({ blind: true }), ...Array(3).fill({ blind: true, nolist: true }), { blind: true, nolist: true, once: 2 }, { blind: true, nolist: true, once: 1 }];
+  const LAP2_BINDS_REST = [null, ...Array(6).fill({ nohint: true }), ...Array(2).fill({ nohint: true, once: 0 })];
+  // 森のほかの、出す段。ハードの2つ上の面の段で、いちばん上の段に着いたら そのまま（面が進んでも易しくならず、ハードの同じ面の段はまざらない）
+  const LAP2_DS_REST = [null, [7], [8], [9], [10], [11], [11, 12], [12], [12]];
   // 森のほかの、クリアの線。段を上げるだけでは、ハードと同じ いっぱつ率の子の クリア率が変わらない（tests/hard-rates.mjs の表で決めた）
   //   はじめの LAP2_EARLY 面は、問題を LAP2_MORE 問ふやす（落としてよいのは、ハードと同じ1問のまま）。その後の面は、問題数はハードと同じで、全部いっぱつが要る
   const LAP2_EARLY = 3, LAP2_MORE = 2;
-  function lap2Need(land, stage, { total, needFirst }) {
-    if (land === 'pf') return { total, needFirst };
-    return stage <= LAP2_EARLY ? { total: total + LAP2_MORE, needFirst: needFirst + LAP2_MORE } : { total, needFirst: total };
+  // 裏のクリアの線。hard はハードの決まり、once は上の表の数（無ければ undefined）
+  function lap2Line(land, stage, { total, needFirst, maxShown, shields, once }) {
+    const early = land !== 'pf' && stage <= LAP2_EARLY, all = early ? total + LAP2_MORE : total;
+    if (once !== undefined) return { total: all, needFirst: all - once, maxShown: once, shields: stage === BOSS_STAGE ? once + 1 : null };
+    return { total: all, needFirst: land === 'pf' ? needFirst : early ? needFirst + LAP2_MORE : all, maxShown, shields };
   }
-  // チャンス1回の面で、落としてよい数。森のほかは 1 でもハードより易しくなるので 0（tests/hard-rates.mjs の表で決めた）
-  const NO_SPARE = { 7: 0, 8: 0 };
-  const LAP2_SPARE = { pf: { 7: 2, 8: 1 }, mul: NO_SPARE, dl: NO_SPARE, kj: NO_SPARE };
 
   // 塔の段は階だけで決まる（ちからでは決めない。下がると、のぼるほど難しいと言えなくなる）
   const TOWER_TOP_FROM = 4 * (TOWER_D_MAX - 1) + 1;   // ここから上は、ずっといちばん上の段
@@ -923,9 +924,9 @@
     lap2(run, perk) {
       const hard = PLANS.ura(run, perk), { land, stage } = run;
       if (!hard.total) return {};
-      const names = (land === 'pf' ? LAP2_BINDS : LAP2_BINDS_REST)[stage], binds = Object.fromEntries(names.map(name => [name, true])), spare = LAP2_SPARE[land][stage];
-      const ds = land === 'pf' ? hard.ds : stage < 7 ? URA_DS[stage + LAP2_STEP_UP] : [MAX_D];
-      return { ...hard, ds, bonus: clearBonus({ d: Math.max(...ds), boss: hard.boss }), ...lap2Need(land, stage, hard), ...(binds.once ? { needFirst: hard.total - spare, maxShown: spare, shields: hard.boss ? spare + 1 : null } : {}), binds, stars: lifeStars, review: false, zukan: false };
+      const row = (land === 'pf' ? LAP2_BINDS : LAP2_BINDS_REST)[stage], binds = Object.fromEntries(Object.keys(row).map(name => [name, true]));
+      const ds = land === 'pf' ? hard.ds : LAP2_DS_REST[stage];
+      return { ...hard, ds, bonus: clearBonus({ d: Math.max(...ds), boss: hard.boss }), ...lap2Line(land, stage, { ...hard, once: row.once }), binds, stars: lifeStars, review: false, zukan: false };
     },
     trial: ({ stage }) => ({ total: TRIAL_QUESTIONS, needFirst: TRIAL_QUESTIONS, ds: [stage] }),
     tower: ({ floor }) => ({ total: TOWER_QUESTIONS, needFirst: towerPass(floor) }),
@@ -937,6 +938,13 @@
     if (!STAGE_MODES.includes(mode) || !LANDS.includes(land) || !isStageNo(stage)) return null;
     const { total, needFirst, maxShown, ds, boss, shields, lives, binds } = planOf({ mode, land, stage, perks: perks(level || 1) });
     return total ? { total, needFirst, maxShown, ds: ds.slice(), boss, shields, lives, ...(Object.keys(binds).length ? { binds } : {}) } : null;
+  }
+
+  // 1回で答える問題の、いちばん多い数（全部の遊び方・国・面）。同期が「途中でやめた1回分まで」を見分ける
+  function longestRun() {
+    const hasKami = Boolean(root && root.ADV_KAMI) || typeof require === 'function', stages = Array.from({ length: STAGES }, (_, i) => i + 1);
+    const totals = STAGE_MODES.filter(mode => mode !== 'kami' || hasKami).flatMap(mode => LANDS.flatMap(land => stages.map(stage => stageRule({ mode, land, stage })))).map(rule => (rule ? rule.total : 0));
+    return Math.max(...totals, TRIAL_QUESTIONS, TOWER_QUESTIONS, REVIEW_QUESTIONS);
   }
 
   const runTotal = run => planOf(run).total;
@@ -1095,7 +1103,7 @@
     genQuestion, genOniQuestion, questionKey, questionRef, questionFromRef,
     pfStart, pfAct, pfSolution, checkNumber, dlWeight, firstMeet,
     xpForAnswer, clearBonus, totalForLevel, levelFromXp, titleFor, companionFormFor, unlocksAt, updateRating, perks, withPerk, nextMilestone,
-    startRun, runNextQuestion, runAnswer, runSummary, stageRule, missLimit, missesLeft, solvedByOf, towerD, isGuardFloor, towerPass, towerStartFloor
+    startRun, runNextQuestion, runAnswer, runSummary, stageRule, lap2Line, longestRun, missLimit, missesLeft, solvedByOf, towerD, isGuardFloor, towerPass, towerStartFloor
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_CORE = api;

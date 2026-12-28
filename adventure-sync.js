@@ -433,11 +433,7 @@
       if (onDecided) onDecided(adopted);
       onDecided = null;
     }
-    const verdict = own => decide({ cloud, local: measure(own), seen: seen(), sent: sentList(), dev: device(), shape: SHAPE, hold: held(own), run: longestRun() });
-    function longestRun() {
-      const { STAGE_QUESTIONS, BOSS_QUESTIONS, TRIAL_QUESTIONS, TOWER_QUESTIONS, REVIEW_QUESTIONS } = part(given.core, 'ADV_CORE', './adventure-core.js').RULES;
-      return Math.max(...Object.values(STAGE_QUESTIONS), BOSS_QUESTIONS, TRIAL_QUESTIONS, TOWER_QUESTIONS, REVIEW_QUESTIONS);
-    }
+    const verdict = own => decide({ cloud, local: measure(own), seen: seen(), sent: sentList(), dev: device(), shape: SHAPE, hold: held(own), run: part(given.core, 'ADV_CORE', './adventure-core.js').longestRun() });
     // 今の記録に付いた印の指紋。無ければ null
     function held(own) {
       const mark = heldInMemory || readJson(HOLD);
