@@ -28,6 +28,7 @@
 //     鬼の問題（q.quiet）だけの決まり: まちがった「素数だ！」の hint は「まだ われるよ」だけ。
 //       action に押した時刻 t（ms・進むだけの時計）を付けると、直前と同じキーを 300ms 以内に押して おてつきになる時は 'ignored'（連打よけ。正しい2度押しは通る）。
 //       この時の st は、押した時刻（st.last）だけが新しい。画面は 'ignored' でも st を入れ替える（入れ替えないと、押しっぱなしが 300ms ごとに おてつきになる）
+//     残りを見せない問題（q.blind）の hint は「その 数では われないよ」「まだ われるよ」の2つだけ（残り・商・あまりを言わない）。チャンスが1回の問題（q.once）にも、上の連打よけが効く
 //   pfSolution(q) → { rows:[{n,p,quotient,remainder,text}…], formula }   はしご算の行
 //   dlWeight(q) → 数                          分配の問題（dl）の、答えを出す計算の重さ（けた数から決める。段が上がるほど大きい）
 //   checkNumber(q, input) → { ok, empty }     空・数字以外は empty:true（まちがいに数えない）
@@ -68,12 +69,15 @@
 //     神（mode 'kami'・land は 'pf' だけ）: 数をつくる問題。問題と手の口・数の範囲・問題数・いのちは adventure-kami.js（この部品が無いと、神だけ始められない）。
 //       いのち・★・届かない時の決まりは鬼と同じ。おまけは鬼の1.5倍。リベンジにも図鑑（items.primes）にも残さず、キラは出ない。
 //       run.q は kamiQuestion の q、run.play は kamiStart の様子。結果の1問は built（置いた札・小さい順）も持つ
-//   stageRule({ mode:'stage'|'ura'|'oni'|'kami', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数
+//     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: 段・問題数・要る いっぱつ・おまけはハードと同じ。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
+//       blind 割った後の数を見せない ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
+//       once の面（7・8面）は、要る いっぱつに届く間だけ落としてよく、届かなくなったら その場で終わる。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
+//   stageRule({ mode:'stage'|'ura'|'oni'|'kami'|'lap2', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数。しばりのある面だけ binds（{blind:true, …}）も持つ
 //   missLimit(run) → 今の問題で、この回数まちがえたら解き方を見せる ／ missesLeft(run) → あと何回まちがえられるか ／ solvedByOf(run) → 今の問題の solvedBy
 //     どれも run.play.mistakes から毎回数える。今の問題が無い時は null
-//   startRun({ mode:'stage'|'ura'|'oni'|'kami'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
+//   startRun({ mode:'stage'|'ura'|'oni'|'kami'|'lap2'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
 //     level は今のレベル（相棒のちからを決める。省くと 1）。assist は「やさしい回」（ステージだけ。全部の問題でヒントを先に出し、★は1まで）
-//     replayHalf（経験値を半分にする）は、その遊び方（ふつう・ハード・鬼・神）の★が もう3の時に true を渡す
+//     replayHalf（経験値を半分にする）は、その遊び方（ふつう・ハード・鬼・神・裏）の★が もう3の時に true を渡す
 //     questions はリベンジの問題（前から REVIEW_QUESTIONS 問だけを使う）
 //   runNextQuestion(run, rng, ctx) → run      今の問題 run.q・途中の様子 run.play・run.kira・run.eased（ヒントを先に出す）を入れる。
 //                                             答えていない問題があればそのまま（再読み込みの後に呼んでも同じ問題）
@@ -84,7 +88,7 @@
 //     xp は、クリアした時に入る分（コンボ・キラ・リベンジ・半分まで済み）。答えただけでは入らない
 //   runSummary(run) → { done, cleared, escaped, stars, firstCount, shownCount, needFirst, maxShown, answered, total, climb, combo, comboMax, xp, shields, shieldsLeft, items, lives, livesLeft, toGo }
 //     lives・livesLeft は いのちの上限と残り（鬼と神のほかは null。答える前の おてつきも引いてある） ／ needFirst は鬼と神では null
-//     toGo はクリアまで あとどれだけか。ハード { first: 足りない いっぱつ, shown: 見すぎた解き方, questions: null }・鬼と神 { first: null, shown: null, questions: まだ解いていない問題 }・ほかは null
+//     toGo はクリアまで あとどれだけか。ハードと裏 { first: 足りない いっぱつ, shown: 見すぎた解き方, questions: null }・鬼と神 { first: null, shown: null, questions: まだ解いていない問題 }・ほかは null
 //     xp ＝ { first, retry, bonus, total }（いっぱつの分・2回目の分・クリアのおまけ・合計）。クリアしていない回と途中は全部 0。このまま runEnd・chest の xp に渡す
 //       リベンジは REVIEW_QUESTIONS 問に足りない回も 0（遊べるが、4択のまぐれで通りやすいので経験値は入らない）
 //     stars は 全部いっぱつ＝3・8割以上＝2・それ未満のクリア＝1（やさしい回は1まで）
@@ -296,12 +300,12 @@
     const p = declared ? st.rem : action.p;
     if (st.rem === 1 || (!declared && !q.keys.includes(p))) return { st, result: 'ignored', hint: '' };
     const right = declared ? isPrime(st.rem) : st.rem % p === 0;
-    // 鬼の時だけ、押したキーと時刻を控える（連打よけ）。時計が戻った時（再読み込みの後など）は連打と見ない
-    const last = q.quiet && Number.isFinite(action.t) ? { key: declared ? 'declare' : p, t: action.t } : null, before = st.last, pressed = last ? { last } : {};
+    // 鬼と、チャンスが1回の問題だけ、押したキーと時刻を控える（連打よけ）。時計が戻った時（再読み込みの後など）は連打と見ない
+    const last = (q.quiet || q.once) && Number.isFinite(action.t) ? { key: declared ? 'declare' : p, t: action.t } : null, before = st.last, pressed = last ? { last } : {};
     if (!right) {
       const since = last && before && before.key === last.key ? last.t - before.t : -1;
       if (since >= 0 && since <= REPEAT_MS) return { st: { ...st, last }, result: 'ignored', hint: '' };
-      const hint = !declared ? divideHint(p, st.rem) : q.quiet ? 'まだ われるよ' : `まだ われるよ。${divideHint(smallestFactor(st.rem), st.rem)}`;
+      const hint = !declared ? (q.blind ? 'その 数では われないよ' : divideHint(p, st.rem)) : q.quiet || q.blind ? 'まだ われるよ' : `まだ われるよ。${divideHint(smallestFactor(st.rem), st.rem)}`;
       return { st: { rem: st.rem, taken: st.taken, mistakes: st.mistakes + 1, ...pressed }, result: 'miss', hint };
     }
     const rem = st.rem / p;
@@ -809,7 +813,7 @@
     TOWER_QUESTIONS, TOWER_PASS, TOWER_GUARD_PASS, TOWER_GUARD_EVERY, TOWER_D_MAX, TOWER_SKIP: PLAIN.towerSkip
   });
   const KIRA_RATE = 1 / 20;
-  const STAGE_MODES = ['stage', 'ura', 'oni', 'kami'];   // 国の地図の8つのステージを遊ぶ物
+  const STAGE_MODES = ['stage', 'ura', 'oni', 'kami', 'lap2'];   // 国の地図の8つのステージを遊ぶ物
 
   // ハード（mode は 'ura'）。問題の数は、ふつうと同じ
   const URA_DS = [null, [5], [6], [7], [8], [9], [10], [11], [10, 11, 12]];
@@ -818,6 +822,10 @@
   const URA_SHIELDS_LESS = 2;    // まもりは、ふつうのボスよりこれだけ少ない
   const ONI_BONUS_MUL = 2;       // 鬼のクリアのおまけは、いちばん上の段の おまけの何倍か
   const KAMI_BONUS_MUL = 1.5;    // 神のクリアのおまけは、鬼の おまけの何倍か
+
+  // 裏モード（mode は 'lap2'）の、面ごとの しばり。ほかはハードと同じ。割った後の数を画面が見せるのは森だけなので、ほかの国はヒントを無くす
+  const LAP2_BINDS = [null, ['blind'], ['blind'], ['blind'], ['blind', 'nolist'], ['blind', 'nolist'], ['blind', 'nolist'], ['blind', 'nolist', 'once'], ['blind', 'nolist', 'once']];
+  const LAP2_BINDS_REST = [null, ...Array(6).fill(['nohint']), ['nohint', 'once'], ['nohint', 'once']];
 
   // 塔の段は階だけで決まる（ちからでは決めない。下がると、のぼるほど難しいと言えなくなる）
   const TOWER_TOP_FROM = 4 * (TOWER_D_MAX - 1) + 1;   // ここから上は、ずっといちばん上の段
@@ -845,9 +853,10 @@
   // 遊び方ごとの決まり。遊び方で変わる所は、全部ここから読む（mode の名前で分けるのは、この表と、国と段を順に回す塔・鬼の出題だけ）
   //   total 問題の数（0 は始められない） ／ needFirst・maxShown クリアの線（null は決まり無し） ／ ds 出す段（2つ以上なら、その中から引く）
   //   boss ボスか ／ shields まもり ／ lives いのち（どちらも null は無し） ／ bonus クリアのおまけの元（相棒のちからを掛ける前）
-  //   stars ★の数え方（null は★なし） ／ toGo 届かなかった時に、足りない いっぱつと 見すぎた解き方の数を渡すか ／ easier 2問続けてまちがえたら1段やさしくするか ／ plainArt 絵で答えが分からない描き方にするか ／ review まちがいをリベンジへ残すか ／ zukan 解いた数を図鑑の素数に数えるか
-  const PLAN = { total: 0, needFirst: null, maxShown: null, ds: null, boss: false, shields: null, lives: null, bonus: 0, stars: null, toGo: false, easier: false, plainArt: false, review: true, zukan: true };
-  const lifeStars = (firstCount, total) => (firstCount === total ? 3 : 2);   // いのちの遊び方の★
+  //   stars ★の数え方（null は★なし） ／ toGo 届かなかった時に、足りない いっぱつと 見すぎた解き方の数を渡すか ／ easier 2問続けてまちがえたら1段やさしくするか ／ plainArt 絵で答えが分からない描き方にするか ／ review まちがいをリベンジへ残すか ／ zukan 解いた物を図鑑（素数・ことわざの札）に数えるか
+  //   binds しばり {blind, nolist, nohint, once}（意味はファイルの頭）。問題 q の印にもなる
+  const PLAN = { total: 0, needFirst: null, maxShown: null, ds: null, boss: false, shields: null, lives: null, bonus: 0, stars: null, toGo: false, easier: false, plainArt: false, review: true, zukan: true, binds: {} };
+  const lifeStars = (firstCount, total) => (firstCount === total ? 3 : 2);   // いのちの遊び方と、裏の★
   const isStageNo = stage => Number.isInteger(stage) && stage >= 1 && stage <= STAGES;
   const PLANS = {
     stage(run, perk) {
@@ -879,6 +888,12 @@
         stars: lifeStars, plainArt: true, review: false, zukan: false
       };
     },
+    lap2(run, perk) {
+      const hard = PLANS.ura(run, perk), { land, stage } = run;
+      if (!hard.total) return {};
+      const names = (land === 'pf' ? LAP2_BINDS : LAP2_BINDS_REST)[stage], binds = Object.fromEntries(names.map(name => [name, true])), spare = hard.total - hard.needFirst;
+      return { ...hard, ...(binds.once ? { maxShown: spare, shields: hard.boss ? spare + 1 : null } : {}), binds, stars: lifeStars, review: false, zukan: false };
+    },
     trial: ({ stage }) => ({ total: TRIAL_QUESTIONS, needFirst: TRIAL_QUESTIONS, ds: [stage] }),
     tower: ({ floor }) => ({ total: TOWER_QUESTIONS, needFirst: towerPass(floor) }),
     chest: ({ stage }) => ({ total: 1, needFirst: 1, ds: [stage + 2] }),
@@ -887,8 +902,8 @@
   const planOf = run => Object.assign({}, PLAN, Object.prototype.hasOwnProperty.call(PLANS, run.mode) ? PLANS[run.mode](run, perksOf(run)) : null);
   function stageRule({ mode, land, stage, level }) {
     if (!STAGE_MODES.includes(mode) || !LANDS.includes(land) || !isStageNo(stage)) return null;
-    const { total, needFirst, maxShown, ds, boss, shields, lives } = planOf({ mode, land, stage, perks: perks(level || 1) });
-    return total ? { total, needFirst, maxShown, ds: ds.slice(), boss, shields, lives } : null;
+    const { total, needFirst, maxShown, ds, boss, shields, lives, binds } = planOf({ mode, land, stage, perks: perks(level || 1) });
+    return total ? { total, needFirst, maxShown, ds: ds.slice(), boss, shields, lives, ...(Object.keys(binds).length ? { binds } : {}) } : null;
   }
 
   const runTotal = run => planOf(run).total;
@@ -906,12 +921,18 @@
   }
   const isEscaped = run => shieldsLeft(run) === 0;
   const isOut = run => livesLeft(run) === 0;
-  const isDone = run => run.results.length >= runTotal(run) || isEscaped(run) || isOut(run);
+  // チャンスが1回の回で、落とした問題が多すぎて、もう届かない
+  function isLost(run) {
+    const { binds, maxShown } = planOf(run);
+    return Boolean(binds.once) && run.results.filter(r => r.solvedBy === 'shown').length > maxShown;
+  }
+  const isDone = run => run.results.length >= runTotal(run) || isEscaped(run) || isOut(run) || isLost(run);
 
-  // 今の問題で、何回まちがえたら解き方を見せるか（今の問題が無ければ null）。鬼は、残りの いのち
+  // 今の問題で、何回まちがえたら解き方を見せるか（今の問題が無ければ null）。鬼は、残りの いのち。チャンスが1回の回は 1
   function missLimit(run) {
     if (!run.q) return null;
-    const { lives } = planOf(run);
+    const { lives, binds } = planOf(run);
+    if (binds.once) return 1;
     return lives === null ? MISS_LIMIT[run.q.land] : livesBefore(run, lives);
   }
   const missesLeft = run => run.q ? Math.max(0, missLimit(run) - run.play.mistakes) : null;
@@ -948,8 +969,8 @@
     const more = Object.assign({}, ctx, { recent });
     if (run.mode === 'oni') return genOniQuestion(run.stage, rng, more);
     if (run.mode === 'kami') return kamiPart().kamiQuestion(run.stage, rng, { recent, past: run.results.map(r => r.q) });
-    const [land, d] = nextLandAndD(run, rng, ctx), q = genQuestion(land, d, rng, more);
-    return land === 'pf' && planOf(run).plainArt ? Object.assign({}, q, { hints: false }) : q;
+    const [land, d] = nextLandAndD(run, rng, ctx), { plainArt, binds } = planOf(run);
+    return Object.assign({}, genQuestion(land, d, rng, more), land === 'pf' && plainArt ? { hints: false } : null, binds);
   }
   function runNextQuestion(run, rng, ctx) {
     if (run.q || isDone(run)) return run;
@@ -1011,9 +1032,9 @@
     const { review, zukan } = planOf(run);
     const items = { primes: {}, kiraPrimes: [], cards: [], missed: review ? run.results.filter(missedFirst).map(r => questionRef(r.q)) : [] };
     for (const { q, solvedBy, kira } of run.results) {
-      if (solvedBy === 'shown') continue;
+      if (solvedBy === 'shown' || !zukan) continue;
       if (q.land === 'kj') items.cards.push(q.t);
-      if (q.land !== 'pf' || !zukan) continue;
+      if (q.land !== 'pf') continue;
       for (const p of q.factors) {
         items.primes[p] = (items.primes[p] || 0) + 1;
         if (kira && !items.kiraPrimes.includes(p)) items.kiraPrimes.push(p);

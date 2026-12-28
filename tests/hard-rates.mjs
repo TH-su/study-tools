@@ -1,4 +1,4 @@
-// ハード・鬼ハードと、素数スピードの「鬼」が、どのくらい難しいかの表を出す道具（試験ではない）。
+// ハード・鬼ハード・裏モードと、素数スピードの「鬼」が、どのくらい難しいかの表を出す道具（試験ではない）。
 //   node tests/hard-rates.mjs            全部
 //   node tests/hard-rates.mjs forest     森だけ（ほかに lands 峠・分配・里 ／ speed 素数スピード）
 // 模擬の遊び手に、core・speed の本物の口で遊ばせて数える。種を決めてあるので、何度回しても同じ表になる。
@@ -39,22 +39,27 @@ function nextMove(q, st, who, told, rng) {
   if (wrong.length && rng() < who.slip) return { type: 'tap', p: pickOne(wrong, rng) };
   return prime ? { type: 'declare' } : { type: 'tap', p };
 }
-function solveForest(run, who, rng) {
+// 裏モード（q.blind）で、割った後の残りを覚えまちがえる率（1度でも割った後の、1手ごと）。覚えまちがえた手は、割れないキーを押す。完ぺきの遊び手は覚えまちがえない。値は仮置き
+export const FORGET = 0.05;
+function solveForest(run, who, rng, memory) {
   let toldAt = 0;
   while (CORE.missesLeft(run) > 0) {
-    const { q, play } = run, r = CORE.pfAct(q, play, nextMove(q, play, who, toldAt === play.rem, rng));
+    const { q, play } = run, wrong = q.keys.filter(k => play.rem % k !== 0);
+    const lost = q.blind && who !== PLAYERS.完ぺき && play.taken.length > 0 && memory() < FORGET && wrong.length > 0;
+    const r = CORE.pfAct(q, play, lost ? { type: 'tap', p: pickOne(wrong, memory) } : nextMove(q, play, who, toldAt === play.rem, rng));
     if (r.result === 'miss' && r.hint.startsWith('まだ われるよ')) toldAt = play.rem;
     run = { ...run, play: r.st };
     if (r.result === 'finished') break;
   }
   return CORE.runAnswer(run, { solvedBy: CORE.solvedByOf(run) });
 }
-export function forestRate(mode, stage, name, runs = RUNS) {
-  const rng = CORE.makeRng(stage * 1000 + mode.length * 17 + name.length);
+// seedAs は、種を借りる遊び方。裏は、ハードと同じ問題で比べる（覚えまちがいの乱数は、問題の列を変えないように別に持つ）
+export function forestRate(mode, stage, name, runs = RUNS, seedAs = mode) {
+  const rng = CORE.makeRng(stage * 1000 + seedAs.length * 17 + name.length), memory = CORE.makeRng(stage * 1000 + name.length + 500000);
   let cleared = 0;
   for (let i = 0; i < runs; i++) {
     let run = CORE.startRun({ mode, land: 'pf', stage });
-    while (!CORE.runSummary(run).done) run = solveForest(CORE.runNextQuestion(run, rng, {}), PLAYERS[name], rng);
+    while (!CORE.runSummary(run).done) run = solveForest(CORE.runNextQuestion(run, rng, {}), PLAYERS[name], rng, memory);
     if (CORE.runSummary(run).cleared) cleared++;
   }
   return cleared / runs;
@@ -73,14 +78,15 @@ function table(title, heads, rows) {
 const stageName = stage => (stage === CORE.RULES.BOSS_STAGE ? 'ボス' : String(stage));
 
 function forest() {
-  const names = Object.keys(PLAYERS), modes = [['stage', 'ふつう'], ['ura', 'ハード'], ['oni', '鬼']];
+  const names = Object.keys(PLAYERS), modes = [['stage', 'ふつう'], ['ura', 'ハード'], ['oni', '鬼'], ['lap2', '裏']];
   const rows = STAGES.map(stage => {
-    const rate = Object.fromEntries(modes.map(([mode]) => [mode, Object.fromEntries(names.map(name => [name, forestRate(mode, stage, name)]))]));
+    const rate = Object.fromEntries(modes.map(([mode]) => [mode, Object.fromEntries(names.map(name => [name, forestRate(mode, stage, name, RUNS, mode === 'lap2' ? 'ura' : mode)]))]));
     return [stageName(stage), ...modes.flatMap(([mode]) => names.map(name => {
       const v = rate[mode][name], where = `森 ${mode} ${stageName(stage)} ${name} ${pct(v)}`;
       let ok = name !== '完ぺき' || v === 1;
       if (name === 'じょうず' && mode === 'ura') ok = v < rate.stage[name];
       if (name === 'じょうず' && mode === 'oni') ok = v >= ONI_LINES(stage)[0] && v <= ONI_LINES(stage)[1];
+      if (name !== '完ぺき' && mode === 'lap2') ok = v <= rate.ura[name];
       if (name === 'ふつう' && mode === 'oni' && stage === CORE.RULES.BOSS_STAGE) ok = v < 0.01;
       return pct(v) + check(ok, where);
     }))];
@@ -96,8 +102,8 @@ function solveByRate(run, p, rng) {
   for (; left > 0; left--, miss++) if (rng() < p || (guess && rng() < 1 / (guess - miss))) return CORE.runAnswer(run, { solvedBy: miss ? 'retry' : 'first' });
   return CORE.runAnswer(run, { solvedBy: 'shown' });
 }
-function landRate(mode, land, stage, p) {
-  const rng = CORE.makeRng(stage * 100 + Math.round(p * 100) + land.charCodeAt(0) * 7 + mode.length);
+export function landRate(mode, land, stage, p, seedAs = mode) {
+  const rng = CORE.makeRng(stage * 100 + Math.round(p * 100) + land.charCodeAt(0) * 7 + seedAs.length);
   let cleared = 0;
   for (let i = 0; i < RUNS; i++) {
     let run = CORE.startRun({ mode, land, stage });
@@ -116,6 +122,15 @@ function lands() {
     rows.push([CORE.LAND_NAMES[land], stageName(stage), ...cells]);
   }
   table(`峠・分配・里のクリア率（1ます ${RUNS}回）`, ['国', 'ステージ', ...rates.flatMap(p => [`${p.toFixed(2)} ふつう`, `${p.toFixed(2)} ハード`])], rows);
+  // 裏。1〜6面はヒントが無いだけなので、この遊び手には同じ難しさ（同じ種なら同じ率）。7面とボスは、チャンスが1回
+  const lap = [];
+  for (const land of ['mul', 'dl', 'kj']) for (const stage of STAGES) {
+    lap.push([CORE.LAND_NAMES[land], stageName(stage), ...rates.flatMap(p => {
+      const hard = landRate('ura', land, stage, p), v = landRate('lap2', land, stage, p, 'ura');
+      return [pct(hard), pct(v) + check(p === 1 ? v === 1 : stage < 7 ? v === hard : v <= hard, `${land} ${stageName(stage)} いっぱつ率${p}: ハード ${pct(hard)}・裏 ${pct(v)}`)];
+    })]);
+  }
+  table(`峠・分配・里の裏モードのクリア率（1ます ${RUNS}回）`, ['国', 'ステージ', ...rates.flatMap(p => [`${p.toFixed(2)} ハード`, `${p.toFixed(2)} 裏`])], lap);
 }
 
 /* ---------- 素数スピード ---------- */

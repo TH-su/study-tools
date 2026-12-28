@@ -195,3 +195,121 @@ test('クラウド: 前の版が進めた記録（shape 3）を聞かずに取�
     assert.deepEqual([a.kind(), c.shapes.length - n, c.state().tiers.lap2], ['ok', shape === 3 ? 1 : 0, shape === 3 ? viaJson(mine.tiers.lap2) : undefined]);
   }
 });
+
+/* ---------- core の決まり ---------- */
+const CTX = { kotowaza: KOTOWAZA };
+const rule = (mode, land, stage, level) => CORE.stageRule({ mode, land, stage, level });
+const bindsOf = (land, stage) => Object.keys((rule('lap2', land, stage) || {}).binds || {}).sort().join('+');
+const start = (land, stage, level, seed = 7) => CORE.runNextQuestion(CORE.startRun({ mode: 'lap2', land, stage, level }), CORE.makeRng(seed), CTX);
+// 結果 outcomes の順に答えて進めた回。途中で終わったら、そこで止める。1問ごとに JSON にして戻す（保存して読み直した時と同じ道）
+function play(params, outcomes, seed = 7) {
+  const rng = CORE.makeRng(seed);
+  let run = CORE.startRun(params);
+  for (const solvedBy of outcomes) {
+    if (CORE.runSummary(run).done) break;
+    run = viaJson(CORE.runNextQuestion(run, rng, CTX));
+    run = viaJson(CORE.runAnswer(run, { solvedBy }));
+  }
+  return run;
+}
+
+test('決まり: 数の範囲・問題数・要る「いっぱつ」はハードと同じ。しばりは面ごとの表どおり。1〜6面のクリアの線はハードと同じ', () => {
+  const want = land => STAGES.map(stage => (land !== 'pf' ? (stage < 7 ? 'nohint' : 'nohint+once') : stage < 4 ? 'blind' : stage < 7 ? 'blind+nolist' : 'blind+nolist+once'));
+  for (const land of LANDS) {
+    assert.deepEqual(STAGES.map(stage => bindsOf(land, stage)), want(land), land);
+    for (const stage of STAGES) for (const level of [1, 10, 45]) {
+      const { binds, maxShown, shields, ...lap } = rule('lap2', land, stage, level), { maxShown: hardShown, shields: hardShields, ...hard } = rule('ura', land, stage, level);
+      assert.deepEqual(lap, hard, land + stage);
+      // 7面と8面は、要る数に届く間だけ落としてよい。ボスのまもりは、相棒のちから（レベル）で変わらない
+      assert.deepEqual([maxShown, shields], stage < 7 ? [hardShown, hardShields] : [hard.total - hard.needFirst, stage === 8 ? 2 : null], land + stage);
+    }
+  }
+  assert.equal('binds' in rule('ura', 'pf', 8), false, 'しばりの無い遊び方には、項目が無い');
+  for (const bad of [['x', 1], ['pf', 9], ['pf', 0]]) assert.equal(rule('lap2', ...bad), null);
+});
+
+test('問題: 同じ種ならハードと同じ問題で、しばりの印だけが付く。先出しのヒントは無い', () => {
+  for (const land of LANDS) for (const stage of STAGES) for (let seed = 1; seed <= 20; seed++) {
+    const make = mode => CORE.runNextQuestion(CORE.startRun({ mode, land, stage }), CORE.makeRng(seed), CTX), hard = make('ura'), lap = make('lap2');
+    const { blind, nolist, nohint, once, ...q } = lap.q;
+    assert.deepEqual(q, hard.q);
+    assert.deepEqual(Object.entries({ blind, nolist, nohint, once }).filter(([, v]) => v !== undefined).map(([k, v]) => (v === true ? k : `${k}=${v}`)).sort().join('+'), bindsOf(land, stage));
+    assert.equal(lap.eased, false);
+  }
+  const twice = CORE.runNextQuestion(play({ mode: 'lap2', land: 'mul', stage: 3 }, ['shown', 'shown']), CORE.makeRng(1), CTX);
+  assert.deepEqual([twice.eased, twice.lowered], [false, false], '続けて落としても、やさしくしない');
+});
+
+test('森: まちがえた時の文は決まった2つだけで、残り・商・あまりの数を言わない', () => {
+  const hints = new Set();
+  for (const stage of [1, 2, 3, 4, 5, 6]) for (let seed = 1; seed <= 60; seed++) {
+    const { q, play: st } = start('pf', stage, 1, seed);
+    let now = st;
+    for (;;) {
+      const wrong = q.keys.find(p => now.rem % p !== 0), actions = [...(wrong ? [{ type: 'tap', p: wrong }] : []), ...(CORE.isPrime(now.rem) ? [] : [{ type: 'declare' }])];
+      for (const action of actions) { const r = CORE.pfAct(q, now, action); assert.equal(r.result, 'miss'); hints.add(`${action.type} ${r.hint}`); }
+      const p = CORE.smallestFactor(now.rem);
+      if (p === now.rem) break;
+      now = CORE.pfAct(q, now, { type: 'tap', p }).st;
+    }
+  }
+  assert.deepEqual([...hints].sort(), ['declare まだ われるよ', 'tap その 数では われないよ']);
+});
+
+test('チャンス1回: 1回まちがえたら、その問は落とす。正しい二度押し（同じ素数を2回）は通り、割れた直後の同じキーの二度押しは まちがいにしない', () => {
+  const make = (n, stage = 7) => { const run = start('pf', stage), q = { ...run.q, n, factors: undefined }; return { ...run, q, play: CORE.pfStart(q) }; };
+  const press = (run, p, t) => { const r = CORE.pfAct(run.q, run.play, { type: 'tap', p, t }); return [r.result, { ...run, play: r.st }]; };
+  let run = make(12 * 53), out;
+  assert.equal(CORE.missLimit(run), 1);
+  [out, run] = press(run, 2, 1000); assert.equal(out, 'divided');
+  [out, run] = press(run, 2, 1100); assert.equal(out, 'divided', '2回目の2も割れる');
+  [out, run] = press(run, 2, 1200); assert.deepEqual([out, run.play.mistakes], ['ignored', 0]);
+  [out, run] = press(run, 2, 2000); assert.deepEqual([out, run.play.mistakes, CORE.missesLeft(run), CORE.solvedByOf(run)], ['miss', 1, 0, 'shown'], '間をあけた同じキーは、まちがい');
+  // 1〜6面は、今までどおり3回まで
+  [out, run] = press(make(6 * 53, 1), 2, 1000);
+  [out, run] = press(run, 2, 1100); assert.deepEqual([out, CORE.missesLeft(run)], ['miss', 2]);
+  for (const land of ['mul', 'dl', 'kj']) assert.deepEqual([CORE.missLimit(start(land, 6)), CORE.missLimit(start(land, 7)), CORE.missLimit(start(land, 8))], [2, 1, 1], land);
+});
+
+test('7面と8面: 1問落としてもクリア（★2）・2問目で届かなくなったら、そこで終わる。レベル1と10で同じ。全部いっぱつなら★3', () => {
+  for (const land of LANDS) for (const stage of [7, 8]) for (const level of [1, 10]) {
+    const params = { mode: 'lap2', land, stage, level }, { total, needFirst, maxShown } = rule('lap2', land, stage, level), spare = total - needFirst, where = land + stage + level;
+    const result = drops => { const s = CORE.runSummary(play(params, [...Array(drops).fill('shown'), ...Array(total - drops).fill('first')])); return [s.done, s.cleared, s.stars, s.answered]; };
+    assert.equal(maxShown, spare, where);
+    assert.deepEqual(result(0), [true, true, 3, total], where);
+    for (let n = 1; n <= spare; n++) assert.deepEqual(result(n), [true, true, 2, total], `${where} ${n}問`);
+    assert.deepEqual(result(spare + 1), [true, false, 0, spare + 1], where);
+    assert.equal(CORE.runSummary(play(params, Array(spare + 1).fill('shown'))).escaped, stage === 8, where);
+  }
+  // ハードは、届かなくなっても最後まで続く（今までどおり）
+  assert.equal(CORE.runSummary(play({ mode: 'ura', land: 'pf', stage: 7 }, Array(5).fill('shown'))).done, false);
+});
+
+test('経験値はハードと同じ。図鑑・札・リベンジへ残す物は無い', () => {
+  for (const land of LANDS) for (const stage of STAGES) {
+    const sum = mode => CORE.runSummary(play({ mode, land, stage, level: 20 }, Array(rule('ura', land, stage).total).fill('first')));
+    assert.deepEqual(sum('lap2').xp, sum('ura').xp, land + stage);
+    assert.deepEqual(CORE.runSummary(play({ mode: 'lap2', land, stage }, ['retry', 'first', 'shown', 'first'])).items, { primes: {}, kiraPrimes: [], cards: [], missed: [] });
+  }
+});
+
+test('2か所の決まり: 図鑑・札・リベンジに入れるかは、core のまとめと state の記録で同じ（どの遊び方・どの国でも）', () => {
+  for (const mode of ['stage', 'ura', 'oni', 'lap2']) for (const land of mode === 'oni' ? ['pf'] : LANDS) for (const solvedBy of ['first', 'retry', 'shown']) {
+    const run = CORE.runNextQuestion(CORE.startRun({ mode, land, stage: 2 }), CORE.makeRng(5), CTX), { q } = run, { items } = CORE.runSummary(CORE.runAnswer(run, { solvedBy }));
+    const s = fresh(), r = apply(s, { type: 'answer', eid: eid(), mode, land, d: q.d, solvedBy, q: CORE.questionRef(q), primes: q.factors || [], kira: false, card: q.t || null, marks: {} });
+    const grew = k => JSON.stringify(r.state[k]) !== JSON.stringify(s[k]);
+    assert.deepEqual([grew('primes'), grew('cards'), grew('review')], [Object.keys(items.primes).length > 0, items.cards.length > 0, items.missed.length > 0], mode + land + solvedBy);
+  }
+});
+
+test('難しさ: 森は、完ぺきな遊び手なら必ずクリアでき、じょうずな遊び手には どの面もハードより易しくない。峠・分配・里の1〜6面は、同じ種ならハードと同じ率', async t => {
+  const { forestRate, landRate, FORGET } = await import('./hard-rates.mjs');
+  assert.ok(FORGET > 0);
+  for (let stage = 1; stage <= 8; stage++) {
+    const lap = forestRate('lap2', stage, 'じょうず', 400, 'ura'), hard = forestRate('ura', stage, 'じょうず', 400);
+    t.diagnostic(`森 ${stage}面: ハード ${(hard * 100).toFixed(1)}%・裏 ${(lap * 100).toFixed(1)}%`);
+    assert.ok(lap <= hard, `森 ${stage}面`);
+    assert.equal(forestRate('lap2', stage, '完ぺき', 60, 'ura'), 1);
+  }
+  for (const land of ['mul', 'dl', 'kj']) for (const stage of [1, 6]) assert.equal(landRate('lap2', land, stage, 0.85, 'ura'), landRate('ura', land, stage, 0.85), `${land} ${stage}面`);
+});
