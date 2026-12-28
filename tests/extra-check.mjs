@@ -618,8 +618,21 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     check('おうちの方へ: ハードの行', rows.includes('ハード 素因数の森 3回 2/8 5/24') && rows.includes('鬼ハード 素因数の森 2回 1/8 3/24') && rows.includes('ハード 分配の塔 — — —'), rows.filter(r => r.includes('ハード')));
     const text = await p.page.locator('.adv-parent').textContent(), ura = CORE.stageRule({ mode: 'ura', land: 'pf', stage: 1 });
     check('おうちの方へ: 対戦の鬼の記録', text.includes('「鬼」は、2回対戦して1回勝ちました（勝った相手 1人'), text.slice(0, 200));
+    check('おうちの方へ: 鬼に勝つと、対戦の神の行が出る。絶対神は、神に勝つまで出ない', text.includes('「神」は、まだ対戦していません（いま選べる相手 1人）') && !text.includes('「絶対神」は、まだ'));
+    check('おうちの方へ: 神・絶対神の決まり', text.includes('最後まで見えません。おてつきでは、かけら2こが相手にわたります'));
     check('おうちの方へ: ハードの決まりの数', text.includes(`素因数の森が${ura.total}問中${ura.needFirst}問`) && text.includes(`ステージ${STATE.URA_OPEN_AT - 1}をクリアすると開きます`) && !/undefined|NaN|null/.test(text));
     await checkPage(p, 'おうちの方へ ハードの記録');
+    await p.close();
+  }
+  /* 神・絶対神で対戦した後の文 */
+  {
+    let s = record();
+    [['hard', true], ['oni', true], ['kami', true], ['kami', false], ['zettai', false]].forEach(([strength, won], i) => { s = STATE.applyEvent(s, { type: 'speedEnd', eid: 'up' + i, mode: 'vs', rival: 0, strength, shards: 5, won, stars: 0, ms: 1000 }, now).state; });
+    const p = await start(s);
+    await go(p, 'parent');
+    const text = await p.page.locator('.adv-parent').textContent();
+    check('おうちの方へ: 対戦の神・絶対神の記録', text.includes('「神」は、2回対戦して1回勝ちました（勝った相手 1人・いま選べる相手 1人）') && text.includes('「絶対神」は、1回対戦して0回勝ちました（勝った相手 0人・いま選べる相手 1人）'), text.match(/素数スピードの「.{0,60}/g));
+    await checkPage(p, 'おうちの方へ 神・絶対神の記録');
     await p.close();
   }
   /* 対戦の鬼が開いただけで、まだ対戦していない時の文・表の見出しが途中で折れない */
@@ -629,6 +642,7 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     await go(p, 'parent');
     const text = await p.page.locator('.adv-parent').textContent();
     check(`おうちの方へ ${width}: 鬼と まだ対戦していない時`, text.includes('「鬼」は、まだ対戦していません') && !text.includes('0回対戦'));
+    check(`おうちの方へ ${width}: 鬼に勝つまで、対戦の神の行は無い`, !/「(神|絶対神)」は、(まだ|[0-9])/.test(text));
     const tall = await p.page.locator('.adv-tbl--hard thead th').evaluateAll(l => l.map(e => { const r = document.createRange(); r.selectNodeContents(e); return [e.textContent, r.getClientRects().length]; }));
     check(`おうちの方へ ${width}: 表の見出しは1行`, tall.length === 4 && tall.every(([, n]) => n === 1), tall);
     await checkPage(p, `おうちの方へ ${width} 鬼の表`);

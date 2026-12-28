@@ -18,7 +18,7 @@
 //   kind  式の種類 'product' かけ算 ／ 'bundle' くくる ／ 'sq1' 二乗ひく1 ／ 'sqdiff' 二乗の差 ／ 'repeat' くりかえし（3・4けた）／ 'repeat6' くりかえし（6けた）
 //   parts 途中の分け方 [[47,49]] のような並び（分けた順。素数まで分け切った段は factors と同じなので入れない。無い時は []）     factors 素数の並び（小さい順）
 //   式の「正体」（n・parts・factors）が出るのは、数を割り切った時の fx clear と、対戦が終わった後の speedResult の list だけ
-// speedFormulas(rival) → その相手に出る式の全部 [{show, kind, n, parts, factors, chance（出る割合）}]（試験と難しさの表のための口。画面は使わない）
+// speedFormulas(rival) → その相手に出る式の全部 [{show, kind, n, parts, factors, chance（出る割合）}]（試験と難しさの表のための口。画面は、強さを選んだ時に先に作っておくためだけに呼び、中身は使わない）
 // speedShowText(show) → 式の文字 '48²−1'（生き物の絵の種など）     speedThinkMs(rival, kind, strength) → 相手の考える時間（ばらつきの前）。くりかえしの式だけ、神と絶対神で違う。式で出す強さでなければ RangeError
 // speedPenalty(strength) → その強さの対戦の、おてつきの罰 {restMs 休みの長さ, give 相手にわたる こ数}。神・絶対神は give が 2、ほかの強さと ひとりは FREEZE_MS と MISS_GIFT のまま。画面の説明・氷・数の動きは、これを読む
 // speedBook(rival) → 神のわざ（見ぬき方の書）。その相手に出る種類だけ [{kind, title, lines:[文…], examples:[{show, n}]}]。例と同じ数になる式は、対戦に出ない

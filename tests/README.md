@@ -96,6 +96,12 @@ node tests/e2e.mjs
 | `speed-oni-match` | 鬼との対戦の途中 | 同じ |
 | `speed-oni-result` | 鬼との対戦の結果（勝ち） | 同じ |
 | `speed-oni-lose` | 鬼との対戦の結果（負け） | 同じ |
+| `speed-kami` | 相手えらび（強さ「神」を選んだ所。「絶対神」は鍵） | 同じ |
+| `speed-kami-book` | 「わざの 書」を開いた所 | 同じ |
+| `speed-kami-match` | 神との対戦の途中（1こ取られて、のこりが見えた所） | 同じ |
+| `speed-zettai-match` | 絶対神との対戦の途中（取られても、式のまま） | 同じ |
+| `speed-kami-result` | 神との対戦の結果（勝ち・式の正体） | 同じ |
+| `speed-kami-lose` | 神との対戦の結果（負け・式の正体） | 同じ |
 | `zukan` | 図鑑 | `adventure-extra.js` |
 | `tower` | むげんの塔の入口 | 同じ |
 | `settings` | せってい | 同じ |

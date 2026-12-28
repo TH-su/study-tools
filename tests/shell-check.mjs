@@ -1200,7 +1200,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   {
     const p = await open('#demo=home-rich', { reduced: true });
     const said = await p.page.evaluate(async () => {
-      const list = [{ what: 'ura', land: 'dl' }, { what: 'uraStage', land: 'pf', stage: 8 }, { what: 'oni', land: 'pf' }, { what: 'oniStage', land: 'pf', stage: 3 }, { what: 'speedOni', rival: 2 }].map(r => ({ type: 'unlock', ...r }));
+      const list = [{ what: 'ura', land: 'dl' }, { what: 'uraStage', land: 'pf', stage: 8 }, { what: 'oni', land: 'pf' }, { what: 'oniStage', land: 'pf', stage: 3 }, { what: 'speedOni', rival: 2 }, { what: 'speedKami', rival: 2 }, { what: 'speedZettai', rival: 2 }].map(r => ({ type: 'unlock', ...r }));
       const out = [];
       for (const r of list) {
         const end = window.ADV_APP.celebrate([r]);
@@ -1211,8 +1211,8 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
       }
       return out;
     });
-    const want = ['分配の塔の ハードが ひらいたよ', 'ハード ボスが ひらいたよ', '鬼ハード', '鬼ハード ステージ3が ひらいたよ', '「鬼」が ひらいたよ'];
-    check('ハードの知らせ: 5つとも出る', want.every((w, i) => said[i].includes(w)) && !/undefined/.test(said.join()), said);
+    const want = ['分配の塔の ハードが ひらいたよ', 'ハード ボスが ひらいたよ', '鬼ハード', '鬼ハード ステージ3が ひらいたよ', '「鬼」が ひらいたよ', '「神」が ひらいたよ', '「絶対神」が ひらいたよ'];
+    check('ハードの知らせ: 7つとも出る', want.every((w, i) => said[i].includes(w)) && !/undefined/.test(said.join()), said);
     check('ハードの知らせ: エラー0', p.log.errors.length === 0, p.log.errors);
     await p.close();
   }

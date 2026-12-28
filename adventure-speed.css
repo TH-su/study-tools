@@ -297,3 +297,121 @@ html:not([data-keys]) .adv-sp-key::after, html:not([data-keys]) .adv-sp-declare 
   .adv-sp-end-acts { gap: 8px; margin-top: 6px; }
   .adv-sp-end-acts .adv-btn--main { min-height: 52px; }
 }
+
+/* ---------- 神・絶対神（数が式で出る強さ） ---------- */
+/* えらぶ所。6つは3つずつ2段。色は神ハードの金と青緑（adventure.css の data-tier="kami"） */
+.adv-sp-level:is([data-level="kami"], [data-level="zettai"]):not([aria-disabled]) { border-color: #ffd95e; color: #ffe9a6; }
+.adv-sp-level:is([data-level="kami"], [data-level="zettai"])[aria-pressed="true"] { border-color: var(--adv-gold); background: #0b6b80; color: #ffffff; }
+.adv-sp-hero-art[data-kami] { border-radius: 50%; background: radial-gradient(circle, #ffd95e, rgba(255, 217, 94, 0) 70%); }
+.adv-sp-ring2 { border-radius: 50%; box-shadow: 0 0 0 2px var(--adv-night), 0 0 0 4px var(--adv-gold); }   /* 絶対神の印は、神の印に金の輪 */
+.adv-sp-book-open { justify-self: start; min-height: 44px; }
+.adv-sp-book-open[hidden] { display: none; }
+@media (max-width: 599px) {
+  .adv-sp-levels[data-many] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.adv-sp-level-note { word-break: keep-all; }
+
+/* わざの書。巻物の見た目は、ひでんの書（.adv-book）と同じ */
+.adv-dialog:has(.adv-sp-book) h2 { word-break: keep-all; }
+.adv-dialog:has(.adv-sp-book) .adv-dialog-acts { position: sticky; bottom: -18px; z-index: 1; margin: 12px -20px -18px; padding: 8px 20px 18px; background: var(--adv-face); }
+.adv-sp-book { display: grid; gap: 14px; }
+.adv-sp-book h3 { margin: 0; font-size: var(--adv-fs-l); font-weight: 700; }
+.adv-sp-book-shows { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 2px 0 8px; font-size: var(--adv-fs-xl); font-weight: 700; }
+
+/* 式。記号の左右を少しあけ、右上の2は行の高さを変えない */
+.adv-sp-show { white-space: nowrap; }
+.adv-sp-show sup { font-size: max(.58em, 15px); line-height: 0; vertical-align: .6em; }   /* 2 が読めないと、式の意味が変わる */
+.adv-sp-end-list .adv-sp-show { font-size: 1.2em; }
+.adv-sp-line .adv-sp-show sup { font-size: max(.7em, 12px); }
+.adv-sp-op { display: inline-block; width: 1em; text-align: center; }
+.adv-sp-truth { font-weight: 700; line-height: 1.3; white-space: normal; }
+.adv-sp-line .adv-sp-truth { font-size: min(1em, calc((100vw - 32px) / var(--adv-digits))); }   /* 対戦の間は、長くても2段まで。--adv-digits は2段に分けた時の長い方の幅（em） */
+
+/* 空は、神が神ハードと同じ 金と白、絶対神が その夜。字の色は、空の明るさに合わせる */
+.adv-sp-match[data-tier="kami"] .adv-sp-arena { --adv-focus: #1b2440; background: radial-gradient(ellipse 90% 70% at 50% 58%, #fffdf2, #ffe9a6 62%, #ffc94a); color: #1b2440; }
+.adv-sp-match[data-tier="zettai"] .adv-sp-arena { background: radial-gradient(ellipse 90% 70% at 50% 58%, #7a5312, var(--adv-night)); }
+.adv-sp-match[data-tier="kami"] .adv-sp-arena :is(.adv-sp-time[data-extra], .adv-sp-time[data-hurry], .adv-sp-count) { color: #981824; }
+.adv-sp-match[data-tier="kami"] .adv-sp-timebar i { background: #1b2440; }
+.adv-sp-match[data-tier="kami"] .adv-sp-timebar { background: #ffffff; }
+.adv-sp-match[data-tier="kami"] .adv-sp-line[data-who] { color: #1b2440; }
+
+.adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) .adv-sp-line { min-height: 2.7em; }   /* 正体が2段でも、上の絵が動かない */
+/* 数の所の高さは、式・のこりの数・取り切った後の空で変えない。--sp-wide は式に使える幅 */
+.adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) { --sp-high: clamp(48px, 9vh, 100px); --sp-wide: calc(100vw - 48px); }
+.adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) .adv-sp-number { display: grid; place-content: center; height: var(--sp-high); min-height: 0; font-size: min(calc(var(--sp-high) * .92), calc(var(--sp-wide) / var(--adv-digits, 2) * 1.5)); line-height: 1; }
+.adv-sp-match[data-over] .adv-sp-taken { visibility: hidden; }
+.adv-sp-taken { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 34px; font-size: var(--adv-fs); font-weight: 700; }
+.adv-sp-taken[data-off] { visibility: hidden; }
+.adv-sp-taken-name { white-space: nowrap; font-size: var(--adv-fs-s); }
+.adv-sp-gems { --sp-mark: var(--adv-night-ink); display: flex; gap: 4px; }
+.adv-sp-match[data-tier="kami"] .adv-sp-gems { --sp-mark: #1b2440; }
+.adv-sp-gems b { position: relative; min-width: 1.9em; padding: 0 5px; border: 2px solid #1b2440; border-radius: 99px; background: var(--adv-gold); color: #1b2440; line-height: 1.5; text-align: center; white-space: nowrap; }
+.adv-sp-gems b[data-who="cpu"] { border-radius: 5px; background: var(--adv-land); color: var(--adv-on-land); }
+/* 取った方の側（きみ＝左・あいて＝右）を さす三角 */
+.adv-sp-gems b::before { content: ""; position: absolute; top: calc(50% - 5px); border: 5px solid transparent; }
+.adv-sp-gems b[data-who="me"] { margin-left: 7px; }
+.adv-sp-gems b[data-who="me"]::before { right: calc(100% + 2px); border-left-width: 0; border-right-color: var(--sp-mark); }
+.adv-sp-gems b[data-who="cpu"] { margin-right: 7px; }
+.adv-sp-gems b[data-who="cpu"]::before { left: calc(100% + 2px); border-right-width: 0; border-left-color: var(--sp-mark); }
+
+.adv-sp-end-list { width: min(100%, 520px); margin-top: 20px; text-align: left; }
+.adv-sp-end-list h2 { font-size: var(--adv-fs-l); }
+.adv-sp-end-list li { padding: 9px 0; border-top: 1px solid var(--sp-dim); list-style: none; }
+.adv-sp-end-list .adv-btn { margin-top: 12px; }
+
+@media (min-width: 900px) and (min-height: 521px) {
+  .adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) { --sp-high: clamp(48px, 11vh, 104px); --sp-wide: calc(min(100vw - 32px, 1040px) - 540px); }
+  .adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) .adv-sp-line { min-height: calc(1.6em + 8px); }
+}
+/* 生き物と数が横に並ぶ配置（横持ち・背の低い画面）: 式に広い方をわたし、札は式の下に置く */
+@media (max-height: 520px) and (min-width: 600px), (max-height: 700px) and (max-width: 599px) {
+  .adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) .adv-sp-stage { display: grid; grid-template: "it num" minmax(0, 1fr) "it got" auto / minmax(0, 3fr) minmax(0, 7fr); }
+  .adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) .adv-sp-creature { grid-area: it; }
+  .adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) .adv-sp-number { grid-area: num; align-self: center; }
+  .adv-sp-taken { grid-area: got; min-height: 30px; }
+  .adv-sp-taken-name { display: none; }   /* 名前は読み上げにだけ残る */
+  .adv-sp-gems { gap: 2px; }
+  .adv-sp-gems b { min-width: 22px; padding: 0 2px; font-size: 14px; }   /* いちばん多い 6こでも、式の下の1段に入る */
+  .adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) { --sp-high: 56px; --sp-wide: calc(70vw - 28px); }
+}
+@media (max-height: 520px) and (min-width: 600px) {
+  .adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) .adv-sp-line { min-height: 2.4em; line-height: 1.2; }
+  .adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) { --sp-high: 56px; --sp-wide: calc(40vw - 34px); }
+}
+@media (max-width: 374px), (min-width: 900px) and (max-width: 1099px) { .adv-sp-taken-name { display: none; } }
+@media (max-width: 359px) {
+  .adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) .adv-sp-keys[data-six] { grid-template-columns: repeat(3, minmax(0, 1fr)); }   /* 6つは 3つずつ2段（5つと1つに分かれない） */
+}
+/* 背の低い画面: 6つの強さと「たいけつ」までを1画面に入れる。押す所は 44px のまま、絵・すき間・字の行を縮める */
+@media (max-height: 700px) and (max-width: 599px) {
+  .adv-sp-hero:has(.adv-sp-levels[data-many]) { grid-template-columns: 112px minmax(0, 1fr); }
+  .adv-sp-hero:has(.adv-sp-levels[data-many]) .adv-sp-hero-art { width: 112px; }
+  .adv-sp-hero:has(.adv-sp-levels[data-many]) .adv-sp-hero-words { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+  .adv-sp-hero:has(.adv-sp-levels[data-many]) .adv-sp-hero-words > :not(h2, .adv-sp-book-open) { grid-column: 1 / -1; }
+  .adv-sp-hero:has(.adv-sp-levels[data-many]) .adv-sp-hero-words p { font-size: var(--adv-fs-s); }
+  .adv-sp-hero-words .adv-sp-book-open { grid-area: 1 / 2; padding-inline: 10px; font-size: var(--adv-fs-s); }
+  .adv-sp-strength .adv-sp-level-note { margin-top: 4px; font-size: var(--adv-fs-s); letter-spacing: -.03em; }
+}
+@media (max-height: 600px) and (max-width: 599px) {
+  .adv-view:has(.adv-sp-levels[data-many]) .adv-sp-about { font-size: .8125rem; line-height: 1.35; }
+  .adv-sp-hero-acts:has(.adv-sp-levels[data-many]) { gap: 6px; }
+  .adv-sp-hero-acts:has(.adv-sp-levels[data-many]) .adv-btn--main { min-height: 52px; }
+}
+@media (max-height: 500px) and (max-width: 599px) {
+  .adv-view:has(.adv-sp-levels[data-many]) .adv-head { padding-block: 3px; row-gap: 0; }
+  .adv-view:has(.adv-sp-levels[data-many]) .adv-sp-about { line-height: 1.25; }
+  .adv-sp-hero:has(.adv-sp-levels[data-many]) { grid-template-columns: 70px minmax(0, 1fr); }
+  .adv-sp-hero:has(.adv-sp-levels[data-many]) .adv-sp-hero-art { width: 70px; }
+  .adv-sp-hero:has(.adv-sp-levels[data-many]) .adv-sp-hero-words { gap: 0; line-height: 1.3; }
+  .adv-sp-hero-acts:has(.adv-sp-levels[data-many]) { gap: 4px; }
+  .adv-sp-strength p { line-height: 1.3; }
+  .adv-sp-hero-acts:has(.adv-sp-levels[data-many]) .adv-btn--main { min-height: 46px; padding-block: 2px; }
+  .adv-sp-strength .adv-sp-level-note { margin-top: 2px; font-size: .8125rem; line-height: 1.35; }
+  .adv-sp-strength .adv-sp-level-note rt { display: none; }
+  .adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) .adv-sp-line { min-height: 2.4em; line-height: 1.2; }
+  .adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) { --sp-high: 32px; }
+  .adv-sp-taken { min-height: 24px; }
+  .adv-sp-match:is([data-tier="kami"], [data-tier="zettai"]) .adv-sp-key .adv-art { width: min(100%, 44px); }
+  .adv-sp-gems b { line-height: 1.2; }
+}

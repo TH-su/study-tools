@@ -52,11 +52,16 @@ test('記録: 今までの遊び方の出来事を何百も続けても、前の
     chest: () => ({ type: 'chest', eid: eid(), land: pick(CORE.LANDS), stage: 1 + Math.floor(rng() * 8), solved: rng() < 0.5, xp: { total: 30 } })
   };
   let a = OLD.newState(at(T0), 'x', deps), b = fresh();
+  // 新しく増えた知らせは1つだけ: 鬼に初めて勝った時の「神が ひらいた」。前の版は神を知らないので、比べる時にだけ除き、出るべき時に出ている事をここで確かめる
+  const isNew = r => r.type === 'unlock' && r.what === 'speedKami', told = [];
   const seen = new Set();
   for (let i = 0; i < 700; i++) {
     const kind = pick(['answer', 'runEnd', 'speedEnd', 'chest']), ev = make[kind](), now = at(T0) + Math.floor(i / 40) * 86400000, where = JSON.stringify(ev);
     const x = OLD.applyEvent(a, ev, now, deps), y = STATE.applyEvent(b, ev, now, D);
-    assert.equal(JSON.stringify([y.applied, y.rewards, y.state]), JSON.stringify([x.applied, x.rewards, x.state]), where);
+    const firstOni = y.applied && ev.type === 'speedEnd' && ev.mode === 'vs' && ev.strength === 'oni' && ev.won && !STATE.speedOniOf(b, ev.rival).wins;
+    assert.deepEqual(y.rewards.filter(isNew), firstOni ? [{ type: 'unlock', what: 'speedKami', rival: ev.rival }] : [], where);
+    if (firstOni) told.push(ev.rival);
+    assert.equal(JSON.stringify([y.applied, y.rewards.filter(r => !isNew(r)), y.state]), JSON.stringify([x.applied, x.rewards, x.state]), where);
     a = x.state; b = y.state;
     if (y.applied) seen.add([ev.type, ev.mode, ev.strength].join());
     if (i % 25 === 0) {
@@ -68,6 +73,7 @@ test('記録: 今までの遊び方の出来事を何百も続けても、前の
     }
   }
   for (const what of ['runEnd,kami,', 'speedEnd,vs,oni', 'speedEnd,vs,', 'speedEnd,vs,x', 'answer,ura,', 'chest,,']) assert.ok([...seen].some(k => k.startsWith(what)), what);
+  assert.ok(told.length > 0 && new Set(told).size === told.length, told.join());
   assert.deepEqual(Object.keys(b.tiers), ORDER.slice(0, 4));
 });
 

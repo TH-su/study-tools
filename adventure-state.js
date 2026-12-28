@@ -155,8 +155,8 @@
     zettai: Object.freeze({ key: 'speedZettai', after: 'kami', halfWins: ONI_HALF_WINS })
   });
   // 開いた知らせ（rewards の unlock）を出す強さ。画面（adventure-app.js の UNLOCKS）が名前を知らない知らせを出すと、その回の演出が全部消える。
-  // 画面に名前を足すのと同じコミットで、'speedKami'・'speedZettai' をここに足す
-  const SPEED_TOLD = ['speedOni'];
+  // 強さを足す時は、画面に名前を足すのと同じコミットで、ここに足す
+  const SPEED_TOLD = ['speedOni', 'speedKami', 'speedZettai'];
   const newLast = () => ({ land: 'pf', run: null, back: '', towerFails: 0 });
   // 並びの先頭が既定ではない。既定は newState にある
   const SETTINGS = {

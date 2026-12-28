@@ -489,7 +489,9 @@ test('記録: 今までの出来事では、前の版と1文字も同じ記録�
     const x = OLD.applyEvent(a, ev, at(T0), deps), y = apply(b, ev);
     a = x.state; b = y.state;
     assert.equal(JSON.stringify(b), JSON.stringify(a), ev.mode);
-    assert.deepEqual(y.rewards.filter(r => r.what !== 'kami'), x.rewards);
+    // 前の版が知らない知らせは、神ハード（kami）と、鬼に初めて勝った時の「対戦の神が ひらいた」（speedKami）だけ
+    assert.deepEqual(y.rewards.filter(r => r.what === 'speedKami'), ev === oni ? [{ type: 'unlock', what: 'speedKami', rival: 0 }] : []);
+    assert.deepEqual(y.rewards.filter(r => !['kami', 'speedKami'].includes(r.what)), x.rewards);
   }
   assert.equal(JSON.stringify(STATE.validateState(viaJson(b), D).state), JSON.stringify(a));
   assert.equal(SYNC.fingerprint(b), before('sync').fingerprint(a, { state: OLD, core: deps.core }));
