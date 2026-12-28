@@ -1233,7 +1233,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, measure, settled 
   }
 
   /* 勝ちの結果: 見出し・★なし・式の正体・つぎの強さが ひらいた知らせ・記録 */
-  for (const [strength, title, told] of [['oni', '鬼', 'もちたの 「神」'], ['kami', '神', 'もちたの 「絶対神」'], ['zettai', '絶対神', null]]) {
+  for (const [strength, title, told] of [['oni', '鬼', 'もちたの「神」数が 式で 出る きょうそうだよ'], ['kami', '神', 'もちたの「絶対神」のこりの 数が さいごまで 見えない きょうそうだよ'], ['zettai', '絶対神', null]]) {
     const beats = { oni: [], kami: [[0, 'oni']], zettai: [[0, 'oni'], [0, 'kami']] }[strength], name = `${title}に かった`;
     const p = await open('', { init: strength === 'oni' ? clock() : kamiInit(1, 0), storage: beats.length ? upperRecord(beats, { furigana: false }) : record({ wins: [0], settings: { furigana: false } }), reduced: true });
     await p.page.locator('.adv-sp-tile').first().click();
@@ -1255,7 +1255,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, measure, settled 
       const more = p.page.locator('.adv-cel .adv-btn--main');
       if (await more.count()) await more.click();
     }
-    check(name + ': つぎの強さの知らせ', (told ? said.includes(told) : !/「(鬼|神|絶対神)」が ひらいた/.test(said)) && !/undefined/.test(said), said.slice(0, 300));
+    check(name + ': つぎの強さの知らせ', (told ? said.includes(told) : !/もちたの「(鬼|神|絶対神)」/.test(said)) && !/undefined/.test(said), said.slice(0, 300));
     const s = await saved(p), key = STATE.SPEED_TIERS[strength].key;
     check(name + ': その強さの記録に 1勝', s.tiers[key][0].wins === 1 && s.tiers[key][0].losses === 0, s.tiers[key]);
     check(name + ': エラー0', p.log.errors.length === 0, p.log.errors);

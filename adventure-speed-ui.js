@@ -25,7 +25,6 @@
     kami: { name: '神', lock: '「神」は、鬼に 1ど かつと ひらくよ', fresh: '式を 見ぬこう', about: '数が 式で 出るよ。1こ\u00a0とられると のこりが 見える', mark: label => ART.kamiMark(label), cry: 'kira', burst: 'star' },
     zettai: { name: '絶対神', lock: '「絶対神」は、神に 1ど かつと ひらくよ', fresh: '式を 見ぬこう', about: '数が 式で 出るよ。のこりは さいごまで 見えない', mark: label => ART.kamiMark(label), cry: 'kira', burst: 'star' }
   };
-  const TIERS = root.ADV_STATE.SPEED_TIERS;
   const LEVELS = { ...STRENGTH, ...Object.fromEntries(Object.keys(UPPER).map(k => [k, UPPER[k].name])) };
   // その対戦の、上の強さの名前。ふつうの3つの強さと、ひとりの時は null
   const upperOf = setup => (setup.mode === 'vs' && Object.prototype.hasOwnProperty.call(UPPER, setup.strength) ? setup.strength : null);
@@ -168,6 +167,7 @@
   function drawSelect(box, { pick }) {
     const s = A.state(), sum = A.summary(), openTo = sum.rivalsOpen.lastIndexOf(true);
     const usable = i => Number.isInteger(i) && sum.rivalsOpen[i];
+    const TIERS = root.ADV_STATE.SPEED_TIERS;   // ここで読む。記録の部品が読めなかった時も、このファイルは読み込みで止まらない
     // 記録の部品が知らない強さは、ボタンも出さない
     const levels = Object.keys(LEVELS).filter(k => !UPPER[k] || (TIERS[k] && S.UPPER[k] && sum.tiers[TIERS[k].key])), uppers = levels.filter(k => UPPER[k]);
     const tierOf = (k, i) => sum.tiers[TIERS[k].key][i];   // {open: えらべる相手か, wins, losses}
