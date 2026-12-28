@@ -394,7 +394,7 @@ html:not([data-keys]) .adv-sp-key::after, html:not([data-keys]) .adv-sp-declare 
   .adv-sp-hero:has(.adv-sp-levels[data-many]) h2 { white-space: nowrap; }
   .adv-sp-strength .adv-sp-level-note { margin-top: 4px; font-size: var(--adv-fs-s); letter-spacing: -.03em; }
 }
-@media (max-height: 700px) and (max-width: 359px) {   /* 5文字の名前と「わざの 書」が、1段に並ぶ */
+@media (max-height: 700px) and (max-width: 374px) {   /* 5文字の名前と「わざの 書」が、1段に並ぶ */
   .adv-sp-hero:has(.adv-sp-levels[data-many]) { grid-template-columns: 84px minmax(0, 1fr); }
   .adv-sp-hero:has(.adv-sp-levels[data-many]) .adv-sp-hero-art { width: 84px; }
   .adv-sp-hero:has(.adv-sp-levels[data-many]) h2 { font-size: 1.1875rem; }
