@@ -1036,8 +1036,8 @@
       if (q.land !== 'pf') setMood('hit');
       if (q.land !== 'pf') { move(foe, SQUASH, { duration: 460 }); burstIn(foe, 'star', { count: 14 }); }
       const rank = q.land === 'kj' ? S.cardRank(A.state().cards[q.t]) || (S.keeps(mode, 'zukan') ? 1 : 0) : 0;   // 札が手に入らない遊び方で、持っていない札は 0（メダルを見せない）
-      const trophy = !gone ? null : h('p', { class: 'adv-play-trophy', 'data-size': formulaSize(answerLine(q)) }, rank ? art(ART.medal(rank), 'adv-play-medal')
-        : h('b', {}, q.land === 'pf' && !q.isPrimeCreature ? [h('span', {}, `${q.n}＝`), q.factors.map((p, i) => h('span', {}, i ? '×' : null, art(ART.shard(p), 'adv-play-shard')))] : formulaParts(answerLine(q))));
+      const trophy = !gone ? null : h('p', { class: 'adv-play-trophy', 'data-size': q.land === 'kj' && !rank ? 'words' : formulaSize(answerLine(q)) }, rank ? art(ART.medal(rank), 'adv-play-medal')
+        : h('b', {}, q.land === 'pf' && !q.isPrimeCreature ? [h('span', {}, `${q.n}＝`), q.factors.map((p, i) => h('span', {}, i ? '×' : null, art(ART.shard(p), 'adv-play-shard')))] : q.land === 'kj' ? phrases(answerLine(q)).map(t => h('span', {}, t)) : formulaParts(answerLine(q))));
       if (trophy) {
         ui.foot = h('div', { class: 'adv-play-foot', 'data-wait': true }, trophy);   // 場所だけ先にとり、はじけた時に見せる
         scene.append(ui.foot);

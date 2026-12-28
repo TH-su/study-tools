@@ -279,6 +279,20 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     await p.close();
   }
 
+  /* 里: メダルの代わりに出す ことわざは、いちばん長い物でも、狭い画面・大きい文字で切れない */
+  for (const fontScale of [1, 2]) {
+    const run = [1, 2, 3, 4, 5, 6].flatMap(stage => Array.from({ length: 600 }, (_, seed) => draw(newRun('kj', stage), seed + 1))).reduce((a, b) => (b.q.t.length > a.q.t.length ? b : a)), top = run.q.t;
+    const p = await place(run, { width: 320, height: 640, fontScale });
+    await solve(p);
+    await waitPhase(p, 'after');
+    await p.page.waitForTimeout(500);
+    const box = await p.page.locator('.adv-play-trophy').evaluate(x => { const r = x.getBoundingClientRect(), b = x.firstElementChild.getBoundingClientRect(), s = x.closest('.adv-play-scene').getBoundingClientRect(); return { left: Math.min(r.left, b.left), right: Math.max(r.right, b.right), top: b.top - s.top, text: x.textContent }; });
+    check(`いちばん長いことわざ 文字${fontScale}倍: 切れない`, box.left >= 0 && box.right <= 320 && box.top >= 0 && box.text === top, box);
+    if (shotDir) await shot(p, path.join(shotDir, `kj-long-${fontScale}.png`));
+    noError(p, '長いことわざ');
+    await p.close();
+  }
+
   /* 「やめる」の窓: 図鑑に入れない遊び方では「ずかんに のこるよ」と言わない */
   for (const [mode, says2] of [['stage', true], ['ura', true], ['oni', true], [MODE, false], ['kami', false]]) {
     const p = await open('#demo=home-rich'), words = await p.page.evaluate(m => window.ADV_APP.quitFor && window.ADV_APP.quitFor(m), mode);
