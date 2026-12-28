@@ -32,7 +32,7 @@
     m2t: 'この いみの ことばは どれ？', t2m: 'この ことばの いみは どれ？', blank: '〔　〕に 入る ことばは どれ？',
     sim: 'これと にた いみの ことばは どれ？', opp: 'これと はんたいの いみの ことばは どれ？'
   };
-  const MODES = ['stage', 'ura', 'oni', ...(K ? ['kami'] : []), 'trial', 'tower', 'review', 'chest'];
+  const MODES = [...Object.keys(A.tiers), 'trial', 'tower', 'review', 'chest'];   // 神ハードの部品が読めない回は、A.tiers に神ハードが無い
   const isTier = mode => mode !== 'stage' && Boolean(A.tierOf(mode));   // ハード・鬼ハード・神ハード。名前は A.tiers、遊び方ごとの違いは A.tierOf
   const { BOSS_STAGE, REVIEW_QUESTIONS } = C.RULES, { stageName } = A;
   const DIGITS_MAX = 7;
@@ -339,7 +339,7 @@
     }
 
     const lastTower = mode === 'tower' && isLastTower(params.floor);
-    const title = { stage: () => [landName(params.land), stageName(params.stage)], ura: () => [A.tiers.ura, stageName(params.stage)], oni: () => [A.tiers.oni, stageName(params.stage)], kami: () => [A.tiers.kami, stageName(params.stage)], trial: () => ['ちからだめし', stageName(params.stage)], tower: () => [...(lastTower ? ['さいごの', 'うでだめし'] : ['むげんの塔']), `${params.floor}階`], review: () => ['リベンジ', ...(drill ? ['れんしゅう'] : [])], chest: () => ['たからばこ'] }[mode]();
+    const title = isTier(mode) ? [A.tiers[mode], stageName(params.stage)] : { stage: () => [landName(params.land), stageName(params.stage)], trial: () => ['ちからだめし', stageName(params.stage)], tower: () => [...(lastTower ? ['さいごの', 'うでだめし'] : ['むげんの塔']), `${params.floor}階`], review: () => ['リベンジ', ...(drill ? ['れんしゅう'] : [])], chest: () => ['たからばこ'] }[mode]();
     const h1 = h('h1', { 'data-long': lastTower }, title.flatMap((t, i) => [i ? ' ' : null, h('span', {}, rt(t))]));
     const steps = h('p', { class: 'adv-play-steps' });
     const scene = h('div', { class: 'adv-play-scene', 'data-sky': skyOf(mode) });

@@ -124,7 +124,6 @@
     home: 'ホーム', map: '国の地図', play: 'ぼうけん', zukan: 'ずかん', tower: 'むげんの塔', speed: '素数スピード',
     settings: 'せってい', parent: 'おうちの方へ', onboard: 'はじめての案内'
   };
-  const RUN_MODES = ['stage', 'ura', 'oni', 'kami', 'trial', 'tower', 'review', 'chest'];
   // 国の地図の遊び方。遊び方で変わる所は、全部この表から読む（戦いの画面も tierOf で読む）。並びは切り替えのボタンの順・鍵は play の mode と同じ
   //   lands ある国（省くと全部） ／ after この遊び方が開くまで、ボタンも出さない ／ lives いのちで戦うか ／ about 地図の上の1行 ／ sky 空（省くと時刻の空）
   //   fresh 初めて開くまで「あたらしい」の印を出す物の、端末の鍵 ／ lock(国) 地図に出す開く条件 ／ lockTap(国) 閉じている物を押した時の文 ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
@@ -150,6 +149,8 @@
   }
   const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
   const TIERS = Object.freeze(Object.fromEntries(Object.entries(TIER_TABLE).map(([mode, t]) => [mode, t.name])));
+  // やりかけを続きから開ける遊び方。神ハードは、部品が読めない回でも入れておく（やりかけを残したまま、戦いの画面が知らせを出す）
+  const RUN_MODES = [...new Set([...Object.keys(TIERS), 'kami', 'trial', 'tower', 'review', 'chest'])];
   // 決まりの数と名前の持ち主は core と state。部品が欠けた時も、起動の知らせを出す所までは進めるようにする
   const RULES = (CORE && CORE.RULES) || {};
   const LAND_KEYS = CORE ? CORE.LANDS : [];
@@ -1734,15 +1735,16 @@
     solo: () => ({ name: 'ひとりで タイムアタック', line: '時間の 中で かけらを いくつ 取れるかな', picture: ART.stopwatch() }),
     rival: r => ({ name: ART.RIVALS[r.rival].name, line: `${ART.RIVALS[r.rival].tagline}と きょうそう できるよ`, picture: rivalArt(r.rival, 'happy') }),
     ura: r => ({ name: `${LANDS[r.land].name}の ハード`, line: '地図の「ハード」から いけるよ', picture: ART.boss(r.land, 'idle') }),
-    uraStage: r => ({ name: `ハード ${stageName(r.stage)}`, line: 'つぎの マスへ すすもう', picture: ART.landEmblem(r.land) }),
     oni: () => ({ name: '鬼ハード', line: 'いのちが なくなったら おしまい。きみに ときぬけるかな？', picture: ART.oni({ mood: 'happy' }) }),
-    oniStage: r => ({ name: `鬼ハード ${stageName(r.stage)}`, line: 'つぎの マスへ すすもう', picture: ART.oniMark() }),
     kami: () => ({ name: '神ハード', line: '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
-    kamiStage: r => ({ name: `神ハード ${stageName(r.stage)}`, line: 'つぎの マスへ すすもう', picture: ART.kamiMark() }),
     speedOni: r => ({ name: `${ART.RIVALS[r.rival].name}の「鬼」`, line: 'ほんきの はやさで きょうそう できるよ', picture: ART.oniMark() }),
     speedKami: r => ({ name: `${ART.RIVALS[r.rival].name}の 「神」`, line: '数が 式で 出る きょうそうだよ', picture: ART.kami({ mood: 'happy' }) }),
     speedZettai: r => ({ name: `${ART.RIVALS[r.rival].name}の 「絶対神」`, line: 'のこりの 数が さいごまで 見えない きょうそうだよ', picture: ART.kami({ mood: 'happy' }) })
   };
+  // 地図の遊び方の、つぎのステージが開いた知らせ（what は「<遊び方>Stage」）。名前と印は TIER_TABLE から
+  for (const tier of Object.keys(TIERS)) {
+    if (tier !== 'stage') UNLOCKS[`${tier}Stage`] = r => ({ name: `${TIERS[tier]} ${stageName(r.stage)}`, line: 'つぎの マスへ すすもう', picture: tierOf(tier).mark ? tierOf(tier).mark() : ART.landEmblem(r.land) });
+  }
   const SECRETS = Object.freeze([
     { mark: 'horn', p: 2, n: 2, name: 'つの', line: 'つのの ある 生き物は、2で われる', why: 'いちの位が 0・2・4・6・8 の 数だよ。' },
     { mark: 'tail', p: 3, n: 3, name: 'しっぽ', line: 'しっぽの ある 生き物は、3で われる', why: 'ぜんぶの 位を たした数も、3で われるよ。' },

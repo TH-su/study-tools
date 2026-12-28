@@ -845,8 +845,8 @@
   // 遊び方ごとの決まり。遊び方で変わる所は、全部ここから読む（mode の名前で分けるのは、この表と、国と段を順に回す塔・鬼の出題だけ）
   //   total 問題の数（0 は始められない） ／ needFirst・maxShown クリアの線（null は決まり無し） ／ ds 出す段（2つ以上なら、その中から引く）
   //   boss ボスか ／ shields まもり ／ lives いのち（どちらも null は無し） ／ bonus クリアのおまけの元（相棒のちからを掛ける前）
-  //   stars ★の数え方（null は★なし） ／ easier 2問続けてまちがえたら1段やさしくするか ／ plainArt 絵で答えが分からない描き方にするか ／ review まちがいをリベンジへ残すか ／ zukan 解いた数を図鑑の素数に数えるか
-  const PLAN = { total: 0, needFirst: null, maxShown: null, ds: null, boss: false, shields: null, lives: null, bonus: 0, stars: null, easier: false, plainArt: false, review: true, zukan: true };
+  //   stars ★の数え方（null は★なし） ／ toGo 届かなかった時に、足りない いっぱつと 見すぎた解き方の数を渡すか ／ easier 2問続けてまちがえたら1段やさしくするか ／ plainArt 絵で答えが分からない描き方にするか ／ review まちがいをリベンジへ残すか ／ zukan 解いた数を図鑑の素数に数えるか
+  const PLAN = { total: 0, needFirst: null, maxShown: null, ds: null, boss: false, shields: null, lives: null, bonus: 0, stars: null, toGo: false, easier: false, plainArt: false, review: true, zukan: true };
   const lifeStars = (firstCount, total) => (firstCount === total ? 3 : 2);   // いのちの遊び方の★
   const isStageNo = stage => Number.isInteger(stage) && stage >= 1 && stage <= STAGES;
   const PLANS = {
@@ -861,7 +861,7 @@
       const boss = stage === BOSS_STAGE, ds = URA_DS[stage], shields = boss ? perk.bossShields - URA_SHIELDS_LESS : null;
       return {
         total: boss ? BOSS_QUESTIONS : STAGE_QUESTIONS[land], needFirst: boss ? URA_BOSS_NEED_FIRST : URA_NEED_FIRST[land], maxShown: boss ? shields - 1 : 0,
-        ds, boss, shields, bonus: clearBonus({ d: Math.max(...ds), boss }), stars: starsOf, plainArt: true
+        ds, boss, shields, bonus: clearBonus({ d: Math.max(...ds), boss }), stars: starsOf, toGo: true, plainArt: true
       };
     },
     oni({ land, stage }) {
@@ -979,9 +979,9 @@
   }
   // クリアまで あとどれだけか。ハードは { first: 足りない いっぱつ, shown: 見すぎた解き方 }、鬼は { questions: まだ解いていない問題 }。ほかは null
   function toGoOf(run, firstCount, shownCount) {
-    const { total, needFirst, maxShown, lives } = planOf(run), none = { first: null, shown: null, questions: null };
+    const { total, needFirst, maxShown, lives, toGo } = planOf(run), none = { first: null, shown: null, questions: null };
     if (lives !== null) return { ...none, questions: total - run.results.filter(r => r.solvedBy !== 'shown').length };
-    return run.mode === 'ura' ? { ...none, first: Math.max(0, needFirst - firstCount), shown: Math.max(0, shownCount - maxShown) } : null;
+    return toGo ? { ...none, first: Math.max(0, needFirst - firstCount), shown: Math.max(0, shownCount - maxShown) } : null;
   }
   // 塔でのぼる階の数。全部いっぱつなら とびのぼり（番人の階は飛びこせない）
   function climbOf(run, cleared, firstCount) {
