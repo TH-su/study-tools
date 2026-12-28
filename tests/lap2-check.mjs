@@ -655,6 +655,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     const rules = (await p.page.locator('.adv-parent').textContent()).replace(/\s/g, '');
     check('おうちの方へ: 面ごとに要る いっぱつを言う', rules.includes('かけ算の峠・分配の塔・ことわざの里では、ハードより2つ上のステージの大きさの問題が出ます（ステージ7とボスは、いちばん難しい問題）。ステージ3まではハードより問題が2問多く、まちがえてよいのは1問までです。ステージ4からは、全問いっぱつでクリアです。') && rules.includes('かけ算の峠・分配の塔・ことわざの里のステージ7とボスは、1問でもまちがえると、そこで終わります'), rules.slice(rules.indexOf('「裏モード」は'), rules.indexOf('「裏モード」は') + 400));
     check('おうちの方へ: 裏の文は、森・ほかの国・チャンス1回・記録の4つの段落', await p.page.locator('.adv-parent p').evaluateAll(list => { const at = list.findIndex(x => x.textContent.startsWith('「裏モード」は')); return [1, 2, 3].map(i => list[at + i].textContent.slice(0, 5)); }).then(heads => heads.join('|') === 'かけ算の峠|ステージ7|まちがえた'));
+    check('おうちの方へ: 森の問題の大きさを、どの面がハードより大きいかで言う', rules.includes('ステージ1・2・7とボスは、ハードより大きい数も出ます。ほかのステージは、ハードと同じ大きさです。'), rules.slice(rules.indexOf('「裏モード」は'), rules.indexOf('「裏モード」は') + 160));
     check('おうちの方へ: 裏の決まり', text.includes('ステージ4からは、選んだ素数も見えません') && text.includes('ステージ7とボスは、1問につき答えられるのは1回だけ') && !/undefined|NaN|null/.test(text));
     await checkPage(p, 'おうちの方へ');
     noError(p, 'おうちの方へ');

@@ -199,6 +199,8 @@ function harder(lap, hard, where) {
   return lap < hard;
 }
 
+// 裏の線: じょうずの遊び手で、鬼のクリア率の何倍より低いか
+export const oniShare = stage => (stage < 7 ? 1 : 0.8);
 function forest() {
   const names = Object.keys(PLAYERS), modes = [['stage', 'ふつう'], ['ura', 'ハード'], ['oni', '鬼'], ['lap2', '裏']];
   const rows = STAGES.map(stage => {
@@ -209,6 +211,7 @@ function forest() {
       if (name === 'じょうず' && mode === 'ura') ok = v < rate.stage[name];
       if (name === 'じょうず' && mode === 'oni') ok = v >= ONI_LINES(stage)[0] && v <= ONI_LINES(stage)[1];
       if (name !== '完ぺき' && mode === 'lap2') ok = harder(v, rate.ura[name], where);
+      if (name === 'じょうず' && mode === 'lap2') ok = ok && v < rate.oni[name] * oniShare(stage);
       if (name === 'ふつう' && mode === 'oni' && stage === CORE.RULES.BOSS_STAGE) ok = v < 0.01;
       return pct(v) + check(ok, where);
     }))];

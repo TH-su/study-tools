@@ -435,6 +435,31 @@ test('2か所の決まり: 図鑑・札・リベンジに入れるかは、core 
   }
 });
 
+test('森の数の幅: 面が進むと、数の上限も素数の個数も下がらない（どの段を引いても）。出る数は、その幅の中', () => {
+  let before = { cap: 0, low: 0, high: 0 };
+  for (const stage of STAGES) {
+    const widths = rule('lap2', 'pf', stage).ds.map(d => CORE.lap2Width(stage, d)), pickMin = f => Math.min(...widths.map(f)), pickMax = f => Math.max(...widths.map(f));
+    for (const [name, f] of [['cap', w => w.cap], ['low', w => w.count[0]], ['high', w => w.count[1]]]) {
+      assert.ok(pickMin(f) >= before[name], `${stage}面 ${name}: 前の面 ${before[name]}・この面 ${pickMin(f)}`);
+      before[name] = pickMax(f);
+    }
+    const rng = CORE.makeRng(stage), run = CORE.startRun({ mode: 'lap2', land: 'pf', stage });
+    for (let i = 0; i < 1500; i++) {
+      const { q } = CORE.runNextQuestion(run, rng, CTX), { cap, count: [low, high] } = CORE.lap2Width(stage, q.d);
+      assert.ok(q.n <= cap && q.factors.length >= low && q.factors.length <= high, `${stage}面 ${q.n}`);
+    }
+  }
+});
+
+test('森の難しさ: じょうずの遊び手のクリア率は、鬼より低い。7面とボスは、鬼の8割以下', async t => {
+  const { forestRate, oniShare } = await import('./hard-rates.mjs');
+  for (const stage of STAGES) {
+    const runs = stage < 7 ? 1000 : 10000, lap = forestRate('lap2', stage, 'じょうず', runs, 'ura'), oni = forestRate('oni', stage, 'じょうず', runs);
+    t.diagnostic(`${stage}面: 裏 ${(lap * 100).toFixed(1)}%・鬼 ${(oni * 100).toFixed(1)}%（${runs}回ずつ）`);
+    assert.ok(lap < oni * oniShare(stage), `${stage}面 裏 ${lap}・鬼 ${oni}`);
+  }
+});
+
 test('難しさ: 4つの国の全部の面で、ハードより難しい（クリア率が低い）。全部いっぱつの遊び手は必ずクリアできる', async t => {
   const { forestRate, landRate, FORGET } = await import('./hard-rates.mjs');
   assert.ok(FORGET > 0);
