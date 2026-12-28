@@ -22,6 +22,7 @@
 //     primes その数の素因数（同じ素数が2つなら2つ並べる＝core の q.factors）
 //     mode は 'ura'（ハード）・'oni'（鬼ハード。land は 'pf' だけ）もある。どちらも ちから（rating）は動かさない（ハードでまちがえた問題は、リベンジで答えた時も動かさない）。鬼は、苦手な段（stats）とリベンジにも入れない
 //     mode 'kami'（神ハード。land は 'pf' だけ・d は 12）は、日の問題数だけに数える。段の成績・ちから・リベンジ・図鑑・印には入れない。鬼と神は q を見ない（省いてよい）
+//     mode 'lap2'（裏モード。4つの国）も、神と同じ所にだけ入れる（ことわざの札にも入れない）
 //     primes・kira・marks は、解き方を見せた時（shown）は数えない。marks は「その印を持つ生き物だったか」の真偽
 //     card   ことわざの見出し。正解した時（first・retry）だけ札に数える
 //   {type:'runEnd', eid:'<runId>:end', mode:'stage'|'trial'|'tower'|'review', land, stage, floor, cleared, stars, climb, xp, firstCount, comboMax, ms}
@@ -34,7 +35,7 @@
 //     stage・trial でクリアに届かなければ lands[land].fails を1つ増やし（ボスのほかの、どのステージでも）、その国で何かをクリアしたら 0 に戻す
 //     ボスに届かなければ lands[land].bossFails を1つ増やし、ボスをクリアしたら 0 に戻す（練習のクリアでは戻さない）。
 //     lands[land].practiced は、ボスに届かなかった後に、練習のステージ（ボスの1〜3つ手前）を1度でもクリアしたか（ボスをクリアしたら false に戻す）
-//   {type:'runEnd', …, mode:'ura'|'oni'|'kami', land, stage}   ハード・鬼・神の終わり。tiers に残し、経験値・日の数・連続日数・クエストはふつうの回と同じに進める。
+//   {type:'runEnd', …, mode:'ura'|'oni'|'kami'|'lap2', land, stage}   ハード・鬼・神・裏の終わり。tiers に残し、経験値・日の数・連続日数・クエストはふつうの回と同じに進める。
 //     lands・last・tower・rating・speed は動かさない（次の行き先の勧め・たからばこ・塔のはじめの階は、ふつうの回だけで決まる。経験値で塔が開いた時だけは、はじめの階を合わせる）
 //   {type:'speedEnd', eid, mode:'vs', rival:0..7, strength, shards, won, stars, ms} ／ {…, mode:'solo', level:1..8, shards, ms}
 //     経験値はここで決める（vs は勝った時だけ）。solo も1日の回数と連続日数に数える（クエストの「1回 かとう」は vs だけ）
@@ -60,7 +61,7 @@
 //     rival は記録・出来事・rewards のどれも 0〜7（0始まり・ADV_SPEED.RIVALS と同じ）
 //   {type:'unlock',what:'speed'|'trial'|'tower'|'solo'|'rival'|'stage',land,stage,rival}
 //   ハード・鬼: {type:'stars',tier:'ura'|'oni',land,stage,stars,best}
-//     {type:'unlock',what:'ura',land}（ふつうのステージのクリアで、ハードが開いた時）{…,what:'uraStage'|'oniStage',land,stage}（つぎのステージ）{…,what:'oni',land:'pf'}（鬼が開いた時）{…,what:'speedOni',rival}（その相手への初勝利で）
+//     {type:'unlock',what:'ura',land}（ふつうのステージのクリアで、ハードが開いた時）{…,what:'uraStage'|'oniStage'|'kamiStage'|'lap2Stage',land,stage}（つぎのステージ）{…,what:'oni',land:'pf'}（鬼が開いた時）{…,what:'speedOni',rival}（その相手への初勝利で）
 //     鬼の初勝利の {…,what:'speedKami',rival} と、神の初勝利の {…,what:'speedZettai',rival} は、画面が名前を知るまで出さない（SPEED_TOLD に足すと出る）。その強さが もう開いていた時（自分の勝ち負けの記録がある時）は、知らせは出ない
 //     神: {type:'stars',tier:'kami',…} {type:'unlock',what:'kami',land:'pf'}（鬼ハードのクリアで、神が開いた時）{…,what:'kamiStage',land,stage}。神を足す前に鬼をもうクリアしていた記録では、開いていても知らせは出ない
 //     ちからだめしで飛びこしてハードが開いた時は、開いていても知らせは出さない
@@ -77,10 +78,11 @@
 //   最初のハード・鬼の出来事で作り、それまでは項目そのものが無い（newState にも無い）。画面は直に読まず、次の口か summary の tiers を使う
 //   神の記録は tiers.kami ＝ {pf:{stages:…}}（中の形は鬼と同じ）。最初の神の runEnd で作り、それまでは tiers があっても kami の項目そのものが無い。次の口は、無くても「まだ何もしていない」値を返す
 //   対戦の神・絶対神の記録は tiers.speedKami・tiers.speedZettai（中の形は speedOni と同じ）。kami と同じく、最初の1戦で作るまでは項目そのものが無い
+//   裏モードの記録は tiers.lap2 ＝ {国:{stages:…}}（4つの国。中の形はハードと同じ）。これも、最初の裏の runEnd で作るまでは項目そのものが無い
 //   こういう「ある時だけの項目」は、下の TIER_EXTRAS の表に1行ずつ書く。作る・読む・控える・戻す・クラウドから取り込む所は、全部この表を読む（store・sync も）
 // tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（表 SPEED_TIERS に無い強さは、開いていない・0勝0敗。speedOniOf(state, i) は鬼の分）
 // tierOpen(state, tier, land) → どのステージまで開いているか（0 は閉じている）。記録に持たず、そのつど決める: クリアした最大の番号＋1。まだ無ければ、
-//   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先をクリアしていれば 1。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く。神・絶対神は、自分の勝ち負けの記録があれば、それだけでも開いている
+//   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先をクリアしていれば 1。裏モードは、いつも 1。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く。神・絶対神は、自分の勝ち負けの記録があれば、それだけでも開いている
 // keepTiers(incoming, mine) → 前の版の窓が tiers を捨てて保存した物（incoming）に、同じ記録で経験値が同じか多い時だけ mine の tiers を写して返す。tiers はあって「ある時だけの項目」が無い時は、同じ条件で、無い項目だけを写す。ほかは incoming のまま
 // restoreTiers(state, [記録か null…]) → 残っている物から、tiers ごと → 「ある時だけの項目」を1つずつ、の順で戻した物。戻す物が無ければ state のまま（store が使う）
 // carryTiers(state, mine, shape, deps?) → 形の番号 shape の版が書いたクラウドの記録に、その版が知らない「ある時だけの項目」だけを、この端末の mine から載せた物。載せる物が無ければ state のまま（sync が、聞かずに取り込む時だけ使う）
@@ -133,9 +135,10 @@
   const RUN_MODES = ['stage', 'trial', 'tower', 'review'];
   const TIER_LANDS = { ura: LANDS, oni: ['pf'] };   // ハード・鬼ハードのある国
   const KAMI = 'kami';         // 神ハード。記録は「ある時だけの項目」なので、国は TIER_EXTRAS に書く（一律に埋める TIER_LANDS には入れない）
+  const LAP2 = 'lap2';         // 裏モード（2周目。'ura' はハードの事で、別の物）。神ハードと同じく「ある時だけの項目」
   const URA_OPEN_AT = 3, ONI_OPEN_AT = 2, KAMI_OPEN_AT = 2;   // ハードは、その国のふつうがこのステージまで開いたら。鬼は森のハードの、神は鬼ハードの、このステージをクリアしたら
   // 記録に入れない所がある遊び方。record 段の成績・ちから・リベンジに入れるか ／ zukan 図鑑と印に入れるか（表に無い遊び方は、どちらも入れる）
-  const PARTLY = { oni: { record: false, zukan: true }, [KAMI]: { record: false, zukan: false } };
+  const PARTLY = { oni: { record: false, zukan: true }, [KAMI]: { record: false, zukan: false }, [LAP2]: { record: false, zukan: false } };
   const ONI_HALF_WINS = 3;   // 鬼・神・絶対神のそれぞれで、この回数勝った相手は、次から経験値が半分（弱い相手をくり返して稼げないように）
   // tiers の中の「ある時だけの項目」。最初の出来事で作り、それまでは項目そのものが無い
   //   since  この項目を知っている最初の、記録の形の番号（adventure-sync.js の SHAPE）
@@ -145,14 +148,16 @@
   const TIER_EXTRAS = Object.freeze([
     { key: KAMI, since: 2, copy: 'adv_tiers_v2', shape: 'stages', lands: ['pf'] },
     { key: 'speedKami', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
-    { key: 'speedZettai', since: 3, copy: 'adv_tiers_v3', shape: 'duels' }
+    { key: 'speedZettai', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
+    { key: LAP2, since: 4, copy: 'adv_tiers_v4', shape: 'stages', lands: LANDS }
   ].map(Object.freeze));
   const TIER_ORDER = ['ura', 'oni', 'speedOni', ...TIER_EXTRAS.map(x => x.key)];   // tiers の鍵の並び
   // 地図の遊び方が、はじめて開く条件。開いた後は、クリアした次のステージまで（tierOpen）
   const TIER_FIRST = {
     ura: (state, land) => state.lands[land].open >= URA_OPEN_AT,
     oni: state => tierTop(state, 'ura', 'pf') >= ONI_OPEN_AT,
-    [KAMI]: state => tierTop(state, 'oni', 'pf') >= KAMI_OPEN_AT
+    [KAMI]: state => tierTop(state, 'oni', 'pf') >= KAMI_OPEN_AT,
+    [LAP2]: () => true
   };
   // 対戦の上の強さ（記録の側。経験値の倍率・相手の速さ・見せ方は adventure-speed.js の UPPER）
   //   key 記録の場所 ／ after 開く条件の元（その強さで1回勝つと開く。null は、ふつうの記録 speed.rivals。null でない強さは、自分の勝ち負けの記録があれば、それだけでも開いている） ／ halfWins 経験値が半分になる、勝った回数
