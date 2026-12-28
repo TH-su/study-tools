@@ -140,16 +140,24 @@
           Object.entries(s.stats[l]).sort((a, b) => a[0] - b[0]).map(([d, c]) => [`段${d}`, `${c.n}問`, rateText(c)]))])) : null);
   }
 
-  // ハード・鬼ハード・対戦の「鬼」の記録。終えた回数は、届かなかった回も数える
-  function hardStats({ tiers }) {
+  // 対戦の上の強さ（鬼・神・絶対神）の記録の1行。神は、鬼に1度勝つまで出さない（見せる物が無い）
+  const SPEED_NAMES = { oni: '鬼', kami: '神', zettai: '絶対神' };
+  // open は、その強さが開いていて、相手そのものも開いている（いま選べる）時だけ true
+  function speedLine(strength, list) {
+    const name = `素数スピードの「${SPEED_NAMES[strength]}」は、`, open = list.filter(r => r.open).length, sum = key => list.reduce((n, r) => n + r[key], 0), played = sum('wins') + sum('losses');
+    return !open && !played ? `${name}まだ開いていません。` : !played ? `${name}まだ対戦していません（いま選べる相手 ${open}人）。` : `${name}${played}回対戦して${sum('wins')}回勝ちました（勝った相手 ${list.filter(r => r.wins > 0).length}人・いま選べる相手 ${open}人）。`;
+  }
+  const speedLines = ({ tiers, rivalsOpen }) => Object.entries(root.ADV_STATE.SPEED_TIERS).filter(([strength, { key }]) => tiers[key] && (strength === 'oni' || tiers[key].some(r => r.open || r.wins + r.losses))).map(([strength, { key }]) => h('p', {}, speedLine(strength, tiers[key].map((r, i) => ({ ...r, open: r.open && rivalsOpen[i] })))));
+
+  // ハード・鬼ハード・対戦の上の強さの記録。終えた回数は、届かなかった回も数える
+  function hardStats({ tiers, rivalsOpen }) {
     const row = (name, l, t) => [[name + ' ', h('span', { class: 'adv-chunk' }, landName(l))], ...(t.open || t.plays ? [`${t.plays}回`, `${t.cleared}/${root.ADV_CORE.RULES.STAGES}`, `${t.stars}/${t.starsMax}`] : ['—', '—', '—'])];
-    const open = tiers.speedOni.filter(r => r.open).length, sum = key => tiers.speedOni.reduce((n, r) => n + r[key], 0), played = sum('wins') + sum('losses');
     return h('section', {},
       h('h2', {}, 'ハードと鬼ハードの記録'),
       table('ハードと鬼ハードの、終えた回数・クリアしたステージ・★', ['遊び方', '終えた回数', 'クリア', '★'],
         [...LANDS.map(l => row('ハード', l, tiers.ura[l])), row('鬼ハード', 'pf', tiers.oni.pf), row('神ハード', 'pf', tiers.kami.pf)], 'adv-tbl--hard'),
       h('p', { class: 'adv-note' }, '「—」は、まだ開いていない遊び方です。'),
-      h('p', {}, !open && !played ? '素数スピードの「鬼」は、まだ開いていません。' : !played ? `素数スピードの「鬼」は、まだ対戦していません（いま選べる相手 ${open}人）。` : `素数スピードの「鬼」は、${played}回対戦して${sum('wins')}回勝ちました（勝った相手 ${tiers.speedOni.filter(r => r.wins > 0).length}人・いま選べる相手 ${open}人）。`));
+      speedLines({ tiers, rivalsOpen }));
   }
   function hardRules() {
     const { stageRule, RULES } = root.ADV_CORE, { URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT } = root.ADV_STATE;
@@ -219,6 +227,15 @@
   function kamiDigests(...records) {
     const played = records.map(kamiPlayed);
     return played.map(list => (played.some(l => l.length) ? h('span', { class: 'adv-swap-kami' }, `神ハード ${list.length ? `クリア ${list.filter(t => t.clears > 0).length}` : 'まだ'}`) : null));
+  }
+  // 対戦の神・絶対神の勝ちも、同じ理由で1行。勝った相手の数で見せる。どちらにも対戦の記録が無い時は [null, null]
+  const NEW_SPEED = ['kami', 'zettai'];
+  // 相手の人数は、絵の部品から取る（対戦の部品だけ読めなかった時も、どちらの記録で続けるかを選べるように）
+  const speedRows = (s, strength) => root.ADV_ART.RIVALS.map((_, i) => root.ADV_STATE.speedTierOf(s, strength, i));
+  const speedPlayed = s => NEW_SPEED.some(strength => speedRows(s, strength).some(r => r.wins + r.losses > 0));
+  function speedDigests(...records) {
+    const played = records.map(speedPlayed);
+    return records.map((s, i) => (played.some(Boolean) ? h('span', { class: 'adv-swap-kami' }, `素数スピード ${played[i] ? NEW_SPEED.map(strength => `${SPEED_NAMES[strength]} ${speedRows(s, strength).filter(r => r.wins > 0).length}人に勝ち`).join('・') : '神・絶対神 まだ'}`) : null));
   }
 
   // 残っている控えの見出しと要点。どれも同じレベルに見える時があるので、いつ・何の時の控えかを添える
@@ -319,13 +336,15 @@
       if (!conflict) return;
       const rest = which === 'device' ? 'cloud' : 'device', records = { device: own, cloud: conflict.cloud }, less = records[rest].xp - records[which].xp;
       const [stays, goes] = kamiDigests(records[which], records[rest]), lost = Boolean(goes) && !kamiPlayed(records[which]).length;
+      const [staysSpeed, goesSpeed] = speedDigests(records[which], records[rest]), lostSpeed = Boolean(goesSpeed) && !speedPlayed(records[which]);
       if (!await A.ask({
         title: 'この記録で続けますか？', ok: '続ける', cancel: 'やめる', danger: true,
         body: h('span', { class: 'adv-swap' },
-          h('span', {}, h('b', {}, `残る記録（${CLOUD_SIDES[which]}）`), digest(records[which]), stays),
-          h('span', {}, h('b', {}, `控えに回る記録（${CLOUD_SIDES[rest]}）`), digest(records[rest]), goes),
+          h('span', {}, h('b', {}, `残る記録（${CLOUD_SIDES[which]}）`), digest(records[which]), stays, staysSpeed),
+          h('span', {}, h('b', {}, `控えに回る記録（${CLOUD_SIDES[rest]}）`), digest(records[rest]), goes, goesSpeed),
           less > 0 ? h('span', {}, `経験値が ${less} 少ない方を残します。`) : null,
-          lost ? h('span', {}, '神ハードの記録が無い方を残します。') : null)
+          lost ? h('span', {}, '神ハードの記録が無い方を残します。') : null,
+          lostSpeed ? h('span', {}, '素数スピードの神・絶対神の記録が無い方を残します。') : null)
       }) || !box.isConnected) return;
       // 窓を見ている間にクラウドが変わっていたら、見せていない記録を選んだ事にしない
       const latest = cloud.status().conflict;
@@ -377,9 +396,8 @@
       now.hidden = Boolean(s.conflict) || !CLOUD_ACTS.save.includes(s.kind);
       apart.hidden = notice.hidden = !on || !s.conflict;
       if (!s.conflict) return;
-      const [ownKami, otherKami] = kamiDigests(A.state(), s.conflict.cloud);
-      mine.replaceChildren(digest(A.state()), ...(ownKami ? [ownKami] : []));
-      other.replaceChildren(digest(s.conflict.cloud), ...(otherKami ? [otherKami] : []));
+      const both = [A.state(), s.conflict.cloud], kami = kamiDigests(...both), speed = speedDigests(...both);
+      [mine, other].forEach((box, i) => box.replaceChildren(...[digest(both[i]), kami[i], speed[i]].filter(Boolean)));
       gap.textContent = xpGap(A.state(), s.conflict.cloud);
     }
     cloud.watch(draw);
@@ -558,10 +576,16 @@
       h('p', {}, `${last}階から上は、いちばん難しい問題を${RULES.TOWER_QUESTIONS}問とも「いっぱつ」で解く、終わりの無い腕だめしです。`),
       h('p', {}, 'ほかの遊びで力が付くと、その力に合う階まで自動で上がります。')];
   }
+  // 神・絶対神の、おてつきの罰の文。数は強さごとに読み、同じ時は1つにまとめる
+  function upperMiss(SPEED) {
+    const [kami, zettai] = NEW_SPEED.map(strength => SPEED.speedPenalty(strength).give);
+    return kami === zettai ? `かけら${kami}こが相手にわたります` : `相手にわたるかけらが、神では${kami}こ、絶対神では${zettai}こです`;
+  }
   const speedRules = SPEED => [
     h('p', {}, '相手は、後に出てくるほど強くなります。対戦の前に「やさしめ・ふつう・つよめ」から強さを選べます。経験値は、勝った時だけ入ります。'),
-    h('p', {}, `押しまちがえると（おてつき）、${SPEED.FREEZE_MS / 1000}秒休みになり、自分のかけら${SPEED.MISS_GIFT}こが相手にわたります。「とめる」は${SPEED.PAUSE_FREE}回までは何も動かず、その後は止めるたびに相手に${SPEED.PAUSE_COST}こ入ります。`),
+    h('p', {}, `押しまちがえると（おてつき）、${SPEED.speedPenalty('normal').restMs / 1000}秒休みになり、自分のかけら${SPEED.speedPenalty('normal').give}こが相手にわたります。「とめる」は${SPEED.PAUSE_FREE}回までは何も動かず、その後は止めるたびに相手に${SPEED.PAUSE_COST}こ入ります。`),
     h('p', {}, '1度勝った相手とは、「鬼」の強さでも対戦できます。つよめよりさらに速い相手です。'),
+    h('p', {}, `「鬼」に勝った相手とは「神」、「神」に勝った相手とは「絶対神」でも対戦できます。数が「48²−1」のような式で出るので、計算せずに式の形から素数を見ぬきます。神は、1こ取られると残りの数が見えます。絶対神は、最後まで見えません。おてつきでは、${upperMiss(SPEED)}。見ぬき方は、強さを選ぶ画面の「わざの 書」で読めます。`),
     h('p', {}, 'ひとりで遊ぶ時は、取った数に応じて経験値が入ります。おてつきと「とめる」では、取った数が同じだけ減ります。')];
 
   function rulesForParents() {

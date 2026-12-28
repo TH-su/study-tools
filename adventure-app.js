@@ -194,7 +194,7 @@
   /* ---------- ふりがな ---------- */
   const READINGS = {
     素因数: 'そいんすう', 素数: 'そすう', 分配法則: 'ぶんぱいほうそく', 分配: 'ぶんぱい', 分解: 'ぶんかい', 約数: 'やくすう', 平方数: 'へいほうすう', 平方: 'へいほう', 立方数: 'りっぽうすう', 二乗の差: 'にじょうのさ', 倍数: 'ばいすう',
-    合体の間: 'がったいのま', 合体: 'がったい', わかちあいの間: 'わかちあいのま', 平方の間: 'へいほうのま', 約数の間: 'やくすうのま', ふたつの素数の間: 'ふたつのそすうのま', 二乗の差の間: 'にじょうのさのま', まぜまぜの間: 'まぜまぜのま', 神の間: 'かみのま', 神: 'かみ', 峠: 'とうげ', 塔: 'とう', 里: 'さと', 森: 'もり',
+    合体の間: 'がったいのま', 合体: 'がったい', わかちあいの間: 'わかちあいのま', 平方の間: 'へいほうのま', 約数の間: 'やくすうのま', ふたつの素数の間: 'ふたつのそすうのま', 二乗の差の間: 'にじょうのさのま', まぜまぜの間: 'まぜまぜのま', 神の間: 'かみのま', 絶対神: 'ぜったいしん', 神: 'かみ', 峠: 'とうげ', 塔: 'とう', 里: 'さと', 森: 'もり',
     番人: 'ばんにん', 鬼: 'おに', 相棒: 'あいぼう', 称号: 'しょうごう', 控え: 'ひかえ'
   };
   const HARD_WORDS = new RegExp(Object.keys(READINGS).sort((a, b) => b.length - a.length).join('|'), 'g');   // 長い語から当てる
@@ -1739,7 +1739,9 @@
     oniStage: r => ({ name: `鬼ハード ${stageName(r.stage)}`, line: 'つぎの マスへ すすもう', picture: ART.oniMark() }),
     kami: () => ({ name: '神ハード', line: '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     kamiStage: r => ({ name: `神ハード ${stageName(r.stage)}`, line: 'つぎの マスへ すすもう', picture: ART.kamiMark() }),
-    speedOni: r => ({ name: `${ART.RIVALS[r.rival].name}の「鬼」`, line: 'ほんきの はやさで きょうそう できるよ', picture: ART.oniMark() })
+    speedOni: r => ({ name: `${ART.RIVALS[r.rival].name}の「鬼」`, line: 'ほんきの はやさで きょうそう できるよ', picture: ART.oniMark() }),
+    speedKami: r => ({ name: `${ART.RIVALS[r.rival].name}の 「神」`, line: '数が 式で 出る きょうそうだよ', picture: ART.kami({ mood: 'happy' }) }),
+    speedZettai: r => ({ name: `${ART.RIVALS[r.rival].name}の 「絶対神」`, line: 'のこりの 数が さいごまで 見えない きょうそうだよ', picture: ART.kami({ mood: 'happy' }) })
   };
   const SECRETS = Object.freeze([
     { mark: 'horn', p: 2, n: 2, name: 'つの', line: 'つのの ある 生き物は、2で われる', why: 'いちの位が 0・2・4・6・8 の 数だよ。' },
@@ -1949,7 +1951,7 @@
         r.ticketUsed ? `お休み券を ${r.ticketUsed}まい つかったよ` : '', r.ticketGained ? 'お休み券を 1まい もらったよ' : ''].filter(Boolean).join('・')
     })
   };
-  const isBig = r => ['levelup', 'evolve'].includes(r.type) || (r.type === 'unlock' && ['speed', 'trial', 'tower', 'solo', 'oni', 'kami'].includes(r.what));
+  const isBig = r => ['levelup', 'evolve'].includes(r.type) || (r.type === 'unlock' && ['speed', 'trial', 'tower', 'solo', 'oni', 'kami', 'speedKami', 'speedZettai'].includes(r.what));
   const MOST_CARDS = 3;
 
   // 札を1枚見せて、「つぎへ」か「とばす」まで待つ

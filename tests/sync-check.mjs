@@ -470,6 +470,28 @@ await runChecks(async ({ open, check, checkPage, settled, measure }) => {
     noErrors(p, name);
     await p.close();
   }
+  /* 食い違いで、片方にだけ対戦の神・絶対神の記録がある */
+  for (const lose of ['device', 'cloud']) {
+    const name = `食い違い・対戦の神の無い方（${lose}）を選ぶ`, less = played(5);
+    const more = [['hard', 0, true], ['oni', 0, true], ['kami', 0, true], ['zettai', 0, false], ['hard', 1, true], ['oni', 1, true], ['kami', 1, true]]
+      .reduce((s, [strength, rival, won], i) => STATE.applyEvent(s, { type: 'speedEnd', eid: `duel:${i}`, mode: 'vs', rival, strength, shards: 10, won, stars: 0, ms: 1000 }, Date.now()).state, played(3));
+    const cloud = makeCloud(), first = await device(cloud, linked({ ...(lose === 'device' ? more : less), name: 'よその子' }));
+    await untilTrue(() => cloud.state);
+    await first.close();
+    const p = await device(cloud, linked(lose === 'device' ? less : more));
+    await go(p, 'parent');
+    const swaps = () => p.page.locator('.adv-sync-apart .adv-swap > span').allTextContents(), at = ['device', 'cloud'].indexOf(lose);
+    await button(p, '選ぶ所へ').waitFor();
+    check(name + ': 両方に、勝った相手の数の行が出る', /素数スピード 神・絶対神 まだ$/.test((await swaps())[at]) && /素数スピード 神 2人に勝ち・絶対神 0人に勝ち$/.test((await swaps())[1 - at]) && !(await swaps()).join().includes('神ハード'), await swaps());
+    const m = await measure(p.page);
+    check(name + ': 横のはみ出し0・押す所44px', m.over === 0 && !m.small.length && !m.close.length, m);
+    const label = side => (side === 'device' ? 'この端末の記録で続ける' : 'クラウドの記録で続ける'), LOST = '素数スピードの神・絶対神の記録が無い方を残します。';
+    check(name + ': 有る方を選ぶ時は、注意を出さない', !(await pickSide(p, label(lose === 'device' ? 'cloud' : 'device'), 'やめる')).includes(LOST));
+    const asks = await pickSide(p, label(lose), 'やめる');
+    check(name + ': 無い方を選ぶ時は、窓に行と注意', asks.includes(LOST) && asks.includes('神 2人に勝ち'), asks);
+    noErrors(p, name);
+    await p.close();
+  }
   /* 食い違いの2つに神ハードの記録が無い時は、文を1字も変えない */
   {
     const cloud = makeCloud(), first = await device(cloud, linked(played(5)));

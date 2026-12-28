@@ -13,10 +13,15 @@ node --test tests/*.test.js
 | `core.test.js` | 出題（4教科×12段×各2000問・ことわざは309件×全部の型も）・判定・経験値とレベル・ちから・ステージの進行（`adventure-core.js`） |
 | `kotowaza.test.js` | `kotowaza-data.js` が辞典（`kotowaza-jiten.html`）の写しとして新しいか・件数と形 |
 | `hard.test.js` | ハードと鬼ハードの中身（出題・クリアの線・いのち・記録・対戦の強さ「鬼」）と、ふつうの遊び方が前と同じ事 |
+| `before.js` | 試験ではない。渡したコミットの部品を git から読む共通の道具。下の `before-*.js` が、どの版かを決めて使う |
 | `before-hard.js` | 試験ではない。ハードを足す前の答え（`hard.test.js` が見比べる元） |
 | `hard-rates.mjs` | 試験ではない。ハードと鬼ハードがどのくらい難しいかを、作り物の遊び手で数えて表に出す。`node tests/hard-rates.mjs` |
 | `kami.test.js` | 神ハードの中身（出題6種類の総当たりの検算・手と判定・いのち・記録・端末の控え・クラウド保存）と、今までの遊び方が前と同じ事 |
 | `before-kami.js` | 試験ではない。神ハードを足す前の版（`kami.test.js` が見比べる元） |
+| `tiers.test.js` | 記録の中の「ある時だけの項目」（神ハード・対戦の神と絶対神）と、対戦の神・絶対神の記録（開く条件・端末の控え・クラウド保存・前の版の窓と混ざった時）。今までの遊び方の記録が前と1文字も同じ事 |
+| `speed-kami.test.js` | 素数スピードの強さ「神」「絶対神」の中身（出る式の総当たりの検算・数と残りが漏れない事・相手の手・結果の一覧・書・経験値・難しさの線）と、今までの強さと ひとりが前と同じ動きをする事 |
+| `speed-kami-rates.mjs` | 試験ではない。神・絶対神がどのくらい難しいかを、作り物の人に対戦させて数えて表に出す。`node tests/speed-kami-rates.mjs` |
+| `before-speedkami.js` | 試験ではない。対戦の神・絶対神を足す前の版（`tiers.test.js` と `speed-kami.test.js`が見比べる元） |
 | `kami-rates.mjs` | 試験ではない。神ハードが、考えない解き方では通らず、正しく考えれば通る事を数えて表に出す。`node tests/kami-rates.mjs` |
 
 ほかの `*.test.js` は、名前と同じ部品（`adventure-<名前>.js`）の試験。
@@ -91,6 +96,12 @@ node tests/e2e.mjs
 | `speed-oni-match` | 鬼との対戦の途中 | 同じ |
 | `speed-oni-result` | 鬼との対戦の結果（勝ち） | 同じ |
 | `speed-oni-lose` | 鬼との対戦の結果（負け） | 同じ |
+| `speed-kami` | 相手えらび（強さ「神」を選んだ所。「絶対神」は鍵） | 同じ |
+| `speed-kami-book` | 「わざの 書」を開いた所 | 同じ |
+| `speed-kami-match` | 神との対戦の途中（1こ取られて、のこりが見えた所） | 同じ |
+| `speed-zettai-match` | 絶対神との対戦の途中（取られても、式のまま） | 同じ |
+| `speed-kami-result` | 神との対戦の結果（勝ち・式の正体） | 同じ |
+| `speed-kami-lose` | 神との対戦の結果（負け・式の正体） | 同じ |
 | `zukan` | 図鑑 | `adventure-extra.js` |
 | `tower` | むげんの塔の入口 | 同じ |
 | `settings` | せってい | 同じ |

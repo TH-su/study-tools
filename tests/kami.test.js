@@ -10,7 +10,6 @@ const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const CORE = require('../adventure-core.js');
 const KAMI = require('../adventure-kami.js');
-const SPEED = require('../adventure-speed.js');
 const STATE = require('../adventure-state.js');
 const STORE = require('../adventure-store.js');
 const SYNC = require('../adventure-sync.js');
@@ -418,11 +417,7 @@ test('core: ふつう・ハード・鬼・塔・ちからだめし・たから�
   assert.deepEqual([CORE.RULES, CORE.PRIMES.map(CORE.firstMeet)], [OLD.RULES, OLD.PRIMES.map(OLD.firstMeet)]);
 });
 
-test('speed: 素数スピードの部品は、前の版と同じ文字のまま', { skip }, () => {
-  const old = spawnSync('git', ['show', `${COMMIT}:adventure-speed.js`], { cwd: path.join(__dirname, '..'), encoding: 'utf8', maxBuffer: 1 << 24 });
-  assert.equal(old.status, 0);
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'adventure-speed.js'), 'utf8'), old.stdout);
-});
+// 素数スピードの今までの強さと ひとりが前の版と同じ動きをする事は、speed-kami.test.js の「前の版と同じ」で見る（対戦の神・絶対神を足したので、同じ文字のままではない）
 
 /* ---------- 記録 ---------- */
 const D = { tz: 540 }, T0 = '2026-12-25', at = day => Date.parse(day + 'T03:00:00Z');   // 日本時間の昼
@@ -494,7 +489,9 @@ test('記録: 今までの出来事では、前の版と1文字も同じ記録�
     const x = OLD.applyEvent(a, ev, at(T0), deps), y = apply(b, ev);
     a = x.state; b = y.state;
     assert.equal(JSON.stringify(b), JSON.stringify(a), ev.mode);
-    assert.deepEqual(y.rewards.filter(r => r.what !== 'kami'), x.rewards);
+    // 前の版が知らない知らせは、神ハード（kami）と、鬼に初めて勝った時の「対戦の神が ひらいた」（speedKami）だけ
+    assert.deepEqual(y.rewards.filter(r => r.what === 'speedKami'), ev === oni ? [{ type: 'unlock', what: 'speedKami', rival: 0 }] : []);
+    assert.deepEqual(y.rewards.filter(r => !['kami', 'speedKami'].includes(r.what)), x.rewards);
   }
   assert.equal(JSON.stringify(STATE.validateState(viaJson(b), D).state), JSON.stringify(a));
   assert.equal(SYNC.fingerprint(b), before('sync').fingerprint(a, { state: OLD, core: deps.core }));
@@ -674,17 +671,17 @@ function device(c, { old = false, storage = STORE.memoryStorage() } = {}) {
 }
 
 test('クラウド: 神の記録がもう1台へ届く。前の版の窓は「新しい版」で止まり、クラウドの kami を消せない', { skip }, async () => {
-  assert.equal(SYNC.SHAPE, 2);
+  assert.equal(SYNC.SHAPE, 3);
   const c = makeCloud(), a = await device(c).boot();
   a.put(...toKami(), end({ stars: 3 })); await c.pass(5000);
-  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers.kami], ['ok', 2, a.kami()]);
+  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers.kami], ['ok', 3, a.kami()]);
   const b = await device(c).boot();
   assert.deepEqual([b.kind(), b.kami(), b.store.get().xp], ['ok', a.kami(), a.store.get().xp]);
   assert.deepEqual(saved(b.storage, V2).tiers.kami, a.kami());
   const want = viaJson(a.kami()), old = await a.again({ old: true }).boot();
   assert.equal(old.kind(), 'newer');
   old.put(end({ mode: 'oni', stage: 3 })); await c.pass(5000); old.sync.flush(); await c.pass(5000);
-  assert.deepEqual([c.cur.shape, c.state().tiers.kami], [2, want]);
+  assert.deepEqual([c.cur.shape, c.state().tiers.kami], [3, want]);
   // もう一度、今の版で開くと、前の版で遊んだ分と kami の両方がそろう
   const back = await a.again().boot(); await c.pass(5000);
   assert.deepEqual([back.kind(), back.kami(), c.state().tiers.kami, c.state().tiers.oni.pf.stages[3].clears], ['ok', want, want, 1]);
@@ -710,14 +707,14 @@ async function carried(more = [gain()]) {
   return { c, a: old.again(), kami: kami.kami };
 }
 
-test('クラウド: まだ shape 1 の時に聞かずに取り込んでも、手元の kami は残り、そのまま shape 2 で送られる', { skip }, async () => {
+test('クラウド: まだ shape 1 の時に聞かずに取り込んでも、手元の kami は残り、そのまま今の番号（shape 3）で送られる', { skip }, async () => {
   const { c, a, kami } = await carried(), before2 = c.shapes.length;
   assert.deepEqual([a.kami(), 'kami' in c.state().tiers], [kami, false]);
   await a.boot();
   assert.deepEqual([a.adopts, a.kami(), a.store.get().xp], [['boot'], kami, c.state().xp]);
   assert.equal(a.kind(), 'wait', '載せた分は、まだ送っていない');
   await c.pass(5000);
-  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers.kami, c.shapes.length - before2], ['ok', 2, kami, 1]);
+  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers.kami, c.shapes.length - before2], ['ok', 3, kami, 1]);
   await c.pass(60000); await a.sync.syncNow();
   assert.deepEqual([a.kind(), c.shapes.length - before2, saved(a.storage, V2).tiers.kami], ['ok', 1, kami], '送るのは1回だけ');
 });

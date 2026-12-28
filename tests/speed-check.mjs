@@ -49,6 +49,7 @@ function handClock(seed) {
     }
     now = end;
   };
+  window.skip = ms => { now += ms; for (const j of jobs.values()) j.at += ms; };   // 何も起こさずに時計だけ進める。待ちの残りは そのまま
   document.addEventListener('DOMContentLoaded', () => {
     const A = window.ADV_APP, commit = A.commit;
     window.sent = [];
@@ -1007,5 +1008,610 @@ await runChecks(async ({ open, check, checkPage, shot, inView, measure, settled 
     const rows = await p.page.locator('.adv-sp-chunk').evaluate(e => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size; });
     check(`鬼に かった しるしの文 ${width} 文字${fontScale * 100}%: 1字だけで折れない`, rows <= fontScale, rows);
     await p.close();
+  }
+
+  /* ---------- 強さ「神」「絶対神」 ---------- */
+  const KAMI_SCENES = ['speed-kami', 'speed-kami-book', 'speed-kami-match', 'speed-zettai-match', 'speed-kami-result', 'speed-kami-lose'];
+  const RIVAL_NOS = [...Array(8).keys()];
+  const SHOW_PARTS = ['.adv-sp-number', '.adv-sp-taken', '.adv-sp-line', '.adv-sp-key', '.adv-sp-declare'];
+  // 上の強さの記録。beats は [相手の番号, 強さ] の並び（その順に勝った事にする）
+  const upperRecord = (beats, settings) => {
+    let s = JSON.parse(record({ wins: [...new Set(beats.map(([i]) => i))], settings }).adv_state_v1);
+    beats.forEach(([rival, strength], i) => { s = STATE.applyEvent(s, { type: 'speedEnd', eid: `up:${i}`, mode: 'vs', rival, strength, shards: 10, won: true, stars: 0, ms: 1000 }, Date.now()).state; });
+    return { adv_state_v1: JSON.stringify(s), advcfg_view: 'speed' };
+  };
+  // 画面が持つ対戦の状態の、答えに当たる所（数・残り・途中の分け方）を、でたらめな数（seed しだい）に替える。対戦の計算は本物の状態で進み、本物は window.truth に置く。
+  // 画面が、見せてよい口（speedView・fx）でなく 状態を直に読んで 何かに使うと、でたらめの数が変わった時に画面も変わる
+  function fakeState(seed) {
+    document.addEventListener('DOMContentLoaded', () => {
+      const S = window.ADV_SPEED, real = new WeakMap(), { speedInit, speedStep, speedView, speedCpuPlan, speedResult } = S;
+      const wrap = s => {
+        window.truth = s;
+        if (!s.kami || s.n === null) { real.set(s, s); return s; }
+        const n = 1000 + seed * 137 + s.questionNo * 11 + s.step * 7, fake = { ...s, n, rem: n - 1, lastTake: s.lastTake && { ...s.lastTake, from: n }, kami: { ...s.kami, parts: [[n, 2]], past: s.kami.past.map(x => ({ ...x, n, parts: [[n]], factors: [n] })) } };
+        real.set(fake, s);
+        return fake;
+      };
+      const own = s => real.get(s) || s;
+      S.speedInit = (...a) => wrap(speedInit(...a));
+      S.speedStep = (s, ...a) => { const r = speedStep(own(s), ...a); return { ...r, state: wrap(r.state) }; };
+      S.speedView = (s, ...a) => speedView(own(s), ...a);
+      S.speedCpuPlan = (s, ...a) => speedCpuPlan(own(s), ...a);
+      S.speedResult = (s, ...a) => speedResult(own(s), ...a);
+      window.heard = [];
+      const { say } = window.ADV_APP;
+      window.ADV_APP.say = text => { window.heard.push(text); return say(text); };
+    }, { once: true, capture: true });
+  }
+  const kamiInit = (seed, turn) => `${clock(turn)} (${leadCpu})(); (${fakeState})(${seed});`;
+  const truth = p => p.page.evaluate(() => { const s = window.truth; return s && { n: s.n, rem: s.rem, keys: s.keys, phase: s.phase, taken: s.kami.taken.map(x => x.p), points: s.points }; });
+  const level = (p, key) => p.page.locator(`.adv-sp-level[data-level="${key}"]`);
+  async function startKami(strength, { rival = 0, seed = 1, turn = 0, ...opts } = {}) {
+    const p = await open('', { init: kamiInit(seed, turn), storage: upperRecord([...Array(8).keys()].flatMap(i => [[i, 'oni'], [i, 'kami']])), reduced: true, ...opts });
+    await p.page.locator('.adv-sp-tile').nth(rival).click();
+    await level(p, strength).click();
+    await p.page.locator('.adv-sp-hero-acts > .adv-btn--main').click();
+    await go(p, 3050);
+    return p;
+  }
+  // 本物の残りに効く手を1つ打つ
+  async function hitTrue(p) {
+    const t = await truth(p);
+    if (t.phase !== 'play' || t.n === null || t.rem === 1) { await go(p, 100); return false; }
+    const i = t.keys.findIndex(q => t.rem % q === 0);
+    await (i < 0 ? p.page.locator('.adv-sp-declare') : p.page.locator('.adv-sp-key').nth(i)).click();
+    await go(p, 100);
+    return true;
+  }
+  const untilShow = async p => { for (let i = 0; i < 60; i++) { if (await p.page.locator('.adv-sp-number[data-show]').count()) return true; await go(p, 100); } return false; };
+  // 式の読み上げの文。画面の部品を使わずに、式の文字から作る
+  const wordsOf = show => SPEED.speedShowText(show).replace(/²/g, 'の 2じょう').replace(/[×＋−]/g, c => ` ${{ '×': 'かける', '＋': 'たす', '−': 'ひく' }[c]} `);
+  // 画面と読み上げに出ている、文字のある所の数字を全部（キー・点・時計・取った素数は除く。式の中の数は、使う所で除く）
+  const numbersOut = p => p.page.evaluate(() => {
+    const box = document.querySelector('.adv-sp-match').cloneNode(true), out = [];
+    for (const e of box.querySelectorAll('.adv-sp-key, .adv-sp-score, .adv-sp-time, .adv-sp-gems')) e.remove();
+    const walk = e => {
+      for (const a of e.attributes || []) if (/^(aria-|title$|alt$|data-|id$|value$)/.test(a.name)) out.push(a.value);
+      for (const c of e.childNodes) { if (c.nodeType === 3) out.push(c.data); else walk(c); }
+    };
+    walk(box);
+    return [...out, document.getElementById('adv-say').textContent, document.title].flatMap(t => t.match(/\d+/g) || []).map(Number);
+  });
+
+  for (const scene of KAMI_SCENES) {
+    const isMatch = scene.endsWith('-match');
+    for (const width of SIZES) for (const theme of ['day', 'night']) {
+      const name = `${scene} ${width} ${theme}`, p = await open(`#demo=${scene}&still=1${theme === 'night' ? '&theme=night' : ''}`, { width, height: width === 1280 ? 800 : 812, dark: theme === 'night', storage: { pf_x: '1' } });
+      await checkPage(p, name);
+      check(name + ': 保存に何も書かない', await p.page.evaluate(() => JSON.stringify(Object.entries(localStorage))) === '[["pf_x","1"]]');
+      await snap(p, name.replace(/ /g, '-'));
+      await p.close();
+    }
+    const large = await open(`#demo=${scene}&still=1`, { width: 320, fontScale: 2 });
+    await checkPage(large, `${scene} 文字200%`);
+    await snap(large, `${scene}-200`);
+    await large.close();
+    for (const size of [...SHORT, TINY]) {
+      const p = await open(`#demo=${scene}&still=1`, size), out = await inView(p.page, isMatch ? SHOW_PARTS : scene === 'speed-kami' ? ['.adv-btn--main', '.adv-sp-level', '.adv-sp-book-open'] : scene === 'speed-kami-book' ? ['.adv-dialog .adv-btn--main', '.adv-dialog h2'] : ['.adv-btn--main']);
+      check(`${scene} ${size.width}×${size.height}: 押す物が画面の中`, out.length === 0, out);
+      await p.close();
+    }
+  }
+
+  /* 鍵と開く条件・6つ並ぶ・えらんだ時の印と一言・わざの書 */
+  {
+    const p = await open('', { init: clock(), storage: record(), reduced: true });
+    check('神: 6つ並ぶ', (await p.page.locator('.adv-sp-level').allTextContents()).join() === 'やさしめ,ふつう,つよめ,鬼,神,絶対神');
+    for (const [key, line] of [['kami', '「神」は、鬼に 1ど かつと ひらくよ'], ['zettai', '「絶対神」は、神に 1ど かつと ひらくよ']]) {
+      await level(p, key).click({ force: true });
+      check(`${key}: とじている時は えらべず、押すと条件を言う`, await level(p, key).getAttribute('aria-disabled') === 'true' && await level(p, key).getAttribute('aria-pressed') === 'false' && await text(p, '.adv-toast') === line, await text(p, '.adv-toast'));
+    }
+    check('神: えらんでいない時は、わざの書を出さない', await p.page.locator('.adv-sp-book-open').isHidden());
+    await p.close();
+    for (const [beats, open1, open2, note] of [[[[0, 'oni']], true, false, '「絶対神」は、神に 1ど かつと ひらくよ'], [[[0, 'oni'], [0, 'kami']], true, true, null], [[[1, 'oni'], [1, 'kami']], false, false, '「鬼」は、1ど かつと ひらくよ']]) {
+      const q = await open('', { init: clock(), storage: upperRecord(beats, { furigana: false }), reduced: true });
+      await q.page.locator('.adv-sp-tile').first().click();
+      const isOpen = async key => await level(q, key).getAttribute('aria-disabled') === null;
+      const line = await q.page.locator('.adv-sp-level-note').allTextContents();
+      check(`神: 開き方 ${beats.join('・')}`, await isOpen('kami') === open1 && await isOpen('zettai') === open2 && line.join() === (note || ''), line);
+      await q.close();
+    }
+  }
+  for (const [strength, about] of [['kami', '数が 式で 出るよ。1こ\u00a0とられると のこりが 見える'], ['zettai', '数が 式で 出るよ。のこりは さいごまで 見えない']]) {
+    const p = await open('', { init: clock(), storage: upperRecord([...Array(7).keys()].flatMap(i => [[i, 'oni'], [i, 'kami']]), { furigana: false }), reduced: true });
+    await p.page.locator('.adv-sp-tile').first().click();
+    const rule = () => p.page.locator('.adv-sp-about').textContent(), words = () => p.page.locator('.adv-sp-hero-words').textContent();
+    check(`${strength}: えらぶ前の罰は 1こ`, (await rule()).includes('かけらが 1こ あいてに わたる'), await rule());
+    await level(p, strength).click();
+    check(`${strength}: えらぶと、数の出方と罰 2こを言う`, (await words()).includes(about) && (await rule()).includes('かけらが 2こ あいてに わたる'), [await words(), await rule()]);
+    await button(p, 'わざの 書').click();
+    const titles = () => p.page.locator('.adv-sp-book h3').allTextContents();
+    check(`${strength}: わざの書は、その相手に出る種類だけ`, (await titles()).join() === SPEED.speedBook(0).map(b => b.title).join(), await titles());
+    check(`${strength}: 書の例の ² は上つき`, await p.page.locator('.adv-sp-book').evaluate(e => !/\^/.test(e.textContent)));
+    await p.page.locator('.adv-dialog .adv-btn--main').click();
+    await button(p, 'あそびかた').click();
+    check(`${strength}: あそびかたの罰も 2こ`, (await p.page.locator('.adv-dialog').textContent()).includes('かけらも 2こ あいてへ'));
+    await p.page.locator('.adv-dialog .adv-btn--main').click();
+    await p.page.locator('.adv-sp-tile').nth(6).click();
+    await level(p, strength).click();
+    await button(p, 'わざの 書').click();
+    check(`${strength}: 7人目の書は 全部の種類`, (await titles()).length === 6 && (await titles()).join() === SPEED.speedBook(6).map(b => b.title).join(), await titles());
+    await p.page.locator('.adv-dialog .adv-btn--main').click();
+    await level(p, 'hard').click();
+    check(`${strength}: つよめに戻すと、罰は 1こ・書は出ない`, (await rule()).includes('かけらが 1こ') && await p.page.locator('.adv-sp-book-open').isHidden());
+    check(`${strength}: えらぶ画面 エラー0`, p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+
+  /* 神をえらんだまま、まだ開いていない相手へ移ると、「あそびかた」の罰も 見出しと同じ 1こ に戻る */
+  {
+    const p = await open('', { init: clock(), storage: upperRecord([[0, 'oni'], [0, 'kami']], { furigana: false }), reduced: true });
+    await p.page.locator('.adv-sp-tile').first().click();
+    await level(p, 'kami').click();
+    await p.page.locator('.adv-sp-tile').nth(5).click();
+    await button(p, 'あそびかた').click();
+    const rule = await text(p, '.adv-sp-about'), how = await text(p, '.adv-dialog');
+    check('神から とじた相手へ: 見出しも あそびかたも 罰は 1こ', rule.includes('かけらが 1こ あいてに わたる') && how.includes('かけらも 1こ あいてへ'), [rule, how]);
+    await p.close();
+  }
+  /* わざの書の説明: ² は上つきで、本文より ひと回り小さい。折れるのは ＝ の前と ことばの切れ目だけで、1つの式は2行に分かれない。「、」の後の「55 ＝ 5×11」は、1行に入る幅なら分かれない。横にはみ出さない */
+  const SMALL_SUP = 0.77;   // 見出しの式（0.63）と同じ見え方になる、² の大きさ÷本文の字の上限
+  const supRates = (p, css) => p.page.locator(css).evaluateAll(l => l.map(e => parseFloat(getComputedStyle(e).fontSize) / parseFloat(getComputedStyle(e.parentElement).fontSize)));
+  for (const [width, height, fontScale, rivals] of [[375, 812, 1, [6]], [320, 568, 1, RIVAL_NOS], [320, 700, 2, RIVAL_NOS], [1280, 800, 1, [6]]]) {
+    const p = await open('#demo=speed-kami&still=1', { width, height, fontScale, init: () => document.addEventListener('DOMContentLoaded', () => { const S = window.ADV_SPEED, { speedBook } = S; S.speedBook = () => speedBook(window.bookOf); }, { capture: true, once: true }) });
+    let whole = 0;
+    for (const rival of rivals) {
+      await p.page.evaluate(i => { window.bookOf = i; }, rival);
+      await button(p, 'わざの 書').click();
+      const seen = await p.page.locator('.adv-dialog').evaluate(box => {
+        const lines = [...box.querySelectorAll('.adv-book-lines li')], range = document.createRange(), cut = [], split = [];
+        let whole = 0;
+        for (const li of lines) {
+          // 字を1つずつ見て、行が変わった所の前後の字を集める
+          const walk = document.createTreeWalker(li, NodeFilter.SHOW_TEXT), chars = [];
+          for (let node = walk.nextNode(); node; node = walk.nextNode()) if (!node.parentElement.closest('rt, rp')) for (let i = 0; i < node.length; i++) {
+            range.setStart(node, i); range.setEnd(node, i + 1);
+            const r = range.getBoundingClientRect();
+            if (r.width && node.data[i].trim()) chars.push([node.data[i], r]);
+          }
+          const turned = i => i > 0 && chars[i][1].left < chars[i - 1][1].left && chars[i][1].top > chars[i - 1][1].top;
+          chars.forEach(([c], i) => { if (turned(i) && (/[\dab×＋−()＝]/.test(chars[i - 1][0]) && /[\dab×＋−()]/.test(c) || /[、。]/.test(c))) cut.push(`${li.textContent}: ${chars[i - 1][0]}/${c}`); });
+          // 「、」の後の「55 ＝ 5×11」。分かれている時は、つなげた幅が行に入らない時だけ
+          const all = chars.map(([c]) => c).join(''), room = li.getBoundingClientRect().width;
+          for (const m of all.matchAll(/、(\d+＝[\d×]+)(?=、|$)/g)) {
+            const from = m.index + 1, to = from + m[1].length, turns = chars.slice(from, to).map((_, i) => i && turned(from + i) ? from + i : 0).filter(Boolean);
+            if (!turns.length) { whole++; continue; }
+            const rows = [from, ...turns, to], wide = rows.slice(1).reduce((n, end, i) => n + chars[end - 1][1].right - chars[rows[i]][1].left, 0) + parseFloat(getComputedStyle(li).fontSize) * 0.4;   // 0.4 は、折れた所の空白の分
+            if (wide <= room) split.push(`${m[1]} ${Math.round(wide)}/${Math.round(room)}`);
+          }
+        }
+        const labels = [...box.querySelectorAll('.adv-book-lines [role="img"]')].map(e => e.getAttribute('aria-label'));
+        return { cut, split, whole, labels, flat: lines.filter(li => li.textContent.includes('²')).length, sup: box.querySelectorAll('.adv-book-lines sup').length, over: Math.max(box.scrollWidth - box.clientWidth, ...lines.map(li => li.scrollWidth - li.clientWidth)) };
+      });
+      const name = `わざの書の説明 ${rival + 1}人目 ${width}×${height} 文字${fontScale * 100}%`, squares = (SPEED.speedBook(rival).flatMap(b => b.lines).join('').match(/²/g) || []).length;
+      check(name + ': ² は 式と同じ上つき', seen.flat === 0 && seen.sup === squares, [seen.flat, seen.sup, squares]);
+      const rates = await supRates(p, '.adv-book-lines sup');
+      check(name + ': ² は 本文より ひと回り小さい', rates.length === squares && rates.every(x => x <= SMALL_SUP), rates);
+      check(name + ': 式の途中で折れない', seen.cut.length === 0, seen.cut);
+      check(name + ': 「、」の後の「数 ＝ かけ算」は、入る幅なら1行', seen.split.length === 0, seen.split);
+      check(name + ': 横にはみ出さない', seen.over <= 0, seen.over);
+      if (rival === 6) check(name + ': ² のある式の読み上げは ことば', seen.labels.includes('48の 2じょう ひく 1') && seen.labels.length === 4, seen.labels);
+      whole += seen.whole;
+      await p.page.locator('.adv-dialog .adv-btn--main').click();
+    }
+    check(`わざの書の説明 ${width}×${height} 文字${fontScale * 100}%: 1行に入った「数 ＝ かけ算」がある`, whole > 0, whole);
+    await p.close();
+  }
+  for (const scene of ['speed-kami-result', 'speed-kami-lose']) {
+    const p = await open(`#demo=${scene}&still=1`), rates = await supRates(p, '.adv-sp-end-list sup');
+    check(`${scene}: 式の正体の ² は 本文より ひと回り小さい`, rates.length > 0 && rates.every(x => x <= SMALL_SUP), rates);
+    await p.close();
+  }
+
+  /* 対戦: 式の出方・とった素数・のこりが 見える／見えない */
+  for (const strength of ['kami', 'zettai']) {
+    const p = await startKami(strength, { rival: 3 }), name = `${strength} の対戦`;
+    check(name + ': 式が出る・² は上つき・読み上げは言葉', await untilShow(p) && await p.page.locator('.adv-sp-number sup').count() > 0 && /の 2じょう ひく /.test(await p.page.locator('.adv-sp-number [role="img"]').getAttribute('aria-label')), await text(p, '.adv-sp-number'));
+    check(name + ': キーは 6つ・空の色', await p.page.locator('.adv-sp-key').count() === 6 && await p.page.locator('.adv-sp-match').getAttribute('data-tier') === strength);
+    const show = await text(p, '.adv-sp-number');
+    while (!(await hitTrue(p)));
+    const t = await truth(p);
+    check(name + ': とった素数の札', await p.page.locator('.adv-sp-gems [data-who="me"]').allTextContents().then(x => x.join()) === String(t.taken[0]) && (await p.page.locator('.adv-sp-taken').getAttribute('aria-label')) === `とった 素数。きみ ${t.taken[0]}`);
+    if (t.rem > 1) check(name + (strength === 'kami' ? ': 1こ取られると のこりが出る' : ': 1こ取られても 式のまま'), await text(p, '.adv-sp-number') === (strength === 'kami' ? String(t.rem) : show), [await text(p, '.adv-sp-number'), t]);
+    // おてつき: きみ→相手へ 2こ（持っている分まで。足りない分は 相手にだけ入る）
+    while ((await truth(p)).points.me < 3) await hitTrue(p);
+    await untilShow(p);
+    const was = await truth(p), wrong = was.keys.findIndex(q => was.rem % q !== 0);
+    await p.page.locator('.adv-sp-key').nth(wrong).click(); await go(p, 100);
+    const now = await truth(p);
+    check(name + ': おてつきで 2こ わたる', now.points.me === was.points.me - 2 && now.points.cpu === was.points.cpu + 2 && await score(p, 'me') === now.points.me && await score(p, 'cpu') === now.points.cpu, [was.points, now.points]);
+    check(name + ': 減った数・増えた数の印', (await p.page.locator('.adv-sp-change').allTextContents()).sort().join() === ['−2', '＋2'].sort().join(), await p.page.locator('.adv-sp-change').allTextContents());
+    check(name + ': 氷の文・読み上げも 2こ', (await text(p, '.adv-sp-ice')).includes('2こ ネジローへ') && await p.page.evaluate(() => window.heard.some(x => x.includes('かけらが 2こ ネジローに わたった'))));
+    await go(p, 3000);
+    await cpuDoes(p, 'miss');
+    let line = '';
+    for (let i = 0; i < 60 && !/おてつき！/.test(line); i++) { await go(p, 100); line = await text(p, '.adv-sp-line'); }
+    check(name + ': 相手の おてつきは「2こ もらった！」', line === 'ネジローが おてつき！ 2こ もらった！', line);
+    await cpuDoes(p, 'wait');
+    check(name + ': エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+
+  /* 背の低い画面では、名前と「わざの 書」が1段に並ぶ。8人のだれでも、名前が割れず、ボタンと重ならない。320×568・360×640・375×667 は、次の輪で文字の大きさも変えて見る */
+  for (const [width, height] of [[320, 454], [320, 700]]) {
+    const p = await open('#demo=speed-kami', { width, height, reduced: true });
+    const bad = await p.page.evaluate(() => {
+      const h2 = document.querySelector('.adv-sp-hero h2'), book = document.querySelector('.adv-sp-book-open').getBoundingClientRect(), range = document.createRange();
+      return window.ADV_ART.RIVALS.map(r => r.name).filter(name => {
+        h2.textContent = name;
+        range.selectNodeContents(h2);
+        const t = range.getBoundingClientRect();
+        return t.height > parseFloat(getComputedStyle(h2).fontSize) * 1.9 || (t.right > book.left && t.left < book.right && t.bottom > book.top && t.top < book.bottom);
+      });
+    });
+    check(`強さ選び ${width}x${height}: 名前が1行で「わざの 書」と重ならない`, bad.length === 0, bad);
+    await p.close();
+  }
+  /* 文字を大きくした時も、名前は ボタンと重ならず、枠からもはみ出さない。背の低い画面（高さ700まで）では、名前は1行（高い画面では、長い名前が2行になってよい）。強さのボタンの字も、どれを えらんでいても 枠の中 */
+  for (const [width, height] of [[320, 568], [320, 812], [360, 640], [375, 667], [375, 812], [390, 664]]) for (const fontScale of [1, 1.3, 2]) {
+    const p = await open('#demo=speed-kami&still=1', { width, height, fontScale }), name = `強さ選び ${width}x${height} 文字${fontScale * 100}%`;
+    const bad = await p.page.evaluate(() => {
+      const h2 = document.querySelector('.adv-sp-hero h2'), range = document.createRange(), side = document.querySelector('.adv-sp-select').getBoundingClientRect().right - 16;
+      return window.ADV_ART.RIVALS.map(r => r.name).filter(name => {
+        h2.textContent = name;
+        range.selectNodeContents(h2);
+        const t = range.getBoundingClientRect(), book = document.querySelector('.adv-sp-book-open').getBoundingClientRect();
+        return (innerHeight <= 700 && t.height > parseFloat(getComputedStyle(h2).fontSize) * 1.9) || t.right > side + 1 || book.right > side + 1 || (t.right > book.left && t.left < book.right && t.bottom > book.top && t.top < book.bottom);
+      });
+    });
+    check(name + ': 8人の名前が「わざの 書」と重ならず、はみ出さない（高さ700までは1行）', bad.length === 0, bad);
+    const wide = await p.page.evaluate(() => {
+      const out = [], buttons = [...document.querySelectorAll('.adv-sp-level')];
+      document.querySelectorAll('.adv-sp-level-lock').forEach(x => x.remove());   // 角から わざと はみ出している絵
+      for (const b of buttons) {
+        buttons.forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        for (const x of buttons) if (x.scrollWidth > x.clientWidth || x.scrollHeight > x.clientHeight) out.push(`${x === b ? '✓' : ''}${x.textContent} ${x.scrollWidth}/${x.clientWidth}`);
+      }
+      return [...new Set(out)];
+    });
+    check(name + ': 強さのボタンの字が 枠の中', wide.length === 0, wide);
+    await p.close();
+  }
+  {
+    const p = await open('#demo=speed-kami&still=1', { width: 568, height: 320 }), { close } = await measure(p.page);
+    check('強さ選び 568×320: 押す所の間8px以上', close.length === 0, close);
+    await p.close();
+  }
+  /* 負けた画面: 案内している「わざの 書」は1つだけで、最初の画面の中（式の一覧より上） */
+  {
+    const p = await open('#demo=speed-kami-lose&still=1', { height: 812 }), book = button(p, 'わざの 書');
+    const out = await inView(p.page, ['.adv-sp-end-tip', '.adv-btn--main']);
+    // 箱は見つかった分だけ返る（一覧やボタンが無い時は、待たずに落とす）
+    const boxes = async target => target.evaluateAll(els => els.map(el => { const b = el.getBoundingClientRect(); return [b.top, b.bottom]; }));
+    const books = await boxes(book), lists = await boxes(p.page.locator('.adv-sp-end-list'));
+    check('神に まけた: 「わざの 書」が最初の画面の中', out.length === 0 && books.length === 1 && lists.length === 1 && books[0][1] <= 812 && books[0][1] <= lists[0][0], [out, books, lists]);
+    // 見本の相手は4人目。1人目とは、書の中身がちがう
+    const titlesOf = rival => SPEED.speedBook(rival).map(b => b.title).join();
+    await book.click();
+    for (let i = 0; i < 20 && !await p.page.locator('.adv-sp-book').count(); i++) {   // 先に ごほうびの札が出ていれば、とじる
+      const more = p.page.locator('.adv-cel .adv-btn--main');
+      if (await more.count()) await more.click();
+      await p.page.waitForTimeout(100);
+    }
+    const titles = await p.page.locator('.adv-sp-book h3').allTextContents();
+    check('神に まけた: 開くのは、その相手の書', titles.join() === titlesOf(3) && titlesOf(3) !== titlesOf(0), titles);
+    await p.close();
+  }
+  /* 結果で「わざの 書」を先に押しても、ごほうびの札が先に出て、とじた後に書が開く */
+  {
+    const p = await open('', { init: kamiInit(1, 0), storage: upperRecord([[0, 'oni']], { furigana: false }), reduced: true });
+    await p.page.locator('.adv-sp-tile').first().click();
+    await level(p, 'kami').click();
+    await button(p, 'もちたと たいけつ').click();
+    await go(p, 3050);
+    while ((await truth(p)).phase !== 'done') await hitTrue(p);
+    await go(p, 1950);
+    await button(p, 'わざの 書').click();
+    const first = [await p.page.locator('.adv-cel').count(), await p.page.locator('.adv-sp-book').count()];
+    check('神に かった: 「わざの 書」を押しても、書より先に ごほうびの札', first.join() === '1,0', first);
+    if (first[1] === 0) await closeParty(p);   // 書が先に出ていると、札は書の下で押せない
+    check('神に かった: 札をとじると 書が開く', await p.page.locator('.adv-sp-book').count() === 1 && await p.page.locator('.adv-cel').count() === 0);
+    check('神に かった: 書とごほうび エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  /* キーの数は、神・絶対神の 1・2人目だけ 6つ。鬼は今までどおり（きめた数は対戦の口が持つ） */
+  for (const [strength, want] of [['oni', SPEED.speedInit({ mode: 'vs', rival: 0, strength: 'oni', seed: 1 }).keys.length], ['kami', 6], ['zettai', 6]]) {
+    const p = await open('', { init: clock(), storage: upperRecord([[0, 'oni'], [0, 'kami']]), reduced: true });
+    await p.page.locator('.adv-sp-tile').first().click();
+    await level(p, strength).click();
+    await button(p, 'もちたと たいけつ').click();
+    check(`1人目の ${strength}: キーは ${want}こ`, await p.page.locator('.adv-sp-key').count() === want && (strength !== 'oni' || want < 6), want);
+    await p.close();
+  }
+  /* 持ち分が 1こ の時・相手が 9こ の時の罰は、実際に動いた数だけを見せる */
+  {
+    const p = await startKami('zettai');
+    while ((await truth(p)).points.me < 1) await hitTrue(p);
+    await untilShow(p);
+    const was = await truth(p);
+    await p.page.locator('.adv-sp-key').nth(was.keys.findIndex(q => was.rem % q !== 0)).click(); await go(p, 100);
+    const now = await truth(p), lost = was.points.me - now.points.me, got = now.points.cpu - was.points.cpu, shown = await p.page.locator('.adv-sp-change').allTextContents();
+    check('絶対神: 持ち分が 1こなら、減るのは 1こ・相手に入るのは 2こ', was.points.me === 1 && (lost === 1 && got === 2 && shown.sort().join() === ['−1', '＋2'].sort().join()), [was.points, now.points, shown]);
+    await p.close();
+  }
+
+  /* 漏れ: 絶対神は対戦の間ずっと、神は 1こ取られるまで、数も のこりも 画面・読み上げ・絵に出ない */
+  for (const [strength, title] of [['zettai', '絶対神'], ['kami', '神']]) for (const rival of [0, 3, 5, 7]) {
+    const run = async seed => {
+      const p = await startKami(strength, { rival, seed, turn: rival }), frames = [], leaks = [];
+      let turns = 0, gaps = 0, marks = 0, stops = 0, reads = 0;
+      const misread = [];
+      const look = async () => {
+        const t = await truth(p), done = t.phase === 'gap' || t.rem === 1;
+        const html = await p.page.evaluate(() => { const m = document.querySelector('.adv-sp-match'); return m ? m.outerHTML + '\n' + window.heard.join('|') : ''; });
+        frames.push(html);
+        if (!html || t.n === null) return;
+        marks += await p.page.locator('.adv-sp-creature :is(.adv-horn, .adv-tail, .adv-spot, .adv-glow)').count();
+        if (done) { gaps++; check(`${title} ${rival + 1}人目: 取り切った後の 大きい数の所は 空`, await text(p, '.adv-sp-number') === ''); return; }
+        if (strength === 'kami' && t.taken.length) return;   // 神は、1こ取られた後は のこりを見せる
+        const small = new Set([...t.taken, 0, 1, 2, 10, ...((await p.page.evaluate(() => window.ADV_SPEED.speedShowText(window.truth.kami.show))).match(/\d+/g)).map(Number)]);   // 取った素数・こ数の文に出る数と、画面に出ている式の中の数（読み上げに入る）
+        const out = (await numbersOut(p)).filter(x => (x === t.n || x === t.rem) && !small.has(x));
+        if (out.length) leaks.push([t, out]);
+        // 式が出ている間の読み上げは、式の文字と同じ事だけを言う
+        const label = await p.page.locator('.adv-sp-number [role="img"]').evaluateAll(l => l.map(e => e.getAttribute('aria-label')));
+        if (label.length) { reads++; const want = wordsOf(await p.page.evaluate(() => window.truth.kami.show)); if (label.join() !== want) misread.push([label, want]); }
+        turns++;
+      };
+      for (let i = 0; i < 90 && await p.page.locator('.adv-sp-match').count(); i++) {
+        // 7回に1回は おてつき、5回に1回は相手に取らせる
+        const t = await truth(p);
+        if (t.phase === 'play' && t.n !== null && i % 7 === 6) { const w = t.keys.findIndex(q => t.rem % q !== 0); if (w >= 0) { await p.page.locator('.adv-sp-key').nth(w).click(); await go(p, 100); await look(); await go(p, 2000); } }
+        else if (i % 5 === 4) { await cpuDoes(p, 'take'); await go(p, 700); await cpuDoes(p, 'wait'); await go(p, 100); } else await hitTrue(p);
+        await look();
+        if (i === 12 && await button(p, 'とめる').count()) {   // とめて、つづける（とめている間・秒読み・新しい式）
+          await button(p, 'とめる').click(); await go(p, 100); await look();
+          await button(p, 'つづける').click(); await go(p, 500); await look();
+          await go(p, RESUME_COUNT_MS); await look();
+          stops++;
+        }
+        if ((await truth(p)).phase === 'done') break;
+      }
+      const errors = p.log.errors.slice();
+      await p.close();
+      return { frames, leaks, misread, reads, turns, gaps, marks, stops, errors };
+    };
+    const a = await run(1), b = await run(2), name = `${title} ${rival + 1}人目`;
+    check(name + ': 対戦の間、数も のこりも 文字・aria・title に無い', a.leaks.length === 0 && a.turns > (strength === 'kami' ? 2 : 10) && a.gaps > 0 && a.stops === 1, [a.leaks.slice(0, 3), a.turns, a.gaps, a.stops]);
+    check(name + ': 式の読み上げは、式の文字のとおり', a.misread.length === 0 && a.reads > (strength === 'kami' ? 2 : 10), [a.misread.slice(0, 2), a.reads]);
+    check(name + ': 生き物に、つの・しっぽなどの印（手がかり）が無い', a.marks === 0, a.marks);
+    const at = a.frames.findIndex((f, i) => f !== b.frames[i]);
+    check(name + ': 状態の答えを でたらめに替えても、画面・絵・読み上げは1字も同じ', at < 0 && a.frames.length === b.frames.length, at < 0 ? [a.frames.length, b.frames.length] : (() => { const x = a.frames[at], y = b.frames[at] || ''; let i = 0; while (x[i] === y[i]) i++; return [at, x.slice(i - 60, i + 60), y.slice(i - 60, i + 60)]; })());
+    check(name + ': エラー0', !a.errors.length && !b.errors.length, [a.errors, b.errors]);
+  }
+
+  /* 漏れ（動きあり・本物の相手）: 時間切れ・延長・結果まで、画面は 状態の答えに当たる所を1度も読まない */
+  function guardState() {
+    document.addEventListener('DOMContentLoaded', () => {
+      const S = window.ADV_SPEED, real = new WeakMap(), whole = { ...S }, own = s => real.get(s) || s;
+      window.reads = [];
+      const wrap = s => {
+        const o = { ...s };
+        for (const k of ['n', 'rem', 'kami', 'lastTake', 'seed', 'cpuTurn']) Object.defineProperty(o, k, { get() { window.reads.push(`${k} ${new Error().stack.split('\n')[2]}`); return s[k]; } });
+        real.set(o, s);
+        window.truth = s;
+        return o;
+      };
+      S.speedInit = (...a) => wrap(whole.speedInit(...a));
+      S.speedStep = (s, ...a) => { const r = whole.speedStep(own(s), ...a); return { ...r, state: wrap(r.state) }; };
+      for (const f of ['speedView', 'speedCpuPlan', 'speedResult']) S[f] = (s, ...a) => whole[f](own(s), ...a);
+    }, { once: true, capture: true });
+  }
+  for (const [strength, title] of [['kami', '神'], ['zettai', '絶対神']]) for (const [plan, rival] of [['時間切れ', 2], ['延長', 5]]) {
+    const p = await startKami(strength, { rival, reduced: false, init: `${clock(rival)} (${guardState})();` }), name = `動きあり・本物の相手 ${title} ${plan}`, leaks = [];
+    const now = () => p.page.evaluate(() => { const s = window.truth; return { phase: s.phase, n: s.n, rem: s.rem, keys: s.keys, taken: s.kami.taken.map(x => x.p), me: s.points.me, cpu: s.points.cpu, left: s.deadline - s.t }; });
+    let looks = 0;
+    const look = async () => {
+      const t = await now();
+      if (t.phase !== 'play' || t.rem === 1 || (strength === 'kami' && t.taken.length)) return;
+      // 前の式の正体は 次の式が出た後も少し残るので、その数と、今の式に見えている数は除く
+      const known = await p.page.evaluate(() => { const { past, show } = window.truth.kami; return [show, ...past.slice(0, -1).flatMap(f => [f.show, f.parts, f.factors, f.n])].flatMap(x => JSON.stringify(x).match(/\d+/g)).map(Number); });
+      const small = new Set([...known, ...t.taken, 0, 1, 2, 10]), out = (await numbersOut(p)).filter(x => (x === t.n || x === t.rem) && !small.has(x));
+      if (out.length) leaks.push([t, out]);
+      looks++;
+    };
+    // 相手に1こ取らせてから、延長は同じ点・時間切れは きみが1こ多い所で、時計を終わりまで進める
+    let t = await now();
+    for (let i = 0; i < 400 && t.phase !== 'done' && !(t.phase === 'play' && t.cpu > 0 && t.me === t.cpu + (plan === '延長' ? 0 : 1)); i++) {
+      if (t.phase === 'play' && t.cpu > 0 && t.me <= t.cpu) await p.page.keyboard.press(t.keys.some(q => t.rem % q === 0) ? '1234567890'[t.keys.findIndex(q => t.rem % q === 0)] : 'Enter');
+      await go(p, 100);
+      await look();
+      t = await now();
+    }
+    await p.page.evaluate(ms => window.skip(ms), t.left);
+    await go(p, 60);
+    await look();
+    if (plan === '延長') {
+      check(name + ': えんちょう に なる', await text(p, '.adv-sp-time b') === 'えんちょう' && (await now()).phase !== 'done', [t, await now()]);
+      for (let i = 0; i < 300 && (await now()).phase !== 'done'; i++) { await go(p, 100); await look(); }
+      check(name + ': 相手が つぎの1こで決める', (await now()).cpu === t.cpu + 1, [t, await now()]);
+    } else check(name + ': じかんで きまる', await text(p, '.adv-sp-line') === 'じかんで きまり', await text(p, '.adv-sp-line'));
+    await go(p, 2000);
+    check(name + ': 結果に 式の正体が出る', await p.page.locator('.adv-sp-end-list li').count() === await p.page.evaluate(() => window.truth.kami.past.length));
+    await closeParty(p);
+    const reads = await p.page.evaluate(() => window.reads);
+    check(name + ': 画面は 答えを読まない', reads.length === 0, reads.slice(0, 3));
+    check(name + ': 数も のこりも 出ない', leaks.length === 0 && looks > 5, [leaks.slice(0, 3), looks]);
+    check(name + ': 読んだら分かる仕掛けが効いている', await p.page.evaluate(() => { const s = window.ADV_SPEED.speedInit({ mode: 'vs', rival: 0, strength: 'kami', seed: 1 }); return [s.n, s.kami, window.reads.length][2]; }) === 2);
+    check(name + ': エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+
+  /* 負けた結果: 式の正体は、対戦に出た式の全部・わざの書の案内・もういちども同じ強さ */
+  for (const [strength, title] of [['kami', '神'], ['zettai', '絶対神']]) {
+    const p = await startKami(strength, { storage: upperRecord([[0, 'oni'], [0, 'kami']], { furigana: false }) }), name = `${title}に まけた`, shows = [];
+    await cpuDoes(p, 'take');
+    for (let i = 0; i < 400 && (await truth(p)).phase !== 'done'; i++) {
+      await go(p, 100);
+      const show = await p.page.locator('.adv-sp-number[data-show]').allTextContents();
+      if (show.length && show[0] !== shows[shows.length - 1]) shows.push(show[0]);
+    }
+    await go(p, 2000);
+    const rows = await p.page.locator('.adv-sp-end-list li').allTextContents();
+    check(name + ': 式の正体は、出た式の全部を 出た順に', shows.length > 1 && rows.map(r => r.split(' ＝ ')[0]).join() === shows.join(), [rows, shows]);
+    check(name + ': わざの書の案内', await p.page.locator('.adv-sp-end-tip').allTextContents().then(x => x.join()) === '「わざの 書」を 読むと、式の 見ぬき方が わかるよ');
+    await closeParty(p);
+    await button(p, `もういちど（${title}）`).click();
+    await go(p, 3050);
+    check(name + ': もういちども 同じ強さ', await p.page.locator('.adv-sp-match').getAttribute('data-tier') === strength, await p.page.locator('.adv-sp-match').getAttribute('data-tier'));
+    check(name + ': エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+
+  /* 決まった回数かった相手は、その強さの経験値も はんぶん（鬼の分は上で見る） */
+  for (const [strength, title] of [['kami', '神'], ['zettai', '絶対神']]) for (const wins of [STATE.ONI_HALF_WINS - 1, STATE.ONI_HALF_WINS]) {
+    const p = await open('', { init: clock(), storage: upperRecord([[0, 'oni'], [0, 'kami'], ...Array(wins - (strength === 'kami' ? 1 : 0)).fill([0, strength])]), reduced: true });
+    await p.page.locator('.adv-sp-tile').first().click();
+    await level(p, strength).click();
+    const line = await p.page.locator('.adv-sp-half:visible').allTextContents();
+    check(`${title}に ${wins}回: はんぶんの文`, line.join() === (wins < STATE.ONI_HALF_WINS ? '' : `${title}に ${STATE.ONI_HALF_WINS}かい かった あいては けいけんち はんぶん`), line);
+    await p.close();
+  }
+
+  /* 式の先作り: 重い計算（素数に分ける事の回数で見る）は、強さを選んだ後の待ちの間に済み、「たいけつ」を押してからは ほとんど無い */
+  const openWork = opts => open('', { init: `${clock()} (${() => document.addEventListener('DOMContentLoaded', () => {
+    const C = window.ADV_CORE, { smallestFactor } = C;
+    window.work = 0;
+    C.smallestFactor = n => { window.work += 1; return smallestFactor(n); };
+  }, { once: true, capture: true })})();`, storage: upperRecord(RIVAL_NOS.flatMap(i => [[i, 'oni'], [i, 'kami']])), ...opts });
+  const workOf = p => p.page.evaluate(() => { const n = window.work; window.work = 0; return n; });
+  const pickRival = (p, i) => p.page.locator('.adv-sp-tile').nth(i).click();
+  for (const [strength, title] of [['kami', '神'], ['zettai', '絶対神']]) for (const reduced of [false, true]) {
+    const p = await openWork({ reduced }), name = `${title}${reduced ? '（動きを減らす端末）' : ''}`;
+    await pickRival(p, 7);
+    await workOf(p);
+    await level(p, strength).click();
+    let early = 0;
+    if (reduced) {
+      await go(p, 60);
+      early = await workOf(p);
+      check(name + ': 式の先作りは、待つ動きが無いので すぐ始まる', early > 1000, early);
+    } else {
+      await go(p, 640);
+      const during = await workOf(p);
+      check(name + ': 式の先作りは、相手が のび上がる動き（0.64秒）の間は始まらない', during === 0, during);
+      await go(p, 900);
+      early = await workOf(p);
+    }
+    await p.page.locator('.adv-sp-hero-acts > .adv-btn--main').click();
+    await go(p, 3050);
+    const late = await workOf(p);
+    check(name + ': 式の先作りは、「たいけつ」を押す前に済む', early > 1000 && late < 200 && await p.page.locator('.adv-sp-number[data-show]').count() === 1, [early, late]);
+    await p.close();
+  }
+  /* 続けて選び直した時は、前に選んだ分の先作りが、後の動きの途中で走らない。最後に選んだ分だけを、その動きの後に作る */
+  {
+    const p = await openWork(), during = async ms => { await go(p, ms); return workOf(p); };
+    await pickRival(p, 7);
+    await workOf(p);
+    await level(p, 'kami').click();
+    await go(p, 400);
+    await level(p, 'zettai').click();
+    const roar = await during(640), after = await during(300);
+    check('先作り: 強さを選び直すと、後の のび上がる動きの間は始まらず、その後に作る', roar === 0 && after > 1000, [roar, after]);
+    await pickRival(p, 6);
+    await workOf(p);
+    await level(p, 'kami').click();
+    await go(p, 500);
+    await pickRival(p, 5);
+    const come = await during(420);
+    await level(p, 'kami').click();
+    const again = await during(640), last = await during(300);
+    check('先作り: 相手を選び直すと、相手が出る動き・のび上がる動きの間は始まらず、その後に作る', come === 0 && again === 0 && last > 0, [come, again, last]);
+    await p.close();
+    // まだ とじている相手へ移った時も同じ
+    const q = await openWork({ storage: upperRecord([[0, 'oni'], [0, 'kami']]) });
+    await pickRival(q, 0);
+    await level(q, 'kami').click();
+    await go(q, 500);
+    await workOf(q);
+    await pickRival(q, 5);
+    await go(q, 420);
+    const closed = await workOf(q);
+    check('先作り: とじた相手へ移っても、出る動きの間は始まらない', closed === 0, closed);
+    await q.close();
+  }
+
+  /* 勝ちの結果: 見出し・★なし・式の正体・つぎの強さが ひらいた知らせ・記録 */
+  for (const [strength, title, told] of [['oni', '鬼', 'もちたの「神」数が 式で 出る きょうそうだよ'], ['kami', '神', 'もちたの「絶対神」のこりの 数が さいごまで 見えない きょうそうだよ'], ['zettai', '絶対神', null]]) {
+    const beats = { oni: [], kami: [[0, 'oni']], zettai: [[0, 'oni'], [0, 'kami']] }[strength], name = `${title}に かった`;
+    const p = await open('', { init: strength === 'oni' ? clock() : kamiInit(1, 0), storage: beats.length ? upperRecord(beats, { furigana: false }) : record({ wins: [0], settings: { furigana: false } }), reduced: true });
+    await p.page.locator('.adv-sp-tile').first().click();
+    await level(p, strength).click();
+    await button(p, 'もちたと たいけつ').click();
+    await go(p, 3050);
+    if (strength === 'oni') await takeUntil(p, byMouse(p), 10); else while ((await truth(p)).phase !== 'done') await hitTrue(p);
+    await go(p, 2000);
+    check(name + ': 見出し', await text(p, 'h1') === `${title}の もちたに かった！！`, await text(p, 'h1'));
+    check(name + ': ★は無く、しるしの1行', await p.page.locator('.adv-sp-end > .adv-sp-stars').count() === 0 && (await text(p, '.adv-sp-end-oni')).includes(`${title}に かった`));
+    check(name + ': 主ボタン', await text(p, '.adv-btn--main') === `もういちど（${title}）`);
+    const rows = await p.page.locator('.adv-sp-end-list li').allTextContents();
+    if (strength === 'oni') check(name + ': 鬼には 式の正体が無い', rows.length === 0);
+    else check(name + ': 式の正体の一覧（式 ＝ 途中 ＝ 素数）', rows.length > 1 && rows.every(r => /^.+ ＝ .+×.+$/.test(r)) && !rows.some(r => /null|undefined/.test(r)), rows);
+    let said = '';
+    for (let i = 0; i < 40; i++) {
+      await go(p, 400);
+      said += await p.page.evaluate(() => [...document.querySelectorAll('.adv-cel, #adv-bands')].map(x => x.textContent).join());
+      const more = p.page.locator('.adv-cel .adv-btn--main');
+      if (await more.count()) await more.click();
+    }
+    check(name + ': つぎの強さの知らせ', (told ? said.includes(told) : !/もちたの「(鬼|神|絶対神)」/.test(said)) && !/undefined/.test(said), said.slice(0, 300));
+    const s = await saved(p), key = STATE.SPEED_TIERS[strength].key;
+    check(name + ': その強さの記録に 1勝', s.tiers[key][0].wins === 1 && s.tiers[key][0].losses === 0, s.tiers[key]);
+    check(name + ': エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.page.evaluate(() => window.ADV_APP.go('home'));
+    await p.page.evaluate(() => window.ADV_APP.go('speed'));
+    check(name + ': 相手の札の印', (await p.page.locator('.adv-sp-tile').first().getAttribute('aria-label')).includes(`${title}にも かった`));
+    await p.close();
+  }
+
+  /* いちばん長い式・いちばん長い正体でも切れない。式のプールは相手とキーで決まるので、その式だけが出るようにして見る */
+  for (const [rival, pickBy] of [[6, f => SPEED.speedShowText(f.show).length], [6, f => [f.parts, f.factors].join().length], [5, f => [f.parts, f.factors].join().length]]) {
+    const list = SPEED.speedFormulas(rival), longest = list.reduce((a, b) => (pickBy(b) > pickBy(a) ? b : a));
+    for (const [width, height, fontScale] of [[375, 812], [360, 740], [375, 667], [320, 568], [320, 454], [900, 720], [1280, 800], [320, 700, 2]]) {
+      const p = await open('', { init: `${kamiInit(1, 0)} (${want => {
+        document.addEventListener('DOMContentLoaded', () => {
+          const S = window.ADV_SPEED, view = S.speedView, step = S.speedStep;
+          // 見せる口の式と、取り切った時の正体だけを、長い物に替える（対戦の計算はそのまま）
+          S.speedView = (...a) => { const v = view(...a); return v.kami ? { ...v, kami: { ...v.kami, show: want.show, taken: want.taken || v.kami.taken } } : v; };
+          S.speedStep = (...a) => { const r = step(...a); return { ...r, fx: r.fx.map(f => (f.type === 'clear' && f.show ? { ...f, ...want } : f)) }; };
+        }, { once: true, capture: true });
+      }})(${JSON.stringify({ show: longest.show, parts: longest.parts, factors: longest.factors, taken: longest.factors.map((q, i) => ({ p: q, who: i % 2 ? 'cpu' : 'me' })) })});`, storage: upperRecord([...Array(8).keys()].flatMap(i => [[i, 'oni'], [i, 'kami']])), reduced: true, width, height, fontScale });
+      await p.page.locator('.adv-sp-tile').nth(rival).click();
+      await level(p, 'zettai').click();
+      await p.page.locator('.adv-sp-hero-acts > .adv-btn--main').click();
+      await go(p, 3050);
+      const name = `長い式 ${SPEED.speedShowText(longest.show)}（${rival + 1}人目） ${width}×${height}${fontScale ? ' 文字200%' : ''}`;
+      const over = css => p.page.locator(css).evaluateAll(l => l.map(e => {
+        const range = document.createRange(), box = e.closest('.adv-sp-stage, .adv-sp-line').getBoundingClientRect(), pad = document.querySelector('.adv-sp-pad').getBoundingClientRect();
+        range.selectNodeContents(e);
+        const r = range.getBoundingClientRect(), side = innerHeight <= 520 && innerWidth >= 600;
+        return Math.round(Math.max(box.left - r.left, r.right - box.right, r.right - innerWidth, side ? 0 : r.bottom - pad.top));
+      }));
+      await untilShow(p);
+      const cut = [...await over('.adv-sp-number'), ...await over('.adv-sp-gems')];
+      check(name + ': 式と札が切れない', cut.length === 2 && cut.every(x => x <= 1), cut);
+      const covered = await p.page.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(), a = r('.adv-sp-number [role="img"]'), b = r('.adv-sp-gems'); return Math.round(a.bottom - b.top); });
+      check(name + ': 式と札が重ならない', covered <= 8, covered);
+      const row = await p.page.locator('.adv-sp-gems b').evaluateAll(l => l.map(e => e.getBoundingClientRect())), gaps = row.slice(1).map((r, i) => Math.round((r.left - row[i].right) * 2) / 2);
+      check(name + ': 札は1段で、間が同じ', new Set(row.map(r => r.top)).size === 1 && new Set(gaps).size === 1, gaps);
+      const out = await inView(p.page, SHOW_PARTS.filter(x => x !== '.adv-sp-line'));
+      check(name + ': 数・札・キーが画面の中', out.length === 0, out);
+      for (let i = 0; i < 60 && !await p.page.locator('.adv-sp-truth').count(); i++) await hitTrue(p);
+      const line = await over('.adv-sp-truth');
+      check(name + ': 正体の1行が切れない', line.length === 1 && line[0] <= 1, line);
+      check(name + ': 正体が出ても 下にはみ出さない', await p.page.evaluate(() => document.documentElement.scrollHeight - innerHeight) <= 1, await p.page.evaluate(() => document.documentElement.scrollHeight - innerHeight));
+      await snap(p, `long-${rival}-${longest.show.length}-${width}x${height}${fontScale ? '-200' : ''}`);
+      await p.close();
+    }
   }
 });
