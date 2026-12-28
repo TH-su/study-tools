@@ -53,6 +53,7 @@ test('記録: 裏は、どの国も最初から1面が開いていて、項目�
   assert.deepEqual([again.fixed, JSON.stringify(again.state)], [[], JSON.stringify(s)]);
 });
 
+// 裏の問題にキラは立たない（下の「キラ:」の試験）。ここで kira: true を渡すのは、前の版の やりかけなどから届いた時も、記録の側で残さない事を見るため
 test('記録: 裏の答えは日の問題数だけに入る。段の成績・ちから・リベンジ・図鑑・ことわざの札・印には入らない', () => {
   for (const land of LANDS) for (const solvedBy of ['first', 'retry', 'shown']) {
     const s = fresh(), q = CORE.genQuestion(land, 6, CORE.makeRng(3), { kotowaza: KOTOWAZA });
@@ -314,9 +315,27 @@ test('7面と8面: 落としてよい数までならクリア（★2）・こえ
   assert.equal(CORE.runSummary(play({ mode: 'ura', land: 'pf', stage: 7 }, Array(5).fill('shown'))).done, false);
 });
 
-test('経験値の数え方はハードと同じ（1問ごとの分は、出した問題の段で決まる）。図鑑・札・リベンジへ残す物は無い', () => {
+test('キラ: 図鑑に入れない遊び方では立たない。問題の並びは、乱数を引く回数が同じなので、ハードと同じまま', () => {
+  const kiras = (mode, land = 'pf') => {
+    const rng = CORE.makeRng(77), seen = [];
+    for (let i = 0; i < 60; i++) { let run = CORE.startRun({ mode, land, stage: 1 }); for (let n = 0; n < 5; n++) { run = CORE.runNextQuestion(run, rng, CTX); seen.push([run.kira, run.q.n]); run = CORE.runAnswer(run, { solvedBy: 'first' }); } }
+    return seen;
+  };
+  const hard = kiras('ura'), lap = kiras('lap2');
+  assert.ok(hard.some(([kira]) => kira), 'ハードには出る');
+  assert.ok(lap.every(([kira]) => kira === false));
+  assert.deepEqual(lap.map(([, n]) => n), hard.map(([, n]) => n));
+  for (const mode of ['stage', 'ura', 'oni', 'kami', 'lap2']) if (!STATE.keeps(mode, 'zukan')) assert.ok(kiras(mode).every(([kira]) => !kira), mode);
+});
+
+test('経験値の数え方はハードと同じ（キラを除く。1問ごとの分は、出した問題の段で決まる）。図鑑・札・リベンジへ残す物は無い', () => {
   for (const land of LANDS) for (const stage of STAGES) {
-    const sum = (mode, at) => CORE.runSummary(play({ mode, land, stage: at, level: 20 }, Array(rule('ura', land, stage).total).fill('first'))).xp;
+    const sum = (mode, at) => {
+      const rng = CORE.makeRng(9);
+      let run = CORE.startRun({ mode, land, stage: at, level: 20 });
+      while (!CORE.runSummary(run).done) run = CORE.runAnswer({ ...CORE.runNextQuestion(run, rng, CTX), kira: false }, { solvedBy: 'first' });
+      return CORE.runSummary(run).xp;
+    };
     if (land === 'pf' || stage <= 5) assert.deepEqual(sum('lap2', stage), sum('ura', land === 'pf' ? stage : stage + 2), land + stage);
     else assert.ok(sum('lap2', stage).total >= sum('ura', stage).total, land + stage);
     assert.deepEqual(CORE.runSummary(play({ mode: 'lap2', land, stage }, ['retry', 'first', 'shown', 'first'])).items, { primes: {}, kiraPrimes: [], cards: [], missed: [] });

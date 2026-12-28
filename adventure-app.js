@@ -44,7 +44,7 @@
 // guardLeave(fn)                               今の画面が「離れてよいか」を答える口。fn() は true（離れる）・false（離れない）か、その Promise を返す。
 //     ブラウザの「戻る」と leave() の前に聞く。go() を直に呼んだ時と、殻が記録の都合でホームへ移す時は聞かない。画面が変わると外れる。
 //     play は、何も登録しなくても「ぼうけんを ここで やめる？」が入っている（やりかけがある間だけ聞き、「やめる」なら clear もする）。
-//     その窓の文は quitText → {title, body, ok, cancel}（ask へそのまま渡す）。戦いの画面も同じ物を使う
+//     その窓の文は quitFor(mode) → {title, body, ok, cancel}（ask へそのまま渡す）。戦いの画面も同じ物を使う。図鑑に入れない遊び方では「ずかんに のこるよ」を言わない（ふつうの文は quitText）
 //     対戦を止めて見せるなら、fn の中で「とめる」の画面を出して false を返す
 // enterPlay(params, from) → Promise<bool>      押した所から国の色の円が広がり、おおい終わった所で play を開いて、円を開く。from は押した要素か {x, y}
 //     （省くと、いまフォーカスのある所）。1日の上限なら円を出さずに「きょうは ここまで」を出す。動きを控える時は円を出さない。円が出ている間の2度目は false
@@ -603,11 +603,12 @@
     if (see) go('zukan');
   }
   const QUIT_TEXT = Object.freeze({ title: 'ぼうけんを ここで やめる？', body: 'この回の けいけんちは 入らないよ。見つけた 物は ずかんに のこるよ。', ok: 'やめる', cancel: 'つづける' });
+  const quitFor = mode => (STATE.keeps(mode, 'zukan') ? QUIT_TEXT : { ...QUIT_TEXT, body: 'この回の けいけんちは 入らないよ。' });
   // play の、はじめから入っている確かめ。やりかけが無ければ聞かない
   function quitPlay() {
     const run = STORE.session.get();
     if (!run || !RUN_MODES.includes(run.mode)) return true;
-    return ask(QUIT_TEXT)
+    return ask(quitFor(run.mode))
       .then(yes => { if (yes) STORE.session.clear(); return yes; });
   }
   const guardLeave = fn => { scope.guard = fn; };
@@ -1225,7 +1226,7 @@
   }
   function tierRule(tier, { total, needFirst, maxShown, shields, lives, binds }) {
     if (tierOf(tier).lives) return [`${total}問 ぜんぶ ときぬくと クリア`, lives === 1 ? 'いのちは 1こ。おてつき 1回で おしまい' : `いのちは ${lives}こ。おてつき 1回で 1こ われるよ`];
-    const more = bindLines(binds || {}, maxShown === 0), { once } = binds || {};
+    const more = binds ? [...bindLines(binds, maxShown === 0), `${tierOf(tier).name}は ずかんに 入らないよ`] : [], { once } = binds || {};
     if (shields) return [`ボスは ${total}問中 ${needFirst}問 いっぱつ ＋ まもりで クリア`, `まもりは ${shields}まい。${once ? '1回 まちがえると' : 'とき方を 見ると'} 1まい われるよ`, ...more];
     if (once) return [`${total}問中 ${needFirst}問 いっぱつで クリア`, ...(maxShown ? [`まちがえて いいのは ${maxShown}問まで`] : []), ...more];
     return [`${total}問中 ${needFirst}問 いっぱつで クリア`, ...more, maxShown ? `とき方を 見て いいのは ${maxShown}問まで` : 'とき方を 見たら、クリアには ならないよ'];
@@ -2249,7 +2250,7 @@
 
   root.ADV_APP = {
     view, go, state, summary, hasKotowaza, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, onCover, covered,
-    nextStop, tiers: TIERS, tierOf, bindLines, bookPage, sumLine, showTier, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, cloud, onAdopt, clock, demo, demoScene, demoState, motion, celebrate
+    nextStop, tiers: TIERS, tierOf, bindLines, bookPage, sumLine, showTier, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, quitFor, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, cloud, onAdopt, clock, demo, demoScene, demoState, motion, celebrate
   };
   // ほかの画面のファイルが全部読まれてから始める
   if (doc.readyState === 'complete') boot();

@@ -988,7 +988,7 @@
     const q = drawRunQuestion(run, rng, ctx);
     const hand = handOf(q), lowered = needsEasier(run);
     return Object.assign({}, run, {
-      q, play: hand.start(q), kira: hand.kira(q) && rng() < KIRA_RATE, eased: lowered || !!run.assist, lowered
+      q, play: hand.start(q), kira: hand.kira(q) && rng() < KIRA_RATE && planOf(run).zukan, eased: lowered || !!run.assist, lowered
     });
   }
   const lastCombo = run => run.results.length ? run.results[run.results.length - 1].combo : 0;

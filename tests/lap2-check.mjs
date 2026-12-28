@@ -173,6 +173,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
       const text = await p.page.locator('dialog').innerText(), rule = CORE.stageRule({ mode: MODE, land, stage, level: xp ? 10 : 1 }), b = rule.binds, name = `窓 ${land} ${stage}面 ${xp ? 'レベル10' : 'レベル1'}`;
       check(`${name}: 題と、問題数・いっぱつの数`, text.includes(NAME) && text.includes(`${rule.total}問中 ${rule.needFirst}問 いっぱつ`), text);
       check(`${name}: しばりの文`, /わった あとの/.test(text) === Boolean(b.blind) && /えらんだ 素数も 見えないよ/.test(text) === Boolean(b.nolist) && /ヒントは 出ないよ/.test(text) === Boolean(b.nohint) && /チャンスは 1回/.test(text) === Boolean(b.once), text);
+      check(`${name}: 図鑑に入らない事`, text.includes('裏モードは ずかんに 入らないよ'), text);
       if (land !== 'pf') check(`${name}: 全部いっぱつが要ると言い、落としてよい数を言わない`, rule.needFirst === rule.total && !/いいのは/.test(text), text);
       const none = Boolean(b.once) && land !== 'pf';   // 1問も落とせない面
       check(`${name}: 1問でも落としたら終わる面だけ、そう言う`, /1問でも まちがえたら、そこで おしまい/.test(text) === none && (!none || !/つぎの 問題へ すすむよ|まちがえて いいのは/.test(text)), text);
@@ -259,6 +260,37 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
       check(`${name}: 読み上げでも言う`, flat(await heard(p)).includes(flat(want)), await heard(p));
     }
     noError(p, name);
+    await p.close();
+  }
+
+  /* 里: 正解しても、札は手に入らない。持っていない札のメダルを見せない（持っている時は見せる） */
+  for (const have of [false, true]) {
+    const run = draw(newRun('kj', 2), 9), { q } = run, name = `里の正解 札${have ? 'あり' : 'なし'}`;
+    const card = { type: 'answer', mode: 'stage', land: 'kj', d: q.d, solvedBy: 'first', q: CORE.questionRef(q), primes: [], kira: false, card: q.t, marks: {} };
+    const p = await place(run, { storage: saved({ lap: { kj: 1 }, more: have ? [card] : [] }) });
+    await solve(p);
+    await waitPhase(p, 'after');
+    await p.page.waitForTimeout(500);
+    check(`${name}: メダルの絵`, await p.page.locator('.adv-play-medal').count() === (have ? 1 : 0));
+    check(`${name}: 札は増えない`, Object.keys(await p.page.evaluate(() => JSON.parse(localStorage.getItem('adv_state_v1')).cards)).length === (have ? 1 : 0));
+    if (shotDir) await shot(p, path.join(shotDir, `kj-right-${have ? 'have' : 'none'}.png`));
+    await checkPage(p, name);
+    noError(p, name);
+    await p.close();
+  }
+
+  /* 「やめる」の窓: 図鑑に入れない遊び方では「ずかんに のこるよ」と言わない */
+  for (const [mode, says2] of [['stage', true], ['ura', true], ['oni', true], [MODE, false], ['kami', false]]) {
+    const p = await open('#demo=home-rich'), words = await p.page.evaluate(m => window.ADV_APP.quitFor && window.ADV_APP.quitFor(m), mode);
+    check(`やめるの窓 ${mode}`, words && words.body === `この回の けいけんちは 入らないよ。${says2 ? '見つけた 物は ずかんに のこるよ。' : ''}` && words.ok === 'やめる', words);
+    await p.close();
+  }
+  {
+    const p = await place(draw(newRun('pf', 2), 4));
+    await press(p, 'やめる');
+    const text = await p.page.locator('dialog').innerText();
+    check('やめるの窓: 裏の戦いの画面でも', /けいけんちは 入らないよ/.test(text) && !/ずかん/.test(text), text);
+    noError(p, 'やめるの窓');
     await p.close();
   }
 
@@ -464,6 +496,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     await p.page.evaluate(() => window.ADV_APP.go('parent'));
     const rows = await p.page.locator('.adv-tbl--hard tbody tr').evaluateAll(list => list.map(tr => [...tr.children].map(c => c.textContent).join(' '))), text = await p.page.locator('.adv-parent').textContent();
     check('おうちの方へ: 裏の行は、遊んだ国だけ', rows.filter(r => r.includes(NAME)).join() === `${NAME} 分配の塔 2回 2/8 4/24`, rows);
+    check('おうちの方へ: 正解しても図鑑に入らない事', (await p.page.locator('.adv-parent').textContent()).includes('正解した問題も、図鑑・札には入りません。'));
     check('おうちの方へ: 記録の題に裏が入る', await p.page.getByRole('heading', { name: 'ハード・鬼ハード・裏モードの記録' }).isVisible());
     const rules = (await p.page.locator('.adv-parent').textContent()).replace(/\s/g, '');
     check('おうちの方へ: 全部いっぱつが要る面を言う', rules.includes('かけ算の峠・分配の塔・ことわざの里では、ハードより2つ上のステージの大きさの問題が出て（ステージ7とボスは、いちばん難しい問題）、どのステージも全問いっぱつでクリアです') && rules.includes('かけ算の峠・分配の塔・ことわざの里のステージ7とボスは、1問でもまちがえると、そこで終わります'), rules.slice(rules.indexOf('「裏モード」は'), rules.indexOf('「裏モード」は') + 400));

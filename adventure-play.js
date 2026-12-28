@@ -377,7 +377,7 @@
         return false;
       }
       if (wrote && !A.session.get()) return true;   // ほかのまどが終わらせた回。書けない端末では、やりかけが無くても遊んでいる途中
-      return A.ask(A.quitText)
+      return A.ask(A.quitFor(mode))
         .then(yes => { if (yes) A.session.clear(); else holdAgain(); return yes; });
     });
     function quit() {
@@ -1031,7 +1031,8 @@
       const sum = C.runSummary(run), gone = !bossIsFoe(q) || (guard ? sum.cleared : sum.done), { foe } = ui;
       if (q.land !== 'pf') setMood('hit');
       if (q.land !== 'pf') { move(foe, SQUASH, { duration: 460 }); burstIn(foe, 'star', { count: 14 }); }
-      const trophy = !gone ? null : h('p', { class: 'adv-play-trophy', 'data-size': formulaSize(answerLine(q)) }, q.land === 'kj' ? art(ART.medal(S.cardRank(A.state().cards[q.t]) || 1), 'adv-play-medal')
+      const rank = q.land === 'kj' ? S.cardRank(A.state().cards[q.t]) || (S.keeps(mode, 'zukan') ? 1 : 0) : 0;   // 札が手に入らない遊び方で、持っていない札は 0（メダルを見せない）
+      const trophy = !gone ? null : h('p', { class: 'adv-play-trophy', 'data-size': formulaSize(answerLine(q)) }, rank ? art(ART.medal(rank), 'adv-play-medal')
         : h('b', {}, q.land === 'pf' && !q.isPrimeCreature ? [h('span', {}, `${q.n}＝`), q.factors.map((p, i) => h('span', {}, i ? '×' : null, art(ART.shard(p), 'adv-play-shard')))] : formulaParts(answerLine(q))));
       if (trophy) {
         ui.foot = h('div', { class: 'adv-play-foot', 'data-wait': true }, trophy);   // 場所だけ先にとり、はじけた時に見せる
