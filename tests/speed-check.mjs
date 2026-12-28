@@ -1168,6 +1168,21 @@ await runChecks(async ({ open, check, checkPage, shot, inView, measure, settled 
     await p.close();
   }
 
+  /* 背の低い画面では、名前と「わざの 書」が1段に並ぶ。8人のだれでも、名前が割れず、ボタンと重ならない */
+  for (const [width, height] of [[320, 454], [320, 568], [320, 700], [360, 640], [375, 667]]) {
+    const p = await open('#demo=speed-kami', { width, height, reduced: true });
+    const bad = await p.page.evaluate(() => {
+      const h2 = document.querySelector('.adv-sp-hero h2'), book = document.querySelector('.adv-sp-book-open').getBoundingClientRect(), range = document.createRange();
+      return window.ADV_ART.RIVALS.map(r => r.name).filter(name => {
+        h2.textContent = name;
+        range.selectNodeContents(h2);
+        const t = range.getBoundingClientRect();
+        return t.height > parseFloat(getComputedStyle(h2).fontSize) * 1.9 || (t.right > book.left && t.left < book.right && t.bottom > book.top && t.top < book.bottom);
+      });
+    });
+    check(`強さ選び ${width}x${height}: 名前が1行で「わざの 書」と重ならない`, bad.length === 0, bad);
+    await p.close();
+  }
   /* キーの数は、神・絶対神の 1・2人目だけ 6つ。鬼は今までどおり（きめた数は対戦の口が持つ） */
   for (const [strength, want] of [['oni', SPEED.speedInit({ mode: 'vs', rival: 0, strength: 'oni', seed: 1 }).keys.length], ['kami', 6], ['zettai', 6]]) {
     const p = await open('', { init: clock(), storage: upperRecord([[0, 'oni'], [0, 'kami']]), reduced: true });
