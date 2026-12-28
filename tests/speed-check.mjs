@@ -1253,8 +1253,11 @@ await runChecks(async ({ open, check, checkPage, shot, inView, measure, settled 
   /* 負けた画面: 案内している「わざの 書」は1つだけで、最初の画面の中（式の一覧より上） */
   {
     const p = await open('#demo=speed-kami-lose&still=1', { height: 812 }), book = button(p, 'わざの 書');
-    const out = await inView(p.page, ['.adv-sp-end-tip', '.adv-btn--main']), box = await book.boundingBox(), list = await p.page.locator('.adv-sp-end-list').boundingBox();
-    check('神に まけた: 「わざの 書」が最初の画面の中', await book.count() === 1 && out.length === 0 && box.y + box.height <= 812 && box.y + box.height <= list.y, [out, box, list]);
+    const out = await inView(p.page, ['.adv-sp-end-tip', '.adv-btn--main']);
+    // 箱は見つかった分だけ返る（一覧やボタンが無い時は、待たずに落とす）
+    const boxes = async target => target.evaluateAll(els => els.map(el => { const b = el.getBoundingClientRect(); return [b.top, b.bottom]; }));
+    const books = await boxes(book), lists = await boxes(p.page.locator('.adv-sp-end-list'));
+    check('神に まけた: 「わざの 書」が最初の画面の中', out.length === 0 && books.length === 1 && lists.length === 1 && books[0][1] <= 812 && books[0][1] <= lists[0][0], [out, books, lists]);
     await p.close();
   }
   /* 結果で「わざの 書」を先に押しても、ごほうびの札が先に出て、とじた後に書が開く */
