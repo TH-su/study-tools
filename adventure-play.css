@@ -291,6 +291,7 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-play-intro[data-tier="ura"] { background: linear-gradient(#2a1440, #6d2163 70%, #c65a6e); }
 .adv-play-intro[data-tier="oni"] { background: radial-gradient(circle at 50% 42%, #c1272d, #4a0f1c 62%, #1a0710); }
 .adv-play-intro[data-tier="lap2"] { background: linear-gradient(#1b2030, #3b445b 70%, #7c879f); }
+.adv-play-intro-bind { width: fit-content; max-width: min(100vw - 32px, 32em); padding: 6px 16px 8px; border-radius: var(--adv-r); background: #1b2030; color: #ffffff; font-weight: 700; }
 .adv-play-intro-boss { width: min(78vw, 46vh, 460px); transform-origin: 50% 96%; }
 .adv-play-intro-band { width: 110vw; padding: 10px 0 12px; border-block: 4px solid var(--adv-edge); background: var(--adv-land); color: var(--adv-on-land); transform: skewX(-8deg); }
 .adv-play-intro-band span { display: block; font-weight: 700; }

@@ -239,6 +239,29 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     await p.close();
   }
 
+  /* 登場: その面の いちばん新しい しばりを、毎回言う。「つぎの ステージ」で進むと、始める前の窓は通らない */
+  for (const [land, stage, want] of [['pf', 3, 'えらんだ 素数も 見えないよ'], ['pf', 6, 'チャンスは 1回。まちがえたら、つぎの 問題へ すすむよ'], ['kj', 6, 'チャンスは 1回。1問でも まちがえたら、そこで おしまい'], ['mul', 7, 'チャンスは 1回。1問でも まちがえたら、そこで おしまい']]) {
+    let run = newRun(land, stage);
+    while (run.results.length < CORE.stageRule({ mode: MODE, land, stage }).total - 1) run = CORE.runAnswer(draw(run, 5 + run.results.length), { solvedBy: 'first' });
+    const p = await place(draw(run, 3), { reduced: false }), name = `登場 ${land} ${stage}→${stage + 1}面`;
+    await solve(p);
+    await onward(p);
+    await waitPhase(p, 'result');
+    await p.page.getByRole('button', { name: 'つぎの ステージ', exact: true }).click({ force: true });
+    for (let i = 0; i < 40 && !await p.page.locator('.adv-play-intro').count(); i++) { if (await p.page.locator('.adv-cel--big').count()) await p.page.keyboard.press('Enter'); await p.page.waitForTimeout(100); }
+    const flat = t => t.replace(/\s/g, ''), bind = p.page.locator('.adv-play-intro-bind');
+    check(`${name}: しばりを言う`, await bind.count() === 1 && flat(await bind.evaluate(x => { const c = x.cloneNode(true); c.querySelectorAll('rt').forEach(r => r.remove()); return c.textContent; })).includes(flat(want)), await p.page.locator('.adv-play-intro').allTextContents());
+    if (await bind.count()) {
+      await p.page.waitForTimeout(1900);
+      const box = await bind.boundingBox();
+      check(`${name}: 画面の中に入る`, box.x >= 0 && box.x + box.width <= PHONE.width && box.y + box.height <= PHONE.height, box);
+      if (shotDir) await shot(p, path.join(shotDir, `entrance-${land}-${stage + 1}.png`));
+      check(`${name}: 読み上げでも言う`, flat(await heard(p)).includes(flat(want)), await heard(p));
+    }
+    noError(p, name);
+    await p.close();
+  }
+
   /* 森: ボタンに選択を置いて Enter を押し続けても、1手しか入らない */
   {
     const { run } = clearForest(7), { q } = run, p = await place(run);

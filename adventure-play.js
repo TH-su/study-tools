@@ -1099,6 +1099,12 @@
       if (tally.ended) finishUp(); else { ask(true); teachOnce(); }
     }
 
+    // その面の、いちばん新しい しばりの1行（裏だけ）。「つぎの ステージ」で進むと、始める前の窓を通らない
+    function newBind() {
+      const { binds, maxShown } = C.stageRule({ mode, land: params.land, stage: params.stage });
+      return binds ? last(A.bindLines(binds, maxShown === 0)) : null;
+    }
+
     /* ---- ボスと番人・ハードと鬼ハードの登場 ---- */
     function entranceWords() {
       const { total, needFirst, shields, lives } = C.runSummary(run), stage = stageName(params.stage);
@@ -1106,19 +1112,20 @@
       if (mode === 'oni') return { kicker: `鬼ハード ${stage}`, name: '鬼', line: `いのちは ${lives}こ。${total}問 ぜんぶ ときぬけ！` };
       if (mode === 'kami') return { kicker: `神ハード ${stage}`, name: K.kamiStage(params.stage).name, line: `いのちは ${lives}こ。${total}問 ぜんぶ つくりきれ！` };
       const boss = `まもりは ${shields}まい。${total}問中 ${needFirst}問 いっぱつで かてる`;
-      if (isTier(mode)) return { kicker: `${landName(run.land)} ${A.tiers[mode]}`, name: isBoss(run) ? chiefName() : stage, line: isBoss(run) ? boss : `${total}問中 ${needFirst}問 いっぱつで クリア` };
+      if (isTier(mode)) return { kicker: `${landName(run.land)} ${A.tiers[mode]}`, name: isBoss(run) ? chiefName() : stage, line: isBoss(run) ? boss : `${total}問中 ${needFirst}問 いっぱつで クリア`, bind: newBind() };
       return { kicker: `${landName(run.land)}の ボス`, name: chiefName(), line: boss };
     }
     function entrance() {
-      const land = guard ? 'guard' : run.land, { kicker, name, line } = entranceWords();
+      const land = guard ? 'guard' : run.land, { kicker, name, line, bind } = entranceWords();
       A.say(`${kicker}、${name}が あらわれた！ ${line}`);
+      if (bind) A.after(200, () => A.say(`${kicker}、${name}が あらわれた！ ${line}。${bind}`));   // 画面を開いた直後の読み上げは、殻が言う画面の名前に替わるので、その後に言う
       if (calm()) { teachOnce(); return; }
       phase = 'intro';
       clipSparks(null);
       const band = h('div', { class: 'adv-play-intro-band' }, h('span', {}, rt(kicker)), h('b', {}, rt(name)));
-      const comer = beast ? art(beast('idle')) : chiefArt('idle'), rule = h('p', {}, rt(line));
+      const comer = beast ? art(beast('idle')) : chiefArt('idle'), rule = h('p', {}, rt(line)), extra = bind ? h('p', { class: 'adv-play-intro-bind' }, rt(bind)) : null;
       comer.classList.add('adv-play-intro-boss');
-      const box2 = h('div', { class: 'adv-play-intro', 'data-land': land, 'data-tier': isTier(mode) ? mode : null, onclick: () => finish() }, comer, band, rule);
+      const box2 = h('div', { class: 'adv-play-intro', 'data-land': land, 'data-tier': isTier(mode) ? mode : null, onclick: () => finish() }, comer, band, rule, extra);
       let over = false;
       const finish = () => {
         if (over) return;
@@ -1138,6 +1145,7 @@
         : [{ transform: 'translateY(-90vh) scale(1.2)' }, { transform: 'translateY(0) scale(1.24,.72)', offset: 0.6 }, { transform: 'scale(.94,1.08)', offset: 0.8 }, { transform: 'none' }], { duration: 760, delay: 420 });
       move(band, [{ transform: 'translateX(-110vw) skewX(-8deg)' }, { transform: 'translateX(12px) skewX(-8deg)', offset: 0.8 }, { transform: 'skewX(-8deg)' }], { duration: 480, delay: 950 });
       move(rule, RISE, { delay: 1350 });
+      if (extra) move(extra, RISE, { delay: 1500 });
       A.after(880, () => {
         if (over) return;
         A.sfx('boss');
@@ -1147,7 +1155,7 @@
       if (mode === 'oni') roar(box2, comer, rule, () => over);
       if (mode === 'kami') halo(box2, comer, () => over);
       if (isTier(mode) && !withLives) A.after(1450, () => { if (!over) { A.sfx('kira'); burstAt(band, 'star', { count: 26, power: 1.5 }); } });
-      A.after(3400, finish);
+      A.after(bind ? 5200 : 3400, finish);   // しばりの1行を読む分、長く見せる
     }
     // 神は、下りた後に 後光が広がり、素数の玉が まわりを ひとまわりして 空へ のぼる
     function halo(stage, comer, over) {
