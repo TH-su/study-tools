@@ -142,21 +142,22 @@
 
   // 対戦の上の強さ（鬼・神・絶対神）の記録の1行。神は、鬼に1度勝つまで出さない（見せる物が無い）
   const SPEED_NAMES = { oni: '鬼', kami: '神', zettai: '絶対神' };
+  // open は、その強さが開いていて、相手そのものも開いている（いま選べる）時だけ true
   function speedLine(strength, list) {
     const name = `素数スピードの「${SPEED_NAMES[strength]}」は、`, open = list.filter(r => r.open).length, sum = key => list.reduce((n, r) => n + r[key], 0), played = sum('wins') + sum('losses');
     return !open && !played ? `${name}まだ開いていません。` : !played ? `${name}まだ対戦していません（いま選べる相手 ${open}人）。` : `${name}${played}回対戦して${sum('wins')}回勝ちました（勝った相手 ${list.filter(r => r.wins > 0).length}人・いま選べる相手 ${open}人）。`;
   }
-  const speedLines = tiers => Object.entries(root.ADV_STATE.SPEED_TIERS).filter(([strength, { key }]) => tiers[key] && (strength === 'oni' || tiers[key].some(r => r.open || r.wins + r.losses))).map(([strength, { key }]) => h('p', {}, speedLine(strength, tiers[key])));
+  const speedLines = ({ tiers, rivalsOpen }) => Object.entries(root.ADV_STATE.SPEED_TIERS).filter(([strength, { key }]) => tiers[key] && (strength === 'oni' || tiers[key].some(r => r.open || r.wins + r.losses))).map(([strength, { key }]) => h('p', {}, speedLine(strength, tiers[key].map((r, i) => ({ ...r, open: r.open && rivalsOpen[i] })))));
 
   // ハード・鬼ハード・対戦の上の強さの記録。終えた回数は、届かなかった回も数える
-  function hardStats({ tiers }) {
+  function hardStats({ tiers, rivalsOpen }) {
     const row = (name, l, t) => [[name + ' ', h('span', { class: 'adv-chunk' }, landName(l))], ...(t.open || t.plays ? [`${t.plays}回`, `${t.cleared}/${root.ADV_CORE.RULES.STAGES}`, `${t.stars}/${t.starsMax}`] : ['—', '—', '—'])];
     return h('section', {},
       h('h2', {}, 'ハードと鬼ハードの記録'),
       table('ハードと鬼ハードの、終えた回数・クリアしたステージ・★', ['遊び方', '終えた回数', 'クリア', '★'],
         [...LANDS.map(l => row('ハード', l, tiers.ura[l])), row('鬼ハード', 'pf', tiers.oni.pf), row('神ハード', 'pf', tiers.kami.pf)], 'adv-tbl--hard'),
       h('p', { class: 'adv-note' }, '「—」は、まだ開いていない遊び方です。'),
-      speedLines(tiers));
+      speedLines({ tiers, rivalsOpen }));
   }
   function hardRules() {
     const { stageRule, RULES } = root.ADV_CORE, { URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT } = root.ADV_STATE;

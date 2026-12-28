@@ -660,6 +660,28 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     await checkPage(p, 'おうちの方へ 神・絶対神の記録');
     await p.close();
   }
+  /* 「いま選べる相手」は、相手そのものが とじている分を数えない（神で勝った記録だけが、とじている4人目にある）。鬼・神・絶対神で同じ数え方 */
+  {
+    let s = record();
+    [[0, 'oni', true], [3, 'kami', true], [0, 'kami', true]].forEach(([rival, strength, won], i) => { s = STATE.applyEvent(s, { type: 'speedEnd', eid: 'shut' + i, mode: 'vs', rival, strength, shards: 10, won, stars: 0, ms: 1000 }, now).state; });
+    const { tiers, rivalsOpen } = STATE.summary(s, now);
+    const p = await start(s);
+    await go(p, 'parent');
+    const lines = (await p.page.locator('.adv-parent').textContent()).match(/素数スピードの「[^」]*」は、[^。]*。/g) || [];
+    check('おうちの方へ: いま選べる相手に、とじている相手を数えない', rivalsOpen[3] === false && tiers.speedKami[3].open && tiers.speedZettai[3].open && lines.slice(0, 3).join() === [
+      '素数スピードの「鬼」は、1回対戦して1回勝ちました（勝った相手 1人・いま選べる相手 1人）。', '素数スピードの「神」は、2回対戦して2回勝ちました（勝った相手 2人・いま選べる相手 1人）。', '素数スピードの「絶対神」は、まだ対戦していません（いま選べる相手 1人）。'].join(), lines);
+    await p.close();
+  }
+  /* 鬼の「いま選べる相手」は、ふつうに進んだ記録では、ふつうの強さで勝った相手の数と同じ */
+  for (const beaten of [1, 2, 8]) {
+    let s = record({ speed: { rivals: {}, soloBest: {} } });
+    for (let i = 0; i < beaten; i++) s = STATE.applyEvent(s, { type: 'speedEnd', eid: 'step' + i, mode: 'vs', rival: i, strength: 'normal', shards: 10, won: true, stars: 1, ms: 1000 }, now).state;
+    const p = await start(s);
+    await go(p, 'parent');
+    const text = await p.page.locator('.adv-parent').textContent();
+    check(`おうちの方へ: ${beaten}人に勝った記録の、鬼の いま選べる相手`, text.includes(`「鬼」は、まだ対戦していません（いま選べる相手 ${beaten}人）`), text.match(/素数スピードの「.{0,60}/g));
+    await p.close();
+  }
   /* 対戦の鬼が開いただけで、まだ対戦していない時の文・表の見出しが途中で折れない */
   for (const width of [320, 375]) {
     const s = STATE.applyEvent(record(), { type: 'speedEnd', eid: 'won', mode: 'vs', rival: 0, strength: 'hard', shards: 10, won: true, stars: 1, ms: 1000 }, now).state;

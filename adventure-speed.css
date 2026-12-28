@@ -331,6 +331,7 @@ html:not([data-keys]) .adv-sp-key::after, html:not([data-keys]) .adv-sp-declare 
 .adv-sp-show sup { font-size: max(.58em, 15px); line-height: 0; vertical-align: .6em; }   /* 2 が読めないと、式の意味が変わる */
 .adv-sp-end-list .adv-sp-show { font-size: 1.2em; }
 .adv-sp-line .adv-sp-show sup { font-size: max(.7em, 12px); }
+.adv-book-lines .adv-sp-show sup, .adv-sp-end-list .adv-sp-show sup { font-size: max(.58em, 12px); }   /* 文の中では、大きい式と同じ割合。15px だと本文と同じ大きさに見える */
 .adv-sp-op { display: inline-block; width: 1em; text-align: center; }
 .adv-sp-truth { font-weight: 700; line-height: 1.3; white-space: normal; }
 .adv-sp-line .adv-sp-truth { font-size: min(1em, calc((100vw - 32px) / var(--adv-digits))); }   /* 対戦の間は、長くても2段まで。--adv-digits は2段に分けた時の長い方の幅（em） */

@@ -251,6 +251,7 @@ test('書: 相手に出る種類の行だけがあり、例の値も、文の中
     assert.deepEqual(book.map(b => b.kind).sort(), KINDS_OF[rival]);
     for (const { kind, title, lines, examples } of book) {
       assert.ok(title && lines.length >= 2 && lines.length <= 3 && examples.length, kind);
+      for (const line of lines) assert.match(line, /^[0-9ab ×＋−²()＝、。\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]+$/u, `画面（BOOK_SUM と OP_WORDS）が知らない記号: ${line}`);
       for (const x of examples) {
         const text = SPEED.speedShowText(x.show);
         assert.deepEqual([valueOf(text), LOOKS[kind].test(text), lines.join().includes(text)], [x.n, true, true], text);

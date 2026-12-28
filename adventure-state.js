@@ -61,7 +61,7 @@
 //   {type:'unlock',what:'speed'|'trial'|'tower'|'solo'|'rival'|'stage',land,stage,rival}
 //   ハード・鬼: {type:'stars',tier:'ura'|'oni',land,stage,stars,best}
 //     {type:'unlock',what:'ura',land}（ふつうのステージのクリアで、ハードが開いた時）{…,what:'uraStage'|'oniStage',land,stage}（つぎのステージ）{…,what:'oni',land:'pf'}（鬼が開いた時）{…,what:'speedOni',rival}（その相手への初勝利で）
-//     鬼の初勝利の {…,what:'speedKami',rival} と、神の初勝利の {…,what:'speedZettai',rival} は、画面が名前を知るまで出さない（SPEED_TOLD に足すと出る）
+//     鬼の初勝利の {…,what:'speedKami',rival} と、神の初勝利の {…,what:'speedZettai',rival} は、画面が名前を知るまで出さない（SPEED_TOLD に足すと出る）。その強さが もう開いていた時（自分の勝ち負けの記録がある時）は、知らせは出ない
 //     神: {type:'stars',tier:'kami',…} {type:'unlock',what:'kami',land:'pf'}（鬼ハードのクリアで、神が開いた時）{…,what:'kamiStage',land,stage}。神を足す前に鬼をもうクリアしていた記録では、開いていても知らせは出ない
 //     ちからだめしで飛びこしてハードが開いた時は、開いていても知らせは出さない
 //
@@ -80,7 +80,7 @@
 //   こういう「ある時だけの項目」は、下の TIER_EXTRAS の表に1行ずつ書く。作る・読む・控える・戻す・クラウドから取り込む所は、全部この表を読む（store・sync も）
 // tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（表 SPEED_TIERS に無い強さは、開いていない・0勝0敗。speedOniOf(state, i) は鬼の分）
 // tierOpen(state, tier, land) → どのステージまで開いているか（0 は閉じている）。記録に持たず、そのつど決める: クリアした最大の番号＋1。まだ無ければ、
-//   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先をクリアしていれば 1。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く
+//   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先をクリアしていれば 1。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く。神・絶対神は、自分の勝ち負けの記録があれば、それだけでも開いている
 // keepTiers(incoming, mine) → 前の版の窓が tiers を捨てて保存した物（incoming）に、同じ記録で経験値が同じか多い時だけ mine の tiers を写して返す。tiers はあって「ある時だけの項目」が無い時は、同じ条件で、無い項目だけを写す。ほかは incoming のまま
 // restoreTiers(state, [記録か null…]) → 残っている物から、tiers ごと → 「ある時だけの項目」を1つずつ、の順で戻した物。戻す物が無ければ state のまま（store が使う）
 // carryTiers(state, mine, shape, deps?) → 形の番号 shape の版が書いたクラウドの記録に、その版が知らない「ある時だけの項目」だけを、この端末の mine から載せた物。載せる物が無ければ state のまま（sync が、聞かずに取り込む時だけ使う）
@@ -748,7 +748,7 @@
       const won = ev.won === true;
       if (own(SPEED_TIERS, ev.strength)) return endSpeedTier(c, ev, won, xpOf);
       const rival = own(s.speed.rivals, ev.rival) || (s.speed.rivals[ev.rival] = { wins: 0, losses: 0, stars: 0 });
-      const firstWin = won && rival.wins === 0;
+      const firstWin = won && rival.wins === 0, locked = lockedAfter(s, null, ev.rival);
       endPlay(c, ev);
       giveXp(c, boosted(c, xpOf({ rival: ev.rival, won, firstWin, replayHalf: rival.stars === 3 })));
       if (won) {
@@ -757,7 +757,7 @@
         if (STRENGTHS.indexOf(ev.strength) > STRENGTHS.indexOf(rival.beat)) rival.beat = ev.strength;
       } else rival.losses += 1;
       if (firstWin && ev.rival + 1 < RIVAL_COUNT) rewards.push({ type: 'unlock', what: 'rival', rival: ev.rival + 1 });
-      if (firstWin) tellSpeedTier(c, null, ev.rival);
+      tellSpeedTier(c, locked, ev.rival);
       countStreak(c);
       if (won) questAdd(c, 'speed1');
       return true;
@@ -905,19 +905,20 @@
   // 対戦の上の強さ（鬼・神・絶対神）の終わり
   function endSpeedTier(c, ev, won, xpOf) {
     const { rival, strength } = ev, { key, halfWins } = SPEED_TIERS[strength];
-    const list = tierIn(c, key), rec = own(list, rival) || (list[rival] = { wins: 0, losses: 0 }), firstWin = won && rec.wins === 0;
+    const list = tierIn(c, key), rec = own(list, rival) || (list[rival] = { wins: 0, losses: 0 }), firstWin = won && rec.wins === 0, locked = lockedAfter(c.s, strength, rival);
     endPlay(c, ev, true);
     giveXp(c, boosted(c, xpOf({ rival, won, firstWin, replayHalf: rec.wins >= halfWins, strength })));
     if (won) rec.wins += 1; else rec.losses += 1;
-    if (firstWin) tellSpeedTier(c, strength, rival);
+    tellSpeedTier(c, locked, rival);
     countStreak(c);
     if (won) questAdd(c, 'speed1');
     return true;
   }
 
-  // 強さ from（null はふつう）で初めて勝ち、その次の強さが開いた知らせ
-  function tellSpeedTier(c, from, rival) {
-    for (const { key, after } of Object.values(SPEED_TIERS)) if (after === from && SPEED_TOLD.includes(key)) c.rewards.push({ type: 'unlock', what: key, rival });
+  // 強さ from（null はふつう）の次の強さのうち、その相手では まだ閉じている物。勝ち負けを足す前に取っておき、足した後に開いていれば知らせる
+  const lockedAfter = (state, from, rival) => Object.keys(SPEED_TIERS).filter(k => SPEED_TIERS[k].after === from && !speedTierOf(state, k, rival).open);
+  function tellSpeedTier(c, locked, rival) {
+    for (const k of locked) if (speedTierOf(c.s, k, rival).open && SPEED_TOLD.includes(SPEED_TIERS[k].key)) c.rewards.push({ type: 'unlock', what: SPEED_TIERS[k].key, rival });
   }
 
   // ハード・鬼・神の記録を読む口。tiers や kami の無い記録では、まだ何もしていない値を返す
@@ -946,7 +947,7 @@
   function speedTierOf(state, strength, i) {
     if (!own(SPEED_TIERS, strength)) return { open: false, wins: 0, losses: 0 };
     const { after } = SPEED_TIERS[strength], before = duelsOf(state, after, i), rec = duelsOf(state, strength, i);
-    // 神・絶対神は、もう対戦した記録があれば開いたまま。古い版のクラウドの記録を選ぶと、1つ前の強さの勝ちだけが無い記録になる
+    // 神・絶対神は、もう対戦した記録があれば開いたまま。古い版が書いたクラウドの記録を聞かずに取り込むと（carryTiers）、1つ前の強さの勝ちだけが無い記録になる
     const played = after !== null && Boolean(rec) && rec.wins + rec.losses > 0;
     return { open: played || Boolean(before && before.wins > 0), wins: rec ? rec.wins : 0, losses: rec ? rec.losses : 0 };
   }

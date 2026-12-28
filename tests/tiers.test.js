@@ -100,9 +100,9 @@ test('記録: 開く条件は、鬼＝ふつうで1勝・神＝鬼で1勝・絶�
   assert.deepEqual([again.fixed, JSON.stringify(again.state)], [[], JSON.stringify(s)]);
 });
 
-test('記録: 自分に勝ち・負けの記録がある神・絶対神は、1つ前の強さに勝った記録が無くても開いている（古い版のクラウドの記録を選んだ後）', () => {
+test('記録: 自分に勝ち・負けの記録がある神・絶対神は、1つ前の強さに勝った記録が無くても開いている（古い版が書いたクラウドの記録を、聞かずに取り込んだ後）', () => {
   const opens = s => ['kami', 'zettai'].map(k => STATE.speedTierOf(s, k, 0).open), before = run(fresh(), [duel('hard')]);
-  // 神・絶対神を知らない版（形の番号 2）が書いた記録を選ぶと、この端末の神・絶対神の記録だけが移る。鬼の勝ちは、選んだ記録の方に無い
+  // 神・絶対神を知らない版（形の番号 2）が書いた記録を聞かずに取り込むと、この端末の神・絶対神の記録だけが移る。鬼の勝ちは、取り込んだ記録の方に無い（保護者が選んだ時は、選んだ記録のまま）
   for (const [events, want] of [[['oni', 'kami'], [true, true]], [['oni', 'kami', 'zettai'], [true, true]], [['oni'], [false, false]]]) {
     const own = run(before, events.map(k => duel(k))), carried = STATE.carryTiers(viaJson(before), own, 2), s = carried.state || carried;
     assert.equal(STATE.speedTierOf(s, 'oni', 0).wins, 0);
@@ -160,6 +160,25 @@ test('記録: 神・絶対神の経験値は、初勝利と「3回勝った後�
     const quests = { ...start.days[T0].quests, ids: ['speed1', 'stage2', 'star3'], prog: {}, done: [], all: false }, day = { ...start.days[T0], quests };
     assert.deepEqual(apply({ ...start, days: { [T0]: day } }, duel(strength), deps).state.days[T0].quests.done, ['speed1']);
   }
+});
+
+test('記録: もう開いている神・絶対神は、1つ前の強さに初めて勝っても「ひらいた」と知らせない。閉じていた時は、今までどおり1回だけ知らせる', () => {
+  const told = r => r.rewards.filter(x => x.type === 'unlock' && /^speed(Oni|Kami|Zettai)$/.test(x.what)).map(x => `${x.what} ${x.rival}`);
+  const winning = (s, strength, times = 1) => { const all = []; for (let i = 0; i < times; i++) { const r = apply(s, duel(strength)); all.push(...told(r)); s = r.state; } return all; };
+  const before = run(fresh(), [duel('hard')]);
+  // 古い版が書いたクラウドの記録を、聞かずに取り込んだ後: 鬼の勝ちが無く、神・絶対神の記録はある
+  const carried = STATE.carryTiers(viaJson(before), run(before, [duel('oni'), duel('kami'), duel('zettai')]), 2);
+  assert.deepEqual([STATE.speedTierOf(carried, 'oni', 0).wins, STATE.speedTierOf(carried, 'kami', 0).open], [0, true]);
+  assert.deepEqual(winning(carried, 'oni', 2), []);
+  assert.deepEqual(winning(run(before, [lose('kami')]), 'oni'), []);   // 負けの記録だけでも、もう開いている
+  assert.deepEqual(winning(run(before, [lose('zettai')]), 'kami'), []);
+  assert.deepEqual(winning(run(before, [lose('zettai')]), 'oni'), ['speedKami 0']);   // 開いているのは絶対神だけ。神は、ここで開く
+  // ふつうの順
+  assert.deepEqual(winning(fresh(), 'normal', 2), ['speedOni 0']);
+  assert.deepEqual(winning(before, 'oni', 2), ['speedKami 0']);
+  assert.deepEqual(winning(run(before, [lose('oni')]), 'oni', 2), ['speedKami 0']);
+  assert.deepEqual(winning(run(before, [duel('oni'), lose('kami')]), 'kami', 2), ['speedZettai 0']);
+  assert.deepEqual(told(apply(run(before, [lose('kami')]), duel('oni', { rival: 1 }))), ['speedKami 1']);   // 別の相手の記録は見ない
 });
 
 test('記録: 画面が名前を知らない間は、神・絶対神の開いた知らせを出さない（出すと、その回の演出が全部消える）', () => {

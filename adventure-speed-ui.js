@@ -103,7 +103,9 @@
     const words = text.includes('²') ? [...text].map(ch => (ch === '²' ? 'の 2じょう' : OP_WORDS[ch] ? ` ${OP_WORDS[ch]} ` : ch)).join('') : null;
     return h('span', { class: 'adv-sp-show', ...(words && { role: 'img', 'aria-label': words }) }, nodes);
   }
-  const bookLine = text => text.split(BOOK_SUM).map((t, i) => (i % 2 ? bookSum(t) : t && A.rt(t)));
+  const bookWords = text => text.split(BOOK_SUM).map((t, i) => (i % 2 ? bookSum(t) : t && A.rt(t)));
+  // 「、」の後の「55 ＝ 5×11」は、まるごと次の行へ送る。1行に入らない幅の時だけ、中の ＝ の前で折れる。すぐ後ろの「、」も入れる（外に出すと、行の頭に来る）
+  const bookLine = text => text.match(/[^、]+、?/g).map((t, i) => (i && /^\d+ ＝ [\d×]+、?$/.test(t) ? h('span', { class: 'adv-sp-chunk' }, bookWords(t)) : bookWords(t)));
 
   const starRow = n => h('span', { class: 'adv-sp-stars', role: 'img', 'aria-label': `ほし ${n}こ` }, [1, 2, 3].map(i => A.art(ART.star(i <= n))));
 
@@ -165,10 +167,12 @@
     });
   }
   // 出る式の全部を作るのに時間がかかる（後ろの相手で 0.05秒ほど）ので、強さを選んだ時に先に作っておく
-  // 始めるのは、えらんだ相手の のび上がる動きが終わってから（先に始めると、動きが止まって見える）
+  // 始めるのは、えらんだ相手の のび上がる動きが終わってから（先に始めると、動きが止まって見える）。動きを減らす端末では、待つ動きが無いので すぐ
+  // 待ちは、最後に えらんだ分の1つだけ。強さ・相手をえらび直した時は stopWarmUp で取り消す（残すと、後の動きの途中で始まる）
   const warmed = new Set();
+  let stopWarmUp = () => {};
   function warmUp(rival) {
-    A.after(ROAR_MS + 60, () => {
+    stopWarmUp = A.after(moving() ? ROAR_MS + 60 : 30, () => {
       if (warmed.has(rival)) return;
       warmed.add(rival);
       S.speedFormulas(rival);
@@ -245,6 +249,7 @@
         missLine.textContent = missRule(key);
         record.replaceChildren(...recordLine(i, key));
         book.hidden = !formula;
+        stopWarmUp();
         if (formula) warmUp(i);
       }
       // 上の強さを選んだ時は、相手が大きく のび上がり、鬼なら炎、神なら星が上がる
@@ -283,6 +288,7 @@
       ].filter(Boolean);
     }
     function choose(i, byHand) {
+      stopWarmUp();   // とじている相手には 強さのボタンが無いので、ここでも取り消す
       at = i;
       strength = 'easy';   // 前の相手で えらんだ強さを残さない。開いている相手なら、この後 おすすめの強さになる
       if (usable(i)) lastPick = i;
