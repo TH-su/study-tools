@@ -102,15 +102,15 @@ function solveByRate(run, p, rng) {
   for (; left > 0; left--, miss++) if (rng() < p || (guess && rng() < 1 / (guess - miss))) return CORE.runAnswer(run, { solvedBy: miss ? 'retry' : 'first' });
   return CORE.runAnswer(run, { solvedBy: 'shown' });
 }
-export function landRate(mode, land, stage, p, seedAs = mode) {
+export function landRate(mode, land, stage, p, seedAs = mode, runs = RUNS) {
   const rng = CORE.makeRng(stage * 100 + Math.round(p * 100) + land.charCodeAt(0) * 7 + seedAs.length);
   let cleared = 0;
-  for (let i = 0; i < RUNS; i++) {
+  for (let i = 0; i < runs; i++) {
     let run = CORE.startRun({ mode, land, stage });
     while (!CORE.runSummary(run).done) run = solveByRate(CORE.runNextQuestion(run, rng, { kotowaza: KOTOWAZA }), p, rng);
     if (CORE.runSummary(run).cleared) cleared++;
   }
-  return cleared / RUNS;
+  return cleared / runs;
 }
 function lands() {
   const rates = [0.70, 0.85, 0.95, 1], rows = [];
@@ -122,7 +122,7 @@ function lands() {
     rows.push([CORE.LAND_NAMES[land], stageName(stage), ...cells]);
   }
   table(`峠・分配・里のクリア率（1ます ${RUNS}回）`, ['国', 'ステージ', ...rates.flatMap(p => [`${p.toFixed(2)} ふつう`, `${p.toFixed(2)} ハード`])], rows);
-  // 裏。1〜6面はヒントが無いだけなので、この遊び手には同じ難しさ（同じ種なら同じ率）。7面とボスは、チャンスが1回
+  // 裏。1〜6面はヒントが無いだけなので、この遊び手には同じ難しさ（同じ種なら同じ率）。7面とボスは、チャンスが1回で、1問も落とせない（1問でも落としてよいと、解き方を見られないハードより易しくなる）
   const lap = [];
   for (const land of ['mul', 'dl', 'kj']) for (const stage of STAGES) {
     lap.push([CORE.LAND_NAMES[land], stageName(stage), ...rates.flatMap(p => {

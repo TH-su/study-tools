@@ -213,15 +213,17 @@ function play(params, outcomes, seed = 7) {
   return run;
 }
 
-test('決まり: 数の範囲・問題数・要る「いっぱつ」はハードと同じ。しばりは面ごとの表どおり。1〜6面のクリアの線はハードと同じ', () => {
+const SPARE = { pf: { 7: 2, 8: 1 }, mul: { 7: 0, 8: 0 }, dl: { 7: 0, 8: 0 }, kj: { 7: 0, 8: 0 } };   // 7面とボスで、落としてよい数
+test('決まり: 数の範囲・問題数はハードと同じ。しばりと、7面・ボスで落としてよい数は表どおり。1〜6面のクリアの線はハードと同じ', () => {
   const want = land => STAGES.map(stage => (land !== 'pf' ? (stage < 7 ? 'nohint' : 'nohint+once') : stage < 4 ? 'blind' : stage < 7 ? 'blind+nolist' : 'blind+nolist+once'));
   for (const land of LANDS) {
     assert.deepEqual(STAGES.map(stage => bindsOf(land, stage)), want(land), land);
     for (const stage of STAGES) for (const level of [1, 10, 45]) {
-      const { binds, maxShown, shields, ...lap } = rule('lap2', land, stage, level), { maxShown: hardShown, shields: hardShields, ...hard } = rule('ura', land, stage, level);
+      const { binds, needFirst, maxShown, shields, ...lap } = rule('lap2', land, stage, level), { needFirst: hardNeed, maxShown: hardShown, shields: hardShields, ...hard } = rule('ura', land, stage, level);
       assert.deepEqual(lap, hard, land + stage);
-      // 7面と8面は、要る数に届く間だけ落としてよい。ボスのまもりは、相棒のちから（レベル）で変わらない
-      assert.deepEqual([maxShown, shields], stage < 7 ? [hardShown, hardShields] : [hard.total - hard.needFirst, stage === 8 ? 2 : null], land + stage);
+      // 7面と8面は、画面に出す「要る いっぱつ」と落としてよい数を足すと、問題数になる。ボスのまもりは、相棒のちから（レベル）で変わらない
+      const spare = stage < 7 ? null : SPARE[land][stage];
+      assert.deepEqual([needFirst, maxShown, shields], stage < 7 ? [hardNeed, hardShown, hardShields] : [hard.total - spare, spare, stage === 8 ? spare + 1 : null], land + stage);
     }
   }
   assert.equal('binds' in rule('ura', 'pf', 8), false, 'しばりの無い遊び方には、項目が無い');
@@ -271,9 +273,9 @@ test('チャンス1回: 1回まちがえたら、その問は落とす。正し�
   for (const land of ['mul', 'dl', 'kj']) assert.deepEqual([CORE.missLimit(start(land, 6)), CORE.missLimit(start(land, 7)), CORE.missLimit(start(land, 8))], [2, 1, 1], land);
 });
 
-test('7面と8面: 1問落としてもクリア（★2）・2問目で届かなくなったら、そこで終わる。レベル1と10で同じ。全部いっぱつなら★3', () => {
+test('7面と8面: 落としてよい数までならクリア（★2）・こえたら、そこで終わる（森のほかは1問目で）。レベル1と10で同じ。全部いっぱつなら★3', () => {
   for (const land of LANDS) for (const stage of [7, 8]) for (const level of [1, 10]) {
-    const params = { mode: 'lap2', land, stage, level }, { total, needFirst, maxShown } = rule('lap2', land, stage, level), spare = total - needFirst, where = land + stage + level;
+    const params = { mode: 'lap2', land, stage, level }, { total, maxShown } = rule('lap2', land, stage, level), spare = SPARE[land][stage], where = land + stage + level;
     const result = drops => { const s = CORE.runSummary(play(params, [...Array(drops).fill('shown'), ...Array(total - drops).fill('first')])); return [s.done, s.cleared, s.stars, s.answered]; };
     assert.equal(maxShown, spare, where);
     assert.deepEqual(result(0), [true, true, 3, total], where);
@@ -302,7 +304,7 @@ test('2か所の決まり: 図鑑・札・リベンジに入れるかは、core 
   }
 });
 
-test('難しさ: 森は、完ぺきな遊び手なら必ずクリアでき、じょうずな遊び手には どの面もハードより易しくない。峠・分配・里の1〜6面は、同じ種ならハードと同じ率', async t => {
+test('難しさ: 森は、完ぺきな遊び手なら必ずクリアでき、じょうずな遊び手には どの面もハードより易しくない。峠・分配・里の1〜6面は、同じ種ならハードと同じ率で、7面とボスはハードより易しくない', async t => {
   const { forestRate, landRate, FORGET } = await import('./hard-rates.mjs');
   assert.ok(FORGET > 0);
   for (let stage = 1; stage <= 8; stage++) {
@@ -311,5 +313,15 @@ test('難しさ: 森は、完ぺきな遊び手なら必ずクリアでき、じ
     assert.ok(lap <= hard, `森 ${stage}面`);
     assert.equal(forestRate('lap2', stage, '完ぺき', 60, 'ura'), 1);
   }
-  for (const land of ['mul', 'dl', 'kj']) for (const stage of [1, 6]) assert.equal(landRate('lap2', land, stage, 0.85, 'ura'), landRate('ura', land, stage, 0.85), `${land} ${stage}面`);
+  for (const land of ['mul', 'dl', 'kj']) {
+    for (const stage of [1, 6]) assert.equal(landRate('lap2', land, stage, 0.85, 'ura'), landRate('ura', land, stage, 0.85), `${land} ${stage}面`);
+    for (const stage of [7, 8]) {
+      for (const p of [0.70, 0.85, 0.95]) {
+        const lap = landRate('lap2', land, stage, p, 'ura', 500), hard = landRate('ura', land, stage, p, 'ura', 500);
+        t.diagnostic(`${land} ${stage}面 いっぱつ率${p}: ハード ${(hard * 100).toFixed(1)}%・裏 ${(lap * 100).toFixed(1)}%`);
+        assert.ok(lap <= hard, `${land} ${stage}面 いっぱつ率${p}: ハード ${hard}・裏 ${lap}`);
+      }
+      assert.equal(landRate('lap2', land, stage, 1, 'ura', 60), 1);
+    }
+  }
 });

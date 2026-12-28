@@ -172,7 +172,9 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
       const text = await p.page.locator('dialog').innerText(), rule = CORE.stageRule({ mode: MODE, land, stage, level: xp ? 10 : 1 }), b = rule.binds, name = `窓 ${land} ${stage}面 ${xp ? 'レベル10' : 'レベル1'}`;
       check(`${name}: 題と、問題数・いっぱつの数`, text.includes(NAME) && text.includes(`${rule.total}問中 ${rule.needFirst}問 いっぱつ`), text);
       check(`${name}: しばりの文`, /わった あとの/.test(text) === Boolean(b.blind) && /えらんだ 素数も 見えないよ/.test(text) === Boolean(b.nolist) && /ヒントは 出ないよ/.test(text) === Boolean(b.nohint) && /チャンスは 1回/.test(text) === Boolean(b.once), text);
-      if (stage === 7) check(`${name}: まちがえてよい数`, text.includes(`まちがえて いいのは ${rule.total - rule.needFirst}問まで`), text);
+      const none = Boolean(b.once) && land !== 'pf';   // 1問も落とせない面
+      check(`${name}: 1問でも落としたら終わる面だけ、そう言う`, /1問でも まちがえたら、そこで おしまい/.test(text) === none && (!none || !/つぎの 問題へ すすむよ|まちがえて いいのは/.test(text)), text);
+      if (stage === 7 && !none) check(`${name}: まちがえてよい数`, text.includes(`まちがえて いいのは ${rule.total - rule.needFirst}問まで`), text);
       if (stage === 8) check(`${name}: まもりの数`, text.includes(`まもりは ${rule.total - rule.needFirst + 1}まい。1回 まちがえると`), text);
       await press(p, 'とじる');
     }
@@ -295,7 +297,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     noError(p, '二度押し');
     await p.close();
   }
-  for (const [land, stage] of [['pf', 7], ['mul', 7], ['mul', 8]]) for (const level of [1, 10]) {
+  for (const [land, stage] of [['pf', 7], ['pf', 8]]) for (const level of [1, 10]) {
     const name = `${land} ${stage}面 レベル${level} 1問落とす`, p = await place(draw(newRun(land, stage, level), 21), { storage: saved({ xp: level > 1 ? CORE.totalForLevel(level) : 0, lap: { [land]: stage - 1 } }) });
     await slip(p);
     await waitPhase(p, 'after');
@@ -310,16 +312,24 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     noError(p, name);
     await p.close();
   }
-  {
-    const p = await place(draw(newRun('mul', 7), 31)), { maxShown } = CORE.runSummary(newRun('mul', 7));
+  for (const [land, stage] of [['pf', 7], ['mul', 7], ['mul', 8], ['dl', 7], ['dl', 8], ['kj', 7], ['kj', 8]]) {
+    const name = `${land} ${stage}面の終わり`, p = await place(draw(newRun(land, stage), 31), { width: 320, height: 568 }), { total, needFirst, maxShown } = CORE.runSummary(newRun(land, stage));
+    await press(p, 'あそびかた');
+    const how = await p.page.locator('dialog').innerText();
+    check(`${name}: あそびかたの文`, how.includes(`${total}問中 ${needFirst}問 いっぱつで`) && /1問でも まちがえたら、そこで おしまい/.test(how) === !maxShown && /つぎの 問題へ すすむよ/.test(how) === maxShown > 0, how);
+    await press(p, 'わかった');
+    await p.page.evaluate(() => document.activeElement.blur());   // 窓を閉じると「？」に戻るので、Enter で また開かないようにする
     for (let i = 0; i <= maxShown; i++) { if (i) { await onward(p); await waitPhase(p, 'ask'); } await slip(p); await waitPhase(p, 'after'); }
-    check('7面: 落としてよい数をこえたら、そこで終わる', await p.page.locator('.adv-play-acts .adv-btn--main').innerText() === 'けっかを 見る');
+    check(`${name}: 落としてよい数をこえたら、そこで終わる`, await p.page.locator('.adv-play-acts .adv-btn--main').innerText() === 'けっかを 見る');
+
     await onward(p);
     await waitPhase(p, 'result');
     const text = await p.page.locator('.adv-play-report').innerText();
-    check('7面: 終わりの文が、窓の文と合う', text.includes(`まちがえて いいのは ${maxShown}問まで`) && !/リベンジ/.test(text), text);
-    await checkPage(p, '7面の終わり');
-    noError(p, '7面の終わり');
+    check(`${name}: 終わりの文が、窓の文と合う`, (stage === 8 ? /にげていった/ : maxShown ? new RegExp(`まちがえて いいのは ${maxShown}問まで`) : /1問も まちがえなければ クリア/).test(text) && !/0問|リベンジ/.test(text), text);
+    await p.page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));   // 主ボタンは下に重なって止まる作り
+    await checkPage(p, name);
+    if (shotDir) await shot(p, path.join(shotDir, `end-${land}-${stage}.png`));
+    noError(p, name);
     await p.close();
   }
 
@@ -396,6 +406,8 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     const rows = await p.page.locator('.adv-tbl--hard tbody tr').evaluateAll(list => list.map(tr => [...tr.children].map(c => c.textContent).join(' '))), text = await p.page.locator('.adv-parent').textContent();
     check('おうちの方へ: 裏の行は、遊んだ国だけ', rows.filter(r => r.includes(NAME)).join() === `${NAME} 分配の塔 2回 2/8 4/24`, rows);
     check('おうちの方へ: 記録の題に裏が入る', await p.page.getByRole('heading', { name: 'ハード・鬼ハード・裏モードの記録' }).isVisible());
+    const rules = (await p.page.locator('.adv-parent').textContent()).replace(/\s/g, '');
+    check('おうちの方へ: 全部いっぱつが要る面を言う', rules.includes('かけ算の峠・分配の塔・ことわざの里のステージ7とボスだけは、1問でもまちがえると、そこで終わります'), rules.slice(rules.indexOf('「裏モード」は'), rules.indexOf('「裏モード」は') + 400));
     check('おうちの方へ: 裏の決まり', text.includes('ステージ4からは、選んだ素数も見えません') && text.includes('ステージ7とボスは、1問につき答えられるのは1回だけ') && !/undefined|NaN|null/.test(text));
     await checkPage(p, 'おうちの方へ');
     noError(p, 'おうちの方へ');

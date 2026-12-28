@@ -412,9 +412,9 @@
       return mode === 'trial' ? `${total}問とも いっぱつで ごうかく` : `${total}問中 ${needFirst}問 いっぱつで ${mode === 'tower' ? 'とおれる' : 'クリア'}`;
     };
     const chance = () => {
-      const { lives, livesLeft } = C.runSummary(run);
+      const { lives, livesLeft, maxShown } = C.runSummary(run);
       if (withLives) return `いのちは あと ${livesLeft}こ（はじめは ${lives}こ）。おてつき 1回で 1こ われて、なくなると おしまい`;
-      if (ui.q.once) return A.bindLines({ once: true })[0];
+      if (ui.q.once) return A.bindLines({ once: true }, maxShown === 0)[0];
       return `チャンスは ${C.MISS_LIMIT[ui.q.land]}回。 ${ui.q.nohint || ui.q.blind ? 'まちがえても ヒントは 出ないよ' : 'まちがえると ヒントが 出るよ'}`;
     };
     const howTo = () => A.ask({ ...(ui.q.kami ? kamiHow : landHow)(ui.q, chance(), goal()), ok: 'わかった', cancel: null }).then(holdAgain);
@@ -1206,7 +1206,7 @@
         if (sum.escaped) return ['ボスは にげていった', 'とき方は 見たね。もう一度 ちょうせんしよう'];
         const { first, shown } = sum.toGo, tier = A.tiers[mode], { binds } = C.stageRule({ mode, land: params.land, stage: params.stage });
         if (sum.cleared) return [boss ? `${tier}の ${LANDS[params.land].boss}に かった！` : `${tier} ${name} クリア！`, sum.stars === 3 ? `ぜんぶ いっぱつ！ ${tier}でも かんぺきだね` : 'むずかしい 問題を よく ときぬいたね'];
-        if (binds && binds.once) return ['もうすこし！', `まちがえて いいのは ${sum.maxShown}問まで。もういちど いこう！`];
+        if (binds && binds.once) return ['もうすこし！', `${sum.maxShown ? `まちがえて いいのは ${sum.maxShown}問まで` : '1問も まちがえなければ クリア'}。もういちど いこう！`];
         return ['もうすこし！', first > 0 ? `あと いっぱつ ${first}こで クリア！${shown ? ' とき方を 見ずに いこう' : ''}` : 'いっぱつは たりたよ！ とき方を 見ずに とけたら クリア'];
       },
       oni: () => {

@@ -35,7 +35,7 @@
 //     how は遊び方の一言: やさしい回「ヒントつきで ちょうせん」、ボスの前の練習「ステージ5で れんしゅう」、回り道（detour）「さきに 分配の塔 ステージ3で ちからを ためよう」
 //     （reason が 'stars' なら「分配の塔 ステージ3で ★を ふやそう」）、ふつうは ''
 // tiers                                        国の地図の遊び方の名前 {stage: 'ふつう', ura: 'ハード', oni: '鬼ハード'}。鍵は play の mode と同じ
-// bindLines(しばり) → 文の配列                  しばり（core の stageRule の binds・問題 q の印）を子どもの言葉で言う
+// bindLines(しばり, 1問も落とせないか) → 文の配列   しばり（core の stageRule の binds・問題 q の印）を子どもの言葉で言う
 // tierOf(mode) → 遊び方の決まり か null       その遊び方の空・相手の絵・いのちで戦うか など（TIER_TABLE の1行）。mode が国の地図の遊び方でない時は null
 // bookPage(kind, cube, more) → 要素         神ハードの「ひでんの書」の1枚。more は下に足す行の配列（無くてよい）。sumLine(文字) → 式の1行の中身（＝ の前後と、かっこの中・数の途中では折らない）
 // showTier(mode)                               次に国の地図を開いた時に見せる遊び方。この端末にも覚える（tiers に無い名前は ふつう）
@@ -153,11 +153,11 @@
   const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
   const TIERS = Object.freeze(Object.fromEntries(Object.entries(TIER_TABLE).map(([mode, t]) => [mode, t.name])));
   // しばり（core の binds。問題 q の印も同じ名前）を、子どもの言葉で。無い物は出さない
-  function bindLines({ blind, nolist, nohint, once }) {
+  function bindLines({ blind, nolist, nohint, once }, noSpare = false) {
     return [
       blind ? (nolist ? 'わった あとの 数も、えらんだ 素数も 見えないよ。あたまの 中で おぼえて とこう' : 'わった あとの 数は 見えないよ。あたまの 中で おぼえて とこう') : null,
       nohint ? 'まちがえても ヒントは 出ないよ。じぶんの 力だけで とこう' : null,
-      once ? 'チャンスは 1回。まちがえたら、つぎの 問題へ すすむよ' : null
+      once ? `チャンスは 1回。${noSpare ? '1問でも まちがえたら、そこで おしまい' : 'まちがえたら、つぎの 問題へ すすむよ'}` : null
     ].filter(Boolean);
   }
   // やりかけを続きから開ける遊び方。神ハードは、部品が読めない回でも入れておく（やりかけを残したまま、戦いの画面が知らせを出す）
@@ -1225,9 +1225,9 @@
   }
   function tierRule(tier, { total, needFirst, maxShown, shields, lives, binds }) {
     if (tierOf(tier).lives) return [`${total}問 ぜんぶ ときぬくと クリア`, lives === 1 ? 'いのちは 1こ。おてつき 1回で おしまい' : `いのちは ${lives}こ。おてつき 1回で 1こ われるよ`];
-    const more = bindLines(binds || {}), { once } = binds || {};
+    const more = bindLines(binds || {}, maxShown === 0), { once } = binds || {};
     if (shields) return [`ボスは ${total}問中 ${needFirst}問 いっぱつ ＋ まもりで クリア`, `まもりは ${shields}まい。${once ? '1回 まちがえると' : 'とき方を 見ると'} 1まい われるよ`, ...more];
-    if (once) return [`${total}問中 ${needFirst}問 いっぱつで クリア`, `まちがえて いいのは ${maxShown}問まで`, ...more];
+    if (once) return [`${total}問中 ${needFirst}問 いっぱつで クリア`, ...(maxShown ? [`まちがえて いいのは ${maxShown}問まで`] : []), ...more];
     return [`${total}問中 ${needFirst}問 いっぱつで クリア`, ...more, maxShown ? `とき方を 見て いいのは ${maxShown}問まで` : 'とき方を 見たら、クリアには ならないよ'];
   }
   // クリアに要る数。相棒のちからで変わるので、今のレベルで始めた1回から読む
