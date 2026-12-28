@@ -229,7 +229,8 @@
   }
   // 対戦の神・絶対神の勝ちも、同じ理由で1行。勝った相手の数で見せる。どちらにも対戦の記録が無い時は [null, null]
   const NEW_SPEED = ['kami', 'zettai'];
-  const speedRows = (s, strength) => root.ADV_SPEED.RIVALS.map((_, i) => root.ADV_STATE.speedTierOf(s, strength, i));
+  // 相手の人数は、絵の部品から取る（対戦の部品だけ読めなかった時も、どちらの記録で続けるかを選べるように）
+  const speedRows = (s, strength) => root.ADV_ART.RIVALS.map((_, i) => root.ADV_STATE.speedTierOf(s, strength, i));
   const speedPlayed = s => NEW_SPEED.some(strength => speedRows(s, strength).some(r => r.wins + r.losses > 0));
   function speedDigests(...records) {
     const played = records.map(speedPlayed);
@@ -574,11 +575,16 @@
       h('p', {}, `${last}階から上は、いちばん難しい問題を${RULES.TOWER_QUESTIONS}問とも「いっぱつ」で解く、終わりの無い腕だめしです。`),
       h('p', {}, 'ほかの遊びで力が付くと、その力に合う階まで自動で上がります。')];
   }
+  // 神・絶対神の、おてつきの罰の文。数は強さごとに読み、同じ時は1つにまとめる
+  function upperMiss(SPEED) {
+    const [kami, zettai] = NEW_SPEED.map(strength => SPEED.speedPenalty(strength).give);
+    return kami === zettai ? `かけら${kami}こが相手にわたります` : `相手にわたるかけらが、神では${kami}こ、絶対神では${zettai}こです`;
+  }
   const speedRules = SPEED => [
     h('p', {}, '相手は、後に出てくるほど強くなります。対戦の前に「やさしめ・ふつう・つよめ」から強さを選べます。経験値は、勝った時だけ入ります。'),
     h('p', {}, `押しまちがえると（おてつき）、${SPEED.speedPenalty('normal').restMs / 1000}秒休みになり、自分のかけら${SPEED.speedPenalty('normal').give}こが相手にわたります。「とめる」は${SPEED.PAUSE_FREE}回までは何も動かず、その後は止めるたびに相手に${SPEED.PAUSE_COST}こ入ります。`),
     h('p', {}, '1度勝った相手とは、「鬼」の強さでも対戦できます。つよめよりさらに速い相手です。'),
-    h('p', {}, `「鬼」に勝った相手とは「神」、「神」に勝った相手とは「絶対神」でも対戦できます。数が「48²−1」のような式で出るので、計算せずに式の形から素数を見ぬきます。神は、1こ取られると残りの数が見えます。絶対神は、最後まで見えません。おてつきでは、かけら${SPEED.speedPenalty('kami').give}こが相手にわたります。見ぬき方は、強さを選ぶ画面の「わざの 書」で読めます。`),
+    h('p', {}, `「鬼」に勝った相手とは「神」、「神」に勝った相手とは「絶対神」でも対戦できます。数が「48²−1」のような式で出るので、計算せずに式の形から素数を見ぬきます。神は、1こ取られると残りの数が見えます。絶対神は、最後まで見えません。おてつきでは、${upperMiss(SPEED)}。見ぬき方は、強さを選ぶ画面の「わざの 書」で読めます。`),
     h('p', {}, 'ひとりで遊ぶ時は、取った数に応じて経験値が入ります。おてつきと「とめる」では、取った数が同じだけ減ります。')];
 
   function rulesForParents() {

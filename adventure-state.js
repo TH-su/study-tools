@@ -148,7 +148,7 @@
   ].map(Object.freeze));
   const TIER_ORDER = ['ura', 'oni', 'speedOni', ...TIER_EXTRAS.map(x => x.key)];   // tiers の鍵の並び
   // 対戦の上の強さ（記録の側。経験値の倍率・相手の速さ・見せ方は adventure-speed.js の UPPER）
-  //   key 記録の場所 ／ after 開く条件の元（その強さで1回勝つと開く。null は、ふつうの記録 speed.rivals） ／ halfWins 経験値が半分になる、勝った回数
+  //   key 記録の場所 ／ after 開く条件の元（その強さで1回勝つと開く。null は、ふつうの記録 speed.rivals。null でない強さは、自分の勝ち負けの記録があれば、それだけでも開いている） ／ halfWins 経験値が半分になる、勝った回数
   const SPEED_TIERS = Object.freeze({
     oni: Object.freeze({ key: 'speedOni', after: null, halfWins: ONI_HALF_WINS }),
     kami: Object.freeze({ key: 'speedKami', after: 'oni', halfWins: ONI_HALF_WINS }),
@@ -945,8 +945,10 @@
   }
   function speedTierOf(state, strength, i) {
     if (!own(SPEED_TIERS, strength)) return { open: false, wins: 0, losses: 0 };
-    const before = duelsOf(state, SPEED_TIERS[strength].after, i), rec = duelsOf(state, strength, i);
-    return { open: Boolean(before && before.wins > 0), wins: rec ? rec.wins : 0, losses: rec ? rec.losses : 0 };
+    const { after } = SPEED_TIERS[strength], before = duelsOf(state, after, i), rec = duelsOf(state, strength, i);
+    // 神・絶対神は、もう対戦した記録があれば開いたまま。古い版のクラウドの記録を選ぶと、1つ前の強さの勝ちだけが無い記録になる
+    const played = after !== null && Boolean(rec) && rec.wins + rec.losses > 0;
+    return { open: played || Boolean(before && before.wins > 0), wins: rec ? rec.wins : 0, losses: rec ? rec.losses : 0 };
   }
   const speedOniOf = (state, i) => speedTierOf(state, 'oni', i);
   function tiersView(state) {

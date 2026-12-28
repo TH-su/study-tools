@@ -89,15 +89,28 @@ test('記録: 開く条件は、鬼＝ふつうで1勝・神＝鬼で1勝・絶�
   const { rivals } = s.speed, { speedOni } = s.tiers;
   s = run(s, [lose('kami')]); assert.deepEqual([opens(s), STATE.speedTierOf(s, 'kami', 0)], [[true, true, false], { open: true, wins: 0, losses: 1 }]);
   s = run(s, [duel('kami'), duel('kami', { rival: 3 })]);
-  assert.deepEqual([opens(s), opens(s, 3), STATE.speedTierOf(s, 'kami', 0), STATE.speedTierOf(s, 'kami', 3)], [[true, true, true], [false, false, true], { open: true, wins: 1, losses: 1 }, { open: false, wins: 1, losses: 0 }]);
+  assert.deepEqual([opens(s), opens(s, 3), STATE.speedTierOf(s, 'kami', 0), STATE.speedTierOf(s, 'kami', 3)], [[true, true, true], [false, true, true], { open: true, wins: 1, losses: 1 }, { open: true, wins: 1, losses: 0 }]);
   s = run(s, [duel('zettai'), lose('zettai'), lose('zettai')]);
   assert.deepEqual(STATE.speedTierOf(s, 'zettai', 0), { open: true, wins: 1, losses: 2 });
   assert.deepEqual([s.speed.rivals, s.tiers.speedOni, Object.keys(s.tiers)], [rivals, speedOni, ['ura', 'oni', 'speedOni', 'speedKami', 'speedZettai']]);
   const { tiers } = STATE.summary(s, at(T0), D);
-  assert.deepEqual([tiers.speedKami[3], tiers.speedZettai[0], tiers.speedZettai[1]], [{ open: false, wins: 1, losses: 0 }, { open: true, wins: 1, losses: 2 }, { open: false, wins: 0, losses: 0 }]);
+  assert.deepEqual([tiers.speedKami[3], tiers.speedZettai[0], tiers.speedZettai[1]], [{ open: true, wins: 1, losses: 0 }, { open: true, wins: 1, losses: 2 }, { open: false, wins: 0, losses: 0 }]);
   for (const bad of [duel('kami', { rival: 8 }), duel('zettai', { shards: -1 }), duel('kami', { rival: '0' })]) assert.equal(apply(s, bad).applied, false);
   const again = STATE.validateState(viaJson(s), D);
   assert.deepEqual([again.fixed, JSON.stringify(again.state)], [[], JSON.stringify(s)]);
+});
+
+test('記録: 自分に勝ち・負けの記録がある神・絶対神は、1つ前の強さに勝った記録が無くても開いている（古い版のクラウドの記録を選んだ後）', () => {
+  const opens = s => ['kami', 'zettai'].map(k => STATE.speedTierOf(s, k, 0).open), before = run(fresh(), [duel('hard')]);
+  // 神・絶対神を知らない版（形の番号 2）が書いた記録を選ぶと、この端末の神・絶対神の記録だけが移る。鬼の勝ちは、選んだ記録の方に無い
+  for (const [events, want] of [[['oni', 'kami'], [true, true]], [['oni', 'kami', 'zettai'], [true, true]], [['oni'], [false, false]]]) {
+    const own = run(before, events.map(k => duel(k))), carried = STATE.carryTiers(viaJson(before), own, 2), s = carried.state || carried;
+    assert.equal(STATE.speedTierOf(s, 'oni', 0).wins, 0);
+    assert.deepEqual(opens(s), want, events.join());
+  }
+  assert.deepEqual(opens(run(before, [lose('kami')])), [true, false]);   // 負けだけでも、1戦した強さは閉じない。勝っていないので、次は開かない
+  assert.deepEqual(opens(run(before, [lose('zettai')])), [false, true]);
+  assert.deepEqual(opens(before), [false, false]);
 });
 
 test('表: 対戦の上の強さの記録の場所は、全部 tiers の並びにある。「ある時だけの項目」は、今の形の番号までに知った物だけ', () => {

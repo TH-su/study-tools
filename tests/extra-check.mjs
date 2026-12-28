@@ -304,6 +304,20 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     check('21節 対戦の部品が無くても おうちの方へ が開く・おてつきの行だけ出さない', await p.page.evaluate(() => document.documentElement.dataset.view) === 'parent' && /クリアの決まり/.test(text) && !/おてつき|undefined|NaN/.test(text));
     await p.close();
   }
+  /* その時に、クラウドの記録と食い違っていても、どちらの記録で続けるかを選べる（食い違いは、窓口の返事を差し替えて作る。通信しない） */
+  {
+    const win = strength => STATE.applyEvent(record(), { type: 'speedEnd', eid: 'c:' + strength, mode: 'vs', rival: 0, strength, shards: 10, won: true, stars: 1, ms: 1000 }, now).state;
+    for (const [label, other, rows] of [['対戦の記録なし', record({ name: 'よその子' }), 0], ['クラウドに神の勝ち', win('kami'), 2]]) {
+      const p = await start(record(), { block: ['adventure-speed.js'], init: `(${STUB})(); (${state => document.addEventListener('DOMContentLoaded', () => {
+        Object.assign(window.ADV_APP.cloud, { configured: () => true, status: () => ({ kind: 'conflict', at: null, conflict: { cloud: state } }), syncNow: () => Promise.resolve() });
+      }, { capture: true, once: true })})(${JSON.stringify(other)});` });
+      await go(p, 'parent');
+      const sides = await Promise.all(['この端末の記録で続ける', 'クラウドの記録で続ける'].map(name => button(p, name).count())), lines = await p.page.locator('.adv-sync .adv-swap-kami').allTextContents();
+      check(`対戦の部品が無い時の食い違い（${label}）: おうちの方へ が開き、選ぶボタンが出る`, await viewOf(p) === 'parent' && sides.join() === '1,1' && p.log.errors.length === 0, [await viewOf(p), sides, p.log.errors.map(e => e.slice(0, 200))]);
+      check(`対戦の部品が無い時の食い違い（${label}）: 対戦の神・絶対神の行`, lines.length === rows && (!rows || lines.join() === '素数スピード 神・絶対神 まだ,素数スピード 神 1人に勝ち・絶対神 0人に勝ち'), lines);
+      await p.close();
+    }
+  }
   /* せってい: すぐ効く・残る・名前 */
   {
     const p = await start(record({ settings: { ...record().settings, cpu: 'hard' } }));   // cpu は、前の版で選んだ値
@@ -622,6 +636,17 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     check('おうちの方へ: 神・絶対神の決まり', text.includes('最後まで見えません。おてつきでは、かけら2こが相手にわたります'));
     check('おうちの方へ: ハードの決まりの数', text.includes(`素因数の森が${ura.total}問中${ura.needFirst}問`) && text.includes(`ステージ${STATE.URA_OPEN_AT - 1}をクリアすると開きます`) && !/undefined|NaN|null/.test(text));
     await checkPage(p, 'おうちの方へ ハードの記録');
+    await p.close();
+  }
+  /* おてつきの罰の数は、強さごとに対戦の部品から読む */
+  {
+    const p = await start(record(), { init: `(${STUB})(); (${() => document.addEventListener('DOMContentLoaded', () => {
+      const S = window.ADV_SPEED, { speedPenalty } = S;
+      S.speedPenalty = k => ({ ...speedPenalty(k), ...({ kami: { give: 3 }, zettai: { give: 4 } })[k] });
+    }, { capture: true, once: true })})();` });
+    await go(p, 'parent');
+    const text = await p.page.locator('.adv-rules').textContent();
+    check('おうちの方へ: 神と絶対神の罰の数を、別々に読む', text.includes('神では3こ、絶対神では4こ'), text.match(/最後まで見えません。[^。]*。/));
     await p.close();
   }
   /* 神・絶対神で対戦した後の文 */
