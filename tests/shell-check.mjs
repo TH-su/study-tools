@@ -1211,7 +1211,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
       }
       return out;
     });
-    const want = ['分配の塔の ハードが ひらいたよ', 'ハード ボスが ひらいたよ', '鬼ハード', '鬼ハード ステージ3が ひらいたよ', '「鬼」が ひらいたよ', '「神」が ひらいたよ', '「絶対神」が ひらいたよ'];
+    const want = ['分配の塔の ハードが ひらいたよ', 'ハード ボスが ひらいたよ', '鬼ハード', '鬼ハード ステージ3が ひらいたよ', '「鬼」が ひらいたよ', '「神」」が ひらいたよ', '「絶対神」」が ひらいたよ'];
     check('ハードの知らせ: 7つとも出る', want.every((w, i) => said[i].includes(w)) && !/undefined/.test(said.join()), said);
     check('ハードの知らせ: エラー0', p.log.errors.length === 0, p.log.errors);
     await p.close();

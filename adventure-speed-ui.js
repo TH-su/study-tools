@@ -856,7 +856,7 @@
     const celebrate = () => (party = party || A.celebrate(rewards));
     const then = fn => async () => { A.sfx('tap'); await celebrate(); if (box.isConnected) fn(); };
 
-    const headline = !vs ? `${res.shards}こ とれた！` : won && upper ? [A.rt(`${title}の `), h('span', { class: 'adv-sp-keep' }, `${name}に`), ' かった！！'] : won ? ['やった！ ', h('span', { class: 'adv-sp-keep' }, `${name}に`), ' かった！'] : loseWords(res.margin).head;
+    const headline = !vs ? `${res.shards}こ とれた！` : won && upper ? [upper === 'oni' ? '鬼の ' : A.rt(`${title}の `), h('span', { class: 'adv-sp-keep' }, `${name}に`), ' かった！！'] : won ? ['やった！ ', h('span', { class: 'adv-sp-keep' }, `${name}に`), ' かった！'] : loseWords(res.margin).head;
     const newBest = !vs && res.shards > best;
     const stars = won && !upper ? starRow(res.stars) : null, starCount = stars ? res.stars : 0;   // 上の強さに★は無い
     const crown = won && upper ? h('p', { class: 'adv-sp-end-oni' }, A.art(UPPER[upper].mark(), upper === 'zettai' ? 'adv-sp-ring2' : ''), h('span', {}, A.rt(`${title}に かった `), h('span', { class: 'adv-sp-chunk' }, 'しるしが ついたよ'))) : null;

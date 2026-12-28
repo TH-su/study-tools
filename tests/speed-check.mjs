@@ -1168,6 +1168,15 @@ await runChecks(async ({ open, check, checkPage, shot, inView, measure, settled 
     await p.close();
   }
 
+  /* キーの数は、神・絶対神の 1・2人目だけ 6つ。鬼は今までどおり（きめた数は対戦の口が持つ） */
+  for (const [strength, want] of [['oni', SPEED.speedInit({ mode: 'vs', rival: 0, strength: 'oni', seed: 1 }).keys.length], ['kami', 6], ['zettai', 6]]) {
+    const p = await open('', { init: clock(), storage: upperRecord([[0, 'oni'], [0, 'kami']]), reduced: true });
+    await p.page.locator('.adv-sp-tile').first().click();
+    await level(p, strength).click();
+    await button(p, 'もちたと たいけつ').click();
+    check(`1人目の ${strength}: キーは ${want}こ`, await p.page.locator('.adv-sp-key').count() === want && (strength !== 'oni' || want < 6), want);
+    await p.close();
+  }
   /* 持ち分が 1こ の時・相手が 9こ の時の罰は、実際に動いた数だけを見せる */
   {
     const p = await startKami('zettai');
@@ -1176,7 +1185,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, measure, settled 
     const was = await truth(p);
     await p.page.locator('.adv-sp-key').nth(was.keys.findIndex(q => was.rem % q !== 0)).click(); await go(p, 100);
     const now = await truth(p), lost = was.points.me - now.points.me, got = now.points.cpu - was.points.cpu, shown = await p.page.locator('.adv-sp-change').allTextContents();
-    check('絶対神: 持ち分が 1こなら、減るのは 1こ・相手に入るのは 2こ', was.points.me !== 1 || (lost === 1 && got === 2 && shown.sort().join() === ['−1', '＋2'].sort().join()), [was.points, now.points, shown]);
+    check('絶対神: 持ち分が 1こなら、減るのは 1こ・相手に入るのは 2こ', was.points.me === 1 && (lost === 1 && got === 2 && shown.sort().join() === ['−1', '＋2'].sort().join()), [was.points, now.points, shown]);
     await p.close();
   }
 
@@ -1184,7 +1193,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, measure, settled 
   for (const rival of [0, 3, 5, 7]) {
     const run = async seed => {
       const p = await startKami('zettai', { rival, seed, turn: rival }), frames = [], leaks = [];
-      let turns = 0, gaps = 0, marks = 0;
+      let turns = 0, gaps = 0, marks = 0, stops = 0;
       const look = async () => {
         const t = await truth(p), done = t.phase === 'gap' || t.rem === 1;
         const html = await p.page.evaluate(() => { const m = document.querySelector('.adv-sp-match'); return m ? m.outerHTML + '\n' + window.heard.join('|') : ''; });
@@ -1203,14 +1212,20 @@ await runChecks(async ({ open, check, checkPage, shot, inView, measure, settled 
         if (t.phase === 'play' && t.n !== null && i % 7 === 6) { const w = t.keys.findIndex(q => t.rem % q !== 0); if (w >= 0) { await p.page.locator('.adv-sp-key').nth(w).click(); await go(p, 100); await look(); await go(p, 2000); } }
         else if (i % 5 === 4) { await cpuDoes(p, 'take'); await go(p, 700); await cpuDoes(p, 'wait'); await go(p, 100); } else await hitTrue(p);
         await look();
+        if (i === 12 && await button(p, 'とめる').count()) {   // とめて、つづける（とめている間・秒読み・新しい式）
+          await button(p, 'とめる').click(); await go(p, 100); await look();
+          await button(p, 'つづける').click(); await go(p, 500); await look();
+          await go(p, RESUME_COUNT_MS); await look();
+          stops++;
+        }
         if ((await truth(p)).phase === 'done') break;
       }
       const errors = p.log.errors.slice();
       await p.close();
-      return { frames, leaks, turns, gaps, marks, errors };
+      return { frames, leaks, turns, gaps, marks, stops, errors };
     };
     const a = await run(1), b = await run(2), name = `絶対神 ${rival + 1}人目`;
-    check(name + ': 対戦の間、数も のこりも 文字・aria・title に無い', a.leaks.length === 0 && a.turns > 10 && a.gaps > 0, [a.leaks.slice(0, 3), a.turns, a.gaps]);
+    check(name + ': 対戦の間、数も のこりも 文字・aria・title に無い', a.leaks.length === 0 && a.turns > 10 && a.gaps > 0 && a.stops === 1, [a.leaks.slice(0, 3), a.turns, a.gaps, a.stops]);
     check(name + ': 生き物に、つの・しっぽなどの印（手がかり）が無い', a.marks === 0, a.marks);
     const at = a.frames.findIndex((f, i) => f !== b.frames[i]);
     check(name + ': 状態の答えを でたらめに替えても、画面・絵・読み上げは1字も同じ', at < 0 && a.frames.length === b.frames.length, at < 0 ? [a.frames.length, b.frames.length] : (() => { const x = a.frames[at], y = b.frames[at] || ''; let i = 0; while (x[i] === y[i]) i++; return [at, x.slice(i - 60, i + 60), y.slice(i - 60, i + 60)]; })());
@@ -1218,7 +1233,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, measure, settled 
   }
 
   /* 勝ちの結果: 見出し・★なし・式の正体・つぎの強さが ひらいた知らせ・記録 */
-  for (const [strength, title, told] of [['oni', '鬼', 'もちたの「神」が ひらいたよ'], ['kami', '神', 'もちたの「絶対神」が ひらいたよ'], ['zettai', '絶対神', null]]) {
+  for (const [strength, title, told] of [['oni', '鬼', 'もちたの 「神」'], ['kami', '神', 'もちたの 「絶対神」'], ['zettai', '絶対神', null]]) {
     const beats = { oni: [], kami: [[0, 'oni']], zettai: [[0, 'oni'], [0, 'kami']] }[strength], name = `${title}に かった`;
     const p = await open('', { init: strength === 'oni' ? clock() : kamiInit(1, 0), storage: beats.length ? upperRecord(beats, { furigana: false }) : record({ wins: [0], settings: { furigana: false } }), reduced: true });
     await p.page.locator('.adv-sp-tile').first().click();

@@ -1740,8 +1740,8 @@
     kami: () => ({ name: '神ハード', line: '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     kamiStage: r => ({ name: `神ハード ${stageName(r.stage)}`, line: 'つぎの マスへ すすもう', picture: ART.kamiMark() }),
     speedOni: r => ({ name: `${ART.RIVALS[r.rival].name}の「鬼」`, line: 'ほんきの はやさで きょうそう できるよ', picture: ART.oniMark() }),
-    speedKami: r => ({ name: `${ART.RIVALS[r.rival].name}の「神」`, line: '数が 式で 出る きょうそうだよ', picture: ART.kamiMark() }),
-    speedZettai: r => ({ name: `${ART.RIVALS[r.rival].name}の「絶対神」`, line: 'のこりの 数が さいごまで 見えない きょうそうだよ', picture: ART.kamiMark() })
+    speedKami: r => ({ name: `${ART.RIVALS[r.rival].name}の 「神」`, line: '数が 式で 出る きょうそうだよ', picture: ART.kami({ mood: 'happy' }) }),
+    speedZettai: r => ({ name: `${ART.RIVALS[r.rival].name}の 「絶対神」`, line: 'のこりの 数が さいごまで 見えない きょうそうだよ', picture: ART.kami({ mood: 'happy' }) })
   };
   const SECRETS = Object.freeze([
     { mark: 'horn', p: 2, n: 2, name: 'つの', line: 'つのの ある 生き物は、2で われる', why: 'いちの位が 0・2・4・6・8 の 数だよ。' },
@@ -1951,7 +1951,7 @@
         r.ticketUsed ? `お休み券を ${r.ticketUsed}まい つかったよ` : '', r.ticketGained ? 'お休み券を 1まい もらったよ' : ''].filter(Boolean).join('・')
     })
   };
-  const isBig = r => ['levelup', 'evolve'].includes(r.type) || (r.type === 'unlock' && ['speed', 'trial', 'tower', 'solo', 'oni', 'kami'].includes(r.what));
+  const isBig = r => ['levelup', 'evolve'].includes(r.type) || (r.type === 'unlock' && ['speed', 'trial', 'tower', 'solo', 'oni', 'kami', 'speedKami', 'speedZettai'].includes(r.what));
   const MOST_CARDS = 3;
 
   // 札を1枚見せて、「つぎへ」か「とばす」まで待つ
