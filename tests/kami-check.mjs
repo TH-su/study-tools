@@ -159,7 +159,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await p.close();
     const none = await open('', { ...PHONE, reduced: true, storage: saved({ ura: 1, oni: 0 }) });
     await toMap(none);
-    check('鬼ハードも閉じている時は、神ハードをまだ見せない', await tier(none, '神ハード').count() === 0 && await none.page.locator('.adv-tier').count() === 3);
+    check('鬼ハードも閉じている時は、神ハードをまだ見せない', await tier(none, '神ハード').count() === 0 && await none.page.locator('.adv-tier').count() === 4);
     await none.close();
   }
   {
@@ -193,7 +193,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
   {
     const p = await open('', { ...PHONE, reduced: true, storage: saved({ kami: 1 }), block: ['adventure-kami.js'] });
     await toMap(p);
-    check('部品が無い: ほかの遊び方は残る', await tier(p, '神ハード').count() === 0 && await p.page.locator('.adv-tier').count() === 3);
+    check('部品が無い: ほかの遊び方は残る', await tier(p, '神ハード').count() === 0 && await p.page.locator('.adv-tier').count() === 4);
     await p.page.evaluate(() => window.ADV_APP.go('play', { mode: 'stage', land: 'pf', stage: 1 }));
     await waitPhase(p, 'ask');
     check('部品が無い: ふつうの戦いは始まる', await p.page.locator('.adv-play-key').count() > 0);

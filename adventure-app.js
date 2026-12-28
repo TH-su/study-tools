@@ -35,6 +35,7 @@
 //     how は遊び方の一言: やさしい回「ヒントつきで ちょうせん」、ボスの前の練習「ステージ5で れんしゅう」、回り道（detour）「さきに 分配の塔 ステージ3で ちからを ためよう」
 //     （reason が 'stars' なら「分配の塔 ステージ3で ★を ふやそう」）、ふつうは ''
 // tiers                                        国の地図の遊び方の名前 {stage: 'ふつう', ura: 'ハード', oni: '鬼ハード'}。鍵は play の mode と同じ
+// bindLines(しばり) → 文の配列                  しばり（core の stageRule の binds・問題 q の印）を子どもの言葉で言う
 // tierOf(mode) → 遊び方の決まり か null       その遊び方の空・相手の絵・いのちで戦うか など（TIER_TABLE の1行）。mode が国の地図の遊び方でない時は null
 // bookPage(kind, cube, more) → 要素         神ハードの「ひでんの書」の1枚。more は下に足す行の配列（無くてよい）。sumLine(文字) → 式の1行の中身（＝ の前後と、かっこの中・数の途中では折らない）
 // showTier(mode)                               次に国の地図を開いた時に見せる遊び方。この端末にも覚える（tiers に無い名前は ふつう）
@@ -125,7 +126,7 @@
     settings: 'せってい', parent: 'おうちの方へ', onboard: 'はじめての案内'
   };
   // 国の地図の遊び方。遊び方で変わる所は、全部この表から読む（戦いの画面も tierOf で読む）。並びは切り替えのボタンの順・鍵は play の mode と同じ
-  //   lands ある国（省くと全部） ／ after この遊び方が開くまで、ボタンも出さない ／ lives いのちで戦うか ／ about 地図の上の1行 ／ sky 空（省くと時刻の空）
+  //   lands ある国（省くと全部） ／ after この遊び方が開くまで、ボタンも出さない ／ lives いのちで戦うか ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
   //   fresh 初めて開くまで「あたらしい」の印を出す物の、端末の鍵 ／ lock(国) 地図に出す開く条件 ／ lockTap(国) 閉じている物を押した時の文 ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
   const TIER_TABLE = {
     stage: { name: 'ふつう' },
@@ -147,8 +148,18 @@
       lock, lockTap: lock, fresh: 'advcfg_kami_new', lookTitle: 'さいごの 問題の つくり方'
     };
   }
+  // 裏モード（2周目）。はじめから開いているので lock は無い。しばりの文は bindLines
+  TIER_TABLE.lap2 = { name: '裏モード', about: land => bindLines(CORE.stageRule({ mode: 'lap2', land, stage: 1 }).binds)[0], sky: 'lap2' };
   const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
   const TIERS = Object.freeze(Object.fromEntries(Object.entries(TIER_TABLE).map(([mode, t]) => [mode, t.name])));
+  // しばり（core の binds。問題 q の印も同じ名前）を、子どもの言葉で。無い物は出さない
+  function bindLines({ blind, nolist, nohint, once }) {
+    return [
+      blind ? (nolist ? 'わった あとの 数も、えらんだ 素数も 見えないよ。あたまの 中で おぼえて とこう' : 'わった あとの 数は 見えないよ。あたまの 中で おぼえて とこう') : null,
+      nohint ? 'まちがえても ヒントは 出ないよ。じぶんの 力だけで とこう' : null,
+      once ? 'チャンスは 1回。まちがえたら、つぎの 問題へ すすむよ' : null
+    ].filter(Boolean);
+  }
   // やりかけを続きから開ける遊び方。神ハードは、部品が読めない回でも入れておく（やりかけを残したまま、戦いの画面が知らせを出す）
   const RUN_MODES = [...new Set([...Object.keys(TIERS), 'kami', 'trial', 'tower', 'review', 'chest'])];
   // 決まりの数と名前の持ち主は core と state。部品が欠けた時も、起動の知らせを出す所までは進めるようにする
@@ -196,7 +207,7 @@
   const READINGS = {
     素因数: 'そいんすう', 素数: 'そすう', 分配法則: 'ぶんぱいほうそく', 分配: 'ぶんぱい', 分解: 'ぶんかい', 約数: 'やくすう', 平方数: 'へいほうすう', 平方: 'へいほう', 立方数: 'りっぽうすう', 二乗の差: 'にじょうのさ', 倍数: 'ばいすう',
     合体の間: 'がったいのま', 合体: 'がったい', わかちあいの間: 'わかちあいのま', 平方の間: 'へいほうのま', 約数の間: 'やくすうのま', ふたつの素数の間: 'ふたつのそすうのま', 二乗の差の間: 'にじょうのさのま', まぜまぜの間: 'まぜまぜのま', 神の間: 'かみのま', 絶対神: 'ぜったいしん', 神: 'かみ', 峠: 'とうげ', 塔: 'とう', 里: 'さと', 森: 'もり',
-    番人: 'ばんにん', 鬼: 'おに', 相棒: 'あいぼう', 称号: 'しょうごう', 控え: 'ひかえ'
+    番人: 'ばんにん', 鬼: 'おに', 裏: 'うら', 相棒: 'あいぼう', 称号: 'しょうごう', 控え: 'ひかえ'
   };
   const HARD_WORDS = new RegExp(Object.keys(READINGS).sort((a, b) => b.length - a.length).join('|'), 'g');   // 長い語から当てる
   function rt(text) {
@@ -1025,7 +1036,7 @@
         h('span', { class: 'adv-land-stars' }, art(ART.star(stars > 0, 'ほし'), 'adv-inline'), `${stars}`)),
       closed ? null : tierStars(tiers, land)));
   }
-  // ハードと鬼ハードの★。1回でも終えた国だけ、国の行の下に小さく出す
+  // ふつうの ほかの遊び方の★。1回でも終えた国だけ、国の行の下に小さく出す
   function tierStars(tiers, land) {
     const list = Object.keys(TIERS).filter(tier => tier !== 'stage' && tiers[tier][land] && tiers[tier][land].plays > 0);
     return list.length ? h('span', { class: 'adv-land-tiers' }, list.map(tier => h('span', { 'data-tier': tier }, h('b', {}, rt(TIERS[tier])), h('span', {}, art(ART.star(tiers[tier][land].stars > 0, 'ほし'), 'adv-inline'), `${tiers[tier][land].stars}`)))) : null;
@@ -1212,10 +1223,12 @@
     if (tier === 'kami') return KAMI.kamiStage(stage).line;
     return `${stageLine(land, Math.max(...ds))}${land === 'pf' ? `。${NO_HINT_ART}` : ''}`;
   }
-  function tierRule(tier, { total, needFirst, maxShown, shields, lives }) {
+  function tierRule(tier, { total, needFirst, maxShown, shields, lives, binds }) {
     if (tierOf(tier).lives) return [`${total}問 ぜんぶ ときぬくと クリア`, lives === 1 ? 'いのちは 1こ。おてつき 1回で おしまい' : `いのちは ${lives}こ。おてつき 1回で 1こ われるよ`];
-    if (shields) return [`ボスは ${total}問中 ${needFirst}問 いっぱつ ＋ まもりで クリア`, `まもりは ${shields}まい。とき方を 見ると 1まい われるよ`];
-    return [`${total}問中 ${needFirst}問 いっぱつで クリア`, maxShown ? `とき方を 見て いいのは ${maxShown}問まで` : 'とき方を 見たら、クリアには ならないよ'];
+    const more = bindLines(binds || {}), { once } = binds || {};
+    if (shields) return [`ボスは ${total}問中 ${needFirst}問 いっぱつ ＋ まもりで クリア`, `まもりは ${shields}まい。${once ? '1回 まちがえると' : 'とき方を 見ると'} 1まい われるよ`, ...more];
+    if (once) return [`${total}問中 ${needFirst}問 いっぱつで クリア`, `まちがえて いいのは ${maxShown}問まで`, ...more];
+    return [`${total}問中 ${needFirst}問 いっぱつで クリア`, ...more, maxShown ? `とき方を 見て いいのは ${maxShown}問まで` : 'とき方を 見たら、クリアには ならないよ'];
   }
   // クリアに要る数。相棒のちからで変わるので、今のレベルで始めた1回から読む
   function clearRule(land, stage, level) {
@@ -1303,7 +1316,7 @@
     box.addEventListener('click', stop);
   }
 
-  // ハード・鬼ハード・神ハードの、始める前の窓。「ちからだめし」「ヒントつき」は無い
+  // ふつうの ほかの遊び方の、始める前の窓。「ちからだめし」「ヒントつき」は無い
   function tierSheet(tier, land, stage) {
     const locked = stage > STATE.tierOpen(state(), tier, land), mine = STATE.tierStage(state(), tier, land, stage);
     const rule = CORE.stageRule({ mode: tier, land, stage, level: summary().level });
@@ -1360,7 +1373,7 @@
           h('button', { class: 'adv-btn adv-btn--back', onclick: () => { sfx('tap'); go('home'); } }, 'ホーム'),
           h('h1', {}, rt(LANDS[land].name)),
           h('p', { class: 'adv-head-stars' }, art(ART.star(true, 'ほし'), 'adv-inline'), `${stars}/${STAGES.length * 3}`),
-          h('p', { class: 'adv-map-about' }, params.trial ? 'とじている マスを おすと、ちからだめしが できるよ' : normal ? LANDS[land].about : tierOf(tier).about)),
+          h('p', { class: 'adv-map-about' }, params.trial ? 'とじている マスを おすと、ちからだめしが できるよ' : normal ? LANDS[land].about : typeof tierOf(tier).about === 'function' ? tierOf(tier).about(land) : tierOf(tier).about)),
         h('div', { class: 'adv-map-top' },
           h('div', { class: 'adv-vista', 'data-sky': normal ? skyPhase() : tierOf(tier).sky, 'aria-hidden': 'true' },
             art(CLOUD, 'adv-cloud adv-cloud1'), art(CLOUD, 'adv-cloud adv-cloud2'),
@@ -2236,7 +2249,7 @@
 
   root.ADV_APP = {
     view, go, state, summary, hasKotowaza, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, onCover, covered,
-    nextStop, tiers: TIERS, tierOf, bookPage, sumLine, showTier, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, cloud, onAdopt, clock, demo, demoScene, demoState, motion, celebrate
+    nextStop, tiers: TIERS, tierOf, bindLines, bookPage, sumLine, showTier, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, cloud, onAdopt, clock, demo, demoScene, demoState, motion, celebrate
   };
   // ほかの画面のファイルが全部読まれてから始める
   if (doc.readyState === 'complete') boot();

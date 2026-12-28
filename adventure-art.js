@@ -1,6 +1,7 @@
 // 冒険モードの絵。SVG の文字列を返すだけの純関数（画面に触らない・乱数は数から決める）。
 // creature({n, hints: false}) は、割れる数の手がかり（つの・しっぽ・星のもよう）と素数の印（後ろの光・丸い体・薄紫の色）を出さず、目の数も決まった2つにする（目の数は、ちがう素数の個数なので手がかりになる）。egg(ひび 0〜2) は案内のたまご。
 // creature({n, flat: true}) は、hints: false に加えて、体の種類と高さ（目の高さも）を数の種類（素数か・素数がいくつか）で変えない。ハードと鬼（森・対戦）の絵に使う。
+// bead(label) は、中身を見せない かけら（どの素数でも同じ丸）。裏モードの袋に使う。
 // oni({mood, label}) は鬼ハードの相手（枠と気持ちは boss・guard と同じ）。oniMark(label) は鬼の顔だけの小さい印。
 // kami({mood, label})・kamiMark(label) は神ハードの神と その印。orb(n, label) は数の入った光の玉（色は shard と同じ決まり）。
 // 番号の約束: rival(1〜8)・companion(1〜6)・titleBadge(1〜11) は1始まり。
@@ -930,6 +931,8 @@
     return svg(ICON, path('M50 5L90 28V70L50 95L10 70V28Z', l, { w: 3.5 }) + path('M50 95L90 70V28L76 36V63Z', d, { s: 0 }) + path('M50 5L90 28L76 36L50 21L24 36L10 28Z', WHITE, { s: 0, op: 0.65 }) +
       line('M50 5L90 28V70L50 95L10 70V28Z', INK, 3.5) + text(50, 52, Math.min(40, 62 / (0.62 * digits.length)), digits), label);
   }
+  // 中身を見せない かけら。どの素数でも同じ丸
+  function bead(label) { return svg(ICON, circle(50, 50, 34, '#8d98b3', { w: 4 }) + ellipse(40, 38, 10, 7, WHITE, { s: 0, op: 0.7 }), label); }
   function starIcon(on, label) {
     return svg(ICON, on
       ? path(starPath(50, 54, 44), GOLD_LIGHT, { w: 4 }) + path('M50 22L57 41L77 43', 'none', { s: WHITE, w: 5, op: 0.9 })
@@ -996,7 +999,7 @@
 
   const api = {
     creature, boss, guard, oni, oniMark, kami, kamiMark, orb, rival, companion, egg, hatchling, eggCup, landView, RIVALS, COMPANION_FORMS,
-    shard, star: starIcon, chest, lockIcon, stopwatch, ticket, medal, landEmblem, titleBadge
+    shard, bead, star: starIcon, chest, lockIcon, stopwatch, ticket, medal, landEmblem, titleBadge
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_ART = api;
