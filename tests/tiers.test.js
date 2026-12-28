@@ -110,6 +110,25 @@ test('表: 対戦の上の強さの記録の場所は、全部 tiers の並び�
   for (const { key, since } of STATE.TIER_EXTRAS) assert.ok(Number.isInteger(since) && since <= SYNC.SHAPE, key);
 });
 
+// 強さを1つ足した時に、どこかの表へ足し忘れると、名前が undefined になる・相手が待たずに打つ・知らせの回の演出が全部消える
+test('表: 強さの id は、対戦・記録・画面・おうちの方の名前・ひらいた知らせ・相手の考える時間で、全部そろう', () => {
+  // 画面の表は外へ出していないので、ファイルの文字から その表の所（行の頭の const から、とじる かっこ まで）だけを取り出して作る。値は使わず、鍵だけを見る
+  const keysOf = (file, name) => {
+    const found = read(file).match(new RegExp(`^( *)const ${name} = ({[^]*?});\n`, 'm'));
+    assert.ok(found, `${file} の ${name}`);
+    return Object.keys(Function(`return ${found[2]}`)());
+  };
+  const ids = Object.keys(SPEED.UPPER), tiers = STATE.SPEED_TIERS;
+  assert.deepEqual(Object.keys(tiers), ids);
+  assert.deepEqual(keysOf('adventure-extra.js', 'SPEED_NAMES'), ids);
+  assert.deepEqual(keysOf('adventure-speed-ui.js', 'UPPER'), ids);
+  const told = keysOf('adventure-app.js', 'UNLOCKS');
+  for (const id of ids) assert.ok(told.includes(tiers[id].key), `${id} の ひらいた知らせ`);
+  for (const id of ids.filter(k => SPEED.UPPER[k].formula)) for (let rival = 0; rival < 8; rival++) {
+    for (const kind of new Set(SPEED.speedFormulas(rival).map(f => f.kind))) assert.ok(SPEED.speedThinkMs(rival, kind, id) > 0, [id, rival, kind].join());
+  }
+});
+
 test('記録: 表に無い強さを聞かれたら、開いていない・0勝0敗を返す（落ちない）', () => {
   const s = run(fresh(), [duel('normal'), duel('oni'), duel('kami')]);
   for (const strength of ['x', 'easy', 'constructor', '__proto__', null, undefined]) assert.deepEqual(STATE.speedTierOf(s, strength, 0), { open: false, wins: 0, losses: 0 }, String(strength));
