@@ -11,6 +11,7 @@
   const FLY_MS = 380;              // かけらが飛んで枠に入るまで
   const GIFT_MS = 760;             // おてつきの罰のかけらが、相手の枠へ渡るまで
   const STAGGER_MS = 160;          // 続けて何こも動く時の、1こごとのずれ
+  const ROAR_MS = 640;             // 上の強さをえらんだ時の、相手の のび上がり
   const FACE_MS = 900, WORDS_MS = 1700, FLINCH_MS = 260;
   const FINISH_MS = 1900;          // 決まってから結果の画面まで
   const HURRY_SECONDS = 5;
@@ -95,6 +96,15 @@
   // 生き物の絵の種。画面に出ている式の文字だけから作る（数や のこりから作ると、体の形や色で 答えが分かる）
   const seedOf = show => [...S.speedShowText(show)].reduce((n, ch) => (n * 31 + ch.codePointAt(0)) % 9973, 7) + 2;
 
+  // わざの書の説明の1行。1つの式は nowrap のかたまりにして、＝ の前でだけ折れる。² は、大きい式と同じ上つきの 2 で描く
+  const BOOK_SUM = /((?:＝ )?[\dab(][\dab²×＋−()]*)/;
+  function bookSum(text) {
+    const nodes = [...text].map(ch => (ch === '²' ? h('sup', {}, '2') : OP_WORDS[ch] ? h('span', { class: 'adv-sp-op' }, ch) : ch));
+    const words = text.includes('²') ? [...text].map(ch => (ch === '²' ? 'の 2じょう' : OP_WORDS[ch] ? ` ${OP_WORDS[ch]} ` : ch)).join('') : null;
+    return h('span', { class: 'adv-sp-show', ...(words && { role: 'img', 'aria-label': words }) }, nodes);
+  }
+  const bookLine = text => text.split(BOOK_SUM).map((t, i) => (i % 2 ? bookSum(t) : t && A.rt(t)));
+
   const starRow = n => h('span', { class: 'adv-sp-stars', role: 'img', 'aria-label': `ほし ${n}こ` }, [1, 2, 3].map(i => A.art(ART.star(i <= n))));
 
   /* ---------- 3つの場面の切り替え ---------- */
@@ -146,21 +156,23 @@
   /* ---------- わざの書（神・絶対神） ---------- */
   // その相手に出る式の種類だけを、見ぬき方の順に並べる。文と例は speedBook の物（例と同じ数は、対戦に出ない）
   function openBook(rival) {
-    A.sfx('tap');
     A.ask({
       title: 'わざの 書', ok: 'とじる', cancel: null,
       body: h('div', { class: 'adv-sp-book' }, S.speedBook(rival).map(({ title, lines, examples }) => h('section', { class: 'adv-book' },
         h('h3', {}, A.rt(title)),
         h('p', { class: 'adv-sp-book-shows' }, examples.map(({ show }) => h('span', { role: 'img', 'aria-label': showWords(show) }, showNodes(show)))),
-        h('ol', { class: 'adv-book-lines' }, lines.map(t => h('li', {}, A.sumLine(t)))))))
+        h('ol', { class: 'adv-book-lines' }, lines.map(t => h('li', {}, bookLine(t)))))))
     });
   }
   // 出る式の全部を作るのに時間がかかる（後ろの相手で 0.05秒ほど）ので、強さを選んだ時に先に作っておく
+  // 始めるのは、えらんだ相手の のび上がる動きが終わってから（先に始めると、動きが止まって見える）
   const warmed = new Set();
   function warmUp(rival) {
-    if (warmed.has(rival)) return;
-    warmed.add(rival);
-    A.after(30, () => S.speedFormulas(rival));
+    A.after(ROAR_MS + 60, () => {
+      if (warmed.has(rival)) return;
+      warmed.add(rival);
+      S.speedFormulas(rival);
+    });
   }
 
   /* ---------- 相手えらび ---------- */
@@ -196,7 +208,7 @@
 
     const record = h('p', { class: 'adv-sp-record' });
     const tagline = h('p', {}), missLine = h('p', {}, missRule(strength));
-    const book = h('button', { class: 'adv-btn adv-sp-book-open', onclick: () => openBook(at) }, 'わざの 書');
+    const book = h('button', { class: 'adv-btn adv-sp-book-open', onclick: () => { A.sfx('tap'); openBook(at); } }, 'わざの 書');
     function recordLine(i, key) {
       const upper = UPPER[key], mine = upper ? tierOf(key, i) : recordOf(i);
       return [upper ? A.art(upper.mark(upper.name), `adv-sp-record-oni${key === 'zettai' ? ' adv-sp-ring2' : ''}`) : starRow(mine.stars), mine.wins + mine.losses ? `かち ${mine.wins}・まけ ${mine.losses}` : upper ? upper.fresh : 'はじめての あいて'];
@@ -239,7 +251,7 @@
       function roar(key) {
         const upper = UPPER[key], mine = tierOf(key, i);
         A.sfx(upper.cry);
-        move(face.firstChild, [{ transform: 'none' }, { transform: 'scale(1.1,.84)', offset: 0.2 }, { transform: 'translateY(-8%) scale(1.16,1.22) rotate(-4deg)', offset: 0.5 }, { transform: 'none' }], { duration: 640 });
+        move(face.firstChild, [{ transform: 'none' }, { transform: 'scale(1.1,.84)', offset: 0.2 }, { transform: 'translateY(-8%) scale(1.16,1.22) rotate(-4deg)', offset: 0.5 }, { transform: 'none' }], { duration: ROAR_MS });
         burst(upper.burst, face, { count: 26, power: 1.6 });
         A.say(`${upper.name}。${upper.about ? `${upper.about}。${missRule(key)}。` : ''}${mine.wins + mine.losses ? `かち ${mine.wins}・まけ ${mine.losses}` : key === 'oni' ? 'ほんきの はやさ' : upper.fresh}`);
       }
@@ -272,6 +284,7 @@
     }
     function choose(i, byHand) {
       at = i;
+      strength = 'easy';   // 前の相手で えらんだ強さを残さない。開いている相手なら、この後 おすすめの強さになる
       if (usable(i)) lastPick = i;
       tiles.forEach((t, k) => t.setAttribute('aria-pressed', String(k === at)));
       const picture = A.art(A.rivalArt(i));
@@ -280,7 +293,7 @@
       face.removeAttribute('data-oni');
       face.removeAttribute('data-kami');
       tagline.textContent = RIVALS[i].tagline;
-      missLine.textContent = missRule('normal');
+      missLine.textContent = missRule(strength);
       book.hidden = true;
       words.replaceChildren(...heroWords(i));
       acts.replaceChildren(...heroActs(i));
@@ -871,7 +884,9 @@
     const again = h('button', { class: `adv-btn${opened ? '' : ' adv-btn--main'}`, onclick: then(() => begin(change ? { ...setup, strength: wish } : setup)) }, A.rt(againText));
     const next = hasNext && (won || opened) ? h('button', { class: `adv-btn${opened ? ' adv-btn--main' : ''}`, onclick: then(() => begin({ mode: 'vs', rival: no + 1, strength: suggestFor(no + 1) })) }, `つぎの あいて ${RIVALS[no + 1].name}`) : null;
     // 出た式の正体。まけても、ここで見ぬき方を たしかめられる
-    const truth = res.list ? h('section', { class: 'adv-sp-end-list' }, h('h2', {}, '式の 正体'), h('ol', {}, res.list.map(f => h('li', {}, truthLine(f)))), h('button', { class: 'adv-btn', onclick: () => openBook(no) }, 'わざの 書')) : null;
+    // わざの書。負けて案内する時は、式の一覧より上（ボタンの並び）に置く
+    const book = res.list ? h('button', { class: 'adv-btn', onclick: then(() => openBook(no)) }, 'わざの 書') : null, guided = book && res.advice === 'easier';
+    const truth = res.list ? h('section', { class: 'adv-sp-end-list' }, h('h2', {}, '式の 正体'), h('ol', {}, res.list.map(f => h('li', {}, truthLine(f)))), guided ? null : book) : null;
     box.classList.add('adv-sp-night', 'adv-sp-end');
     box.append(...[
       h('div', { class: 'adv-sp-end-stage' }, me, it),
@@ -882,7 +897,7 @@
       opened ? h('p', { class: 'adv-sp-end-open' }, `${RIVALS[no + 1].name}が まっているよ`) : null,
       tip ? h('p', { class: 'adv-sp-end-tip' }, A.rt(tip)) : null,
       gain,
-      h('div', { class: 'adv-sp-end-acts' }, opened ? [next, again] : [again, next], h('button', { class: 'adv-btn', onclick: then(() => openSelect()) }, 'あいてえらびへ')),
+      h('div', { class: 'adv-sp-end-acts' }, opened ? [next, again] : [again, next], guided ? book : null, h('button', { class: 'adv-btn', onclick: then(() => openSelect()) }, 'あいてえらびへ')),
       truth
     ].filter(Boolean));
 
