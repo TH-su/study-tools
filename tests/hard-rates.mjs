@@ -135,9 +135,10 @@ function bestPress(open, took) {
 // 決まった押し方をする解き手。残りは計算しない。way は:
 //   'best' いちばん得な手。割れる素数の数だけは見えているので、出る形の割合から、いちばん当たりやすい押す順を選ぶ（素数を押し切っても、残りが素数1つの時に「素数だ！」と言っても当たるので、1つの順が いくつもの形に当たる）。
 //          はずれたら、返事に合う形だけを残して選び直す
+//   'most' いちばん多い形を そのまま押す（割れる素数の数が同じ物の中で）。はずれたら、2番目・3番目に多い形の残りを押す
 //   'two' いちばん小さい素数を2回・ほかを1回ずつ ／ 'twoRetry' それで はずれた後だけ、小さい順に1つずつ押し足す
 export function guessRate(stage, way, runs = RUNS) {
-  const shares = way === 'best' ? shapeShares(stage).map(([shape, v]) => [[...shape].map(Number), v]) : null;
+  const shares = way === 'best' || way === 'most' ? shapeShares(stage).map(([shape, v]) => [[...shape].map(Number), v]) : null;
   return blindRate(stage, runs, (q, press) => {
     const primes = dividing(q);
     if (way === 'best') {
@@ -151,6 +152,22 @@ export function guessRate(stage, way, runs = RUNS) {
         else open = open.filter(([shape]) => (at < 0 ? !isOneLeft(shape, took) : shape[at] === took[at]));
       }
     }
+    if (way === 'most') {
+      const took = primes.map(() => 0);
+      for (const [shape] of shares.filter(([s]) => s.length === primes.length && s.reduce((a, b) => a + b, 0) > 1)) {
+        if (shape.some((n, i) => n < took[i])) continue;   // もう多く割ったので、この形ではない
+        const taps = shape.flatMap((n, i) => Array(n - took[i]).fill(i));
+        let got = taps.length ? 'divided' : null;
+        while (got === 'divided') {
+          const at = taps.shift();
+          got = press(taps.length ? tapOf(primes[at]) : DECLARE);
+          if (got === 'divided') took[at]++;
+          if (got === null || got === 'finished') return;
+        }
+      }
+      while (!['finished', null].includes(press(DECLARE)));
+      return;
+    }
     let plan = [primes[0], ...primes].map(tapOf).concat(DECLARE), next = 0;
     for (;;) {
       const action = plan.shift() || DECLARE, got = press(action);
@@ -160,7 +177,7 @@ export function guessRate(stage, way, runs = RUNS) {
   });
 }
 export const MASH_HANDS = [['miss', 200, 'はずれるまで連打 200ms'], ['miss', 900, '同 900ms'], ['silent', 200, '反応が無ければ次へ 200ms'], ['once', 900, '1回ずつ 900ms']];
-export const GUESS_HANDS = [['best', 'いちばん得な決まった手'], ['two', '小さい素数だけ2回'], ['twoRetry', '同・はずれた後だけ押し足す']];
+export const GUESS_HANDS = [['most', 'いちばん多い形を そのまま'], ['best', 'いちばん得な決まった手'], ['two', '小さい素数だけ2回'], ['twoRetry', '同・はずれた後だけ押し足す']];
 export const mashLine = stage => (stage >= 7 ? 0.02 : 0.05);   // どの解き手も、クリア率はこれ未満
 // 鬼の線 [下, 上]（じょうずの遊び手）
 export const ONI_LINES = stage => (stage <= 3 ? [0.30, 0.60] : stage <= 6 ? [0.10, 0.30] : stage === 7 ? [0, 0.15] : [0, 0.05]);

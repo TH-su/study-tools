@@ -299,7 +299,7 @@ html[data-keys] .adv-play-key::after { display: block; }
 /* 裏は1行多いので、低い画面・大きい文字でも下が切れない大きさに止める */
 .adv-play-intro[data-tier="lap2"] > p { max-width: calc(100vw - 16px); font-size: min(100%, 6.4vw); }
 /* 帯の頭は、長い国の名前（ことわざの里 裏モード）が大きい文字でも入る大きさに止める。「森」と「裏」の ふりがなが つながらないよう、間をあける */
-.adv-play-intro[data-tier="lap2"] .adv-play-intro-band span { font-size: min(1em, 6.4vw); word-spacing: .5em; }
+.adv-play-intro[data-tier="lap2"] .adv-play-intro-band > span { font-size: min(1em, 6.4vw); word-spacing: .5em; }
 .adv-play-intro[data-tier="lap2"] > .adv-play-intro-boss { width: min(78vw, 36vh, 460px); }
 .adv-play-intro[data-tier="lap2"] > .adv-play-intro-bind { width: fit-content; max-width: min(100vw - 32px, 32em); padding: 6px 16px 8px; border-radius: var(--adv-r); background: #1b2030; color: #ffffff; font-weight: 700; }
 .adv-play-intro-boss { width: min(78vw, 46vh, 460px); transform-origin: 50% 96%; }

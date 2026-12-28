@@ -161,7 +161,7 @@ html[data-theme="night"] .adv-dialog { border-color: var(--adv-line); }
 .adv-dialog-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 .adv-dialog--stage h2 { font-size: min(var(--adv-fs-xl), 8vw); }
 .adv-dialog--stage .adv-dialog-acts { position: sticky; bottom: -18px; z-index: 1; margin: 12px -20px -18px; padding: 8px 20px 18px; background: var(--adv-face); }
-.adv-dialog[data-more] .adv-dialog-acts::before { content: "▼ つづきが あるよ" / ""; position: absolute; inset: auto 0 100%; padding: 22px 0 2px; background: linear-gradient(transparent, var(--adv-face) 60%); color: var(--adv-sub); font-size: min(var(--adv-fs-s), 4.6vw); line-height: 1.4; font-weight: 700; text-align: center; white-space: nowrap; pointer-events: none; }
+.adv-dialog[data-more] .adv-dialog-acts::before { content: "▼ つづきが あるよ"; content: "▼ つづきが あるよ" / ""; position: absolute; inset: auto 0 100%; padding: 22px 0 2px; background: linear-gradient(transparent, var(--adv-face) 60%); color: var(--adv-sub); font-size: min(var(--adv-fs-s), 4.6vw); line-height: 1.4; font-weight: 700; text-align: center; white-space: nowrap; pointer-events: none; }
 @media (max-width: 560px) {
   .adv-dialog--stage { margin-bottom: 16px; }
   .adv-dialog--stage .adv-btn { flex: 1 1 auto; }

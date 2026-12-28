@@ -330,6 +330,8 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
       const rows = await box.locator(':scope > *').evaluateAll(list => list.map(x => { const r = x.getBoundingClientRect(); return [x.className || x.tagName, r.left, r.top, r.right, r.bottom].map(v => (typeof v === 'number' ? Math.round(v) : v)); }));
       check(`${name}: 文が切れない`, rows.filter(r => r[0] === 'P' || r[0] === 'adv-play-intro-bind').length === 2 && rows.filter(r => r[0] === 'P' || r[0] === 'adv-play-intro-bind').every(([, l, t, r, b]) => l >= 0 && r <= 320 && t >= 0 && b <= 640), rows);
       const band = await box.locator('.adv-play-intro-band').evaluate(x => { const list = [], walk = document.createTreeWalker(x, NodeFilter.SHOW_TEXT); while (walk.nextNode()) { const r = document.createRange(); r.selectNodeContents(walk.currentNode); list.push(...r.getClientRects()); } return [Math.min(...list.map(b => b.left)), Math.max(...list.map(b => b.right))].map(Math.round); });
+      const big = await box.locator('.adv-play-intro-band b .adv-rt').evaluate(x => [parseFloat(getComputedStyle(x).fontSize), parseFloat(getComputedStyle(x.closest('b')).fontSize)]);
+      check(`${name}: 面の名前は、ほかの登場と同じ大きさ`, big[0] === big[1] && big[0] >= 40, big);
       check(`${name}: 帯の字も切れない`, band[0] >= 4 && band[1] <= 316, band);
       if (shotDir) await shot(p, path.join(shotDir, `entrance-320-${land}-${fontScale}.png`));
     }
