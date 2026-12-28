@@ -52,7 +52,9 @@ const tier = (p, name) => p.page.locator('.adv-tier').filter({ hasText: name });
 const press = (p, name) => p.page.getByRole('button', { name, exact: true }).click();
 const cut = async (p, n) => { await canAct(p); await p.page.locator(`.adv-play-key[aria-label="${n}で わる"]`).click(); };
 const says = p => p.page.locator('.adv-play-words').innerText();
-const heard = async p => { await p.page.waitForFunction(() => document.getElementById('adv-say').textContent.trim() !== '', null, { timeout: 3000 }).catch(() => {}); return p.page.locator('#adv-say').textContent(); };   // 読み上げは、少し遅れて入る
+// 読み上げは、少し遅れて入る。続けて押すと、前の文が一瞬だけ入ってから新しい文に替わるので、落ち着いてから読む
+const spoken = p => p.page.waitForFunction(() => document.getElementById('adv-say').textContent.trim() !== '', null, { timeout: 3000 }).catch(() => {});
+const heard = async p => { await spoken(p); await p.page.waitForTimeout(100); await spoken(p); return p.page.locator('#adv-say').textContent(); };
 const toMap = (p, land = 'pf') => p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
 // 画面の中の、目に見える文字・読み上げの名前・絵の中の文字・CSS の擬似の文字・data- の値の全部
 const everything = p => p.page.evaluate(() => {
