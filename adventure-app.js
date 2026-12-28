@@ -36,7 +36,7 @@
 //     （reason が 'stars' なら「分配の塔 ステージ3で ★を ふやそう」）、ふつうは ''
 // tiers                                        国の地図の遊び方の名前 {stage: 'ふつう', ura: 'ハード', oni: '鬼ハード'}。鍵は play の mode と同じ
 // paceLine                                     裏の森で、同じ素数を続けて押す時の間の事（文）
-// bindLines(しばり, 1問も落とせないか) → 文の配列   しばり（core の stageRule の binds・問題 q の印）を子どもの言葉で言う
+// bindLines(しばり, 1問も落とせないか, 短い形か) → 文の配列   しばり（core の stageRule の binds・問題 q の印）を子どもの言葉で言う
 // tierOf(mode) → 遊び方の決まり か null       その遊び方の空・相手の絵・いのちで戦うか など（TIER_TABLE の1行）。mode が国の地図の遊び方でない時は null
 // bookPage(kind, cube, more) → 要素         神ハードの「ひでんの書」の1枚。more は下に足す行の配列（無くてよい）。sumLine(文字) → 式の1行の中身（＝ の前後と、かっこの中・数の途中では折らない）
 // showTier(mode)                               次に国の地図を開いた時に見せる遊び方。この端末にも覚える（tiers に無い名前は ふつう）
@@ -154,10 +154,12 @@
   const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
   const TIERS = Object.freeze(Object.fromEntries(Object.entries(TIER_TABLE).map(([mode, t]) => [mode, t.name])));
   // しばり（core の binds。問題 q の印も同じ名前）を、子どもの言葉で。無い物は出さない
-  function bindLines({ blind, nolist, nohint, once }, noSpare = false) {
+  // brief は、始める前の窓の短い形（下のボタンに かくれる行をへらす）
+  function bindLines({ blind, nolist, nohint, once }, noSpare = false, brief = false) {
+    const think = brief ? '' : '。あたまの 中で おぼえて とこう';
     return [
-      blind ? (nolist ? 'わった あとの 数も、えらんだ 素数も 見えないよ。あたまの 中で おぼえて とこう' : 'わった あとの 数は 見えないよ。あたまの 中で おぼえて とこう') : null,
-      nohint ? 'まちがえても ヒントは 出ないよ。じぶんの 力だけで とこう' : null,
+      blind ? `${nolist ? 'わった あとの 数も、えらんだ 素数も' : 'わった あとの 数は'} 見えないよ${think}` : null,
+      nohint ? `まちがえても ヒントは 出ないよ${brief ? '' : '。じぶんの 力だけで とこう'}` : null,
       once ? `チャンスは 1回。${noSpare ? '1問でも まちがえたら、そこで おしまい' : 'まちがえたら、つぎの 問題へ すすむよ'}` : null
     ].filter(Boolean);
   }
@@ -1229,10 +1231,11 @@
   }
   function tierRule(tier, { total, needFirst, maxShown, shields, lives, binds }) {
     if (tierOf(tier).lives) return [`${total}問 ぜんぶ ときぬくと クリア`, lives === 1 ? 'いのちは 1こ。おてつき 1回で おしまい' : `いのちは ${lives}こ。おてつき 1回で 1こ われるよ`];
-    const more = binds ? [...bindLines(binds, maxShown === 0), ...(binds.blind ? [PACE_LINE] : []), `${tierOf(tier).name}は ずかんに 入らないよ`] : [], { once } = binds || {};
-    if (shields) return [`ボスは ${total}問中 ${needFirst}問 いっぱつ ＋ まもりで クリア`, `まもりは ${shields}まい。${once ? '1回 まちがえると' : 'とき方を 見ると'} 1まい われるよ`, ...more];
+    const all = binds && !binds.once && needFirst === total ? ['ぜんぶ 1回で 正解すると クリア'] : [];
+    const more = binds ? [...bindLines(binds, maxShown === 0, true), ...(binds.blind ? [PACE_LINE] : []), `${tierOf(tier).name}は ずかんに 入らないよ`] : [], { once } = binds || {};
+    if (shields) return [`ボスは ${total}問中 ${needFirst}問 いっぱつ ＋ まもりで クリア`, `まもりは ${shields}まい。${once ? '1回 まちがえると' : 'とき方を 見ると'} 1まい われるよ`, ...(once && maxShown ? ['まもりが なくなったら おしまい'] : []), ...more];
     if (once) return [`${total}問中 ${needFirst}問 いっぱつで クリア`, ...(maxShown ? [`まちがえて いいのは ${maxShown}問まで`] : []), ...more];
-    return [`${total}問中 ${needFirst}問 いっぱつで クリア`, ...more, maxShown ? `とき方を 見て いいのは ${maxShown}問まで` : 'とき方を 見たら、クリアには ならないよ'];
+    return [`${total}問中 ${needFirst}問 いっぱつで クリア`, ...all, ...more, maxShown ? `とき方を 見て いいのは ${maxShown}問まで` : 'とき方を 見たら、クリアには ならないよ'];
   }
   // クリアに要る数。相棒のちからで変わるので、今のレベルで始めた1回から読む
   function clearRule(land, stage, level) {
@@ -1320,6 +1323,13 @@
     box.addEventListener('click', stop);
   }
 
+  // 決まりの行が下のボタンに かくれている間だけ、続きがある印を出す（形は CSS の data-more）
+  function moreBelow(box) {
+    const look = () => box.toggleAttribute('data-more', box.scrollHeight - box.scrollTop - box.clientHeight > 8);
+    box.addEventListener('scroll', look, { passive: true });
+    new ResizeObserver(look).observe(box);
+  }
+
   // ふつうの ほかの遊び方の、始める前の窓。「ちからだめし」「ヒントつき」は無い
   function tierSheet(tier, land, stage) {
     const locked = stage > STATE.tierOpen(state(), tier, land), mine = STATE.tierStage(state(), tier, land, stage);
@@ -1327,6 +1337,7 @@
     const room = tier === 'kami' ? KAMI.kamiStage(stage).name : '';
     return openDialog(`adv-dialog--stage adv-dialog--${tier}`, (close, box) => {
       if (room) bookBack(box);
+      if (rule.binds && !locked) moreBelow(box);
       const begin = e => { const from = centerOf(e.currentTarget); close(null); enterPlay({ mode: tier, land, stage }, from); };
       const line = h('p', { class: 'adv-sheet-line' }, room ? rt(tierLine(tier, land, stage, rule)) : tierLine(tier, land, stage, rule));
       return [
