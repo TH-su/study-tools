@@ -173,6 +173,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
       const text = await p.page.locator('dialog').innerText(), rule = CORE.stageRule({ mode: MODE, land, stage, level: xp ? 10 : 1 }), b = rule.binds, name = `窓 ${land} ${stage}面 ${xp ? 'レベル10' : 'レベル1'}`;
       check(`${name}: 題と、問題数・いっぱつの数`, text.includes(NAME) && text.includes(`${rule.total}問中 ${rule.needFirst}問 いっぱつ`), text);
       check(`${name}: しばりの文`, /わった あとの/.test(text) === Boolean(b.blind) && /えらんだ 素数も 見えないよ/.test(text) === Boolean(b.nolist) && /ヒントは 出ないよ/.test(text) === Boolean(b.nohint) && /チャンスは 1回/.test(text) === Boolean(b.once), text);
+      check(`${name}: 続けて押す時の間の事を、森だけで言う`, text.includes('おなじ 素数を つづけて おすときは、すこし まを あけてね') === (land === 'pf'), text);
       check(`${name}: 図鑑に入らない事`, text.includes('裏モードは ずかんに 入らないよ'), text);
       if (land !== 'pf') check(`${name}: 全部いっぱつが要ると言い、落としてよい数を言わない`, rule.needFirst === rule.total && !/いいのは/.test(text), text);
       const none = Boolean(b.once) && land !== 'pf';   // 1問も落とせない面
@@ -331,6 +332,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     await begin(MODE, 'pf');
     await box.waitFor({ timeout: 4000 });
     check('あそびかた: はじめての裏の森では、裏の説明', /わった あとの 数は 見えないよ/.test(await box.innerText()), await box.innerText());
+    check('あそびかた: 裏の森では、続けて押す時の間の事も言う', (await box.innerText()).replace(/\s/g, '').includes('おなじ素数をつづけておすときは、すこしまをあけてね'), await box.innerText());
     await press(p, 'わかった');
     await p.page.waitForFunction(() => localStorage.getItem('advcfg_howto') !== null, null, { timeout: 3000 });
     check('あそびかた: 裏は裏の印', JSON.stringify(await kept()) === '["lap2:pf"]', await kept());

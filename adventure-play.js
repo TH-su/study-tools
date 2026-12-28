@@ -314,7 +314,7 @@
     kj: { picture: kjPicture, lines: ['ことばと いみを つなげよう', '4つの 中から 1つ えらんでね'] }
   };
   // 割った後の数を見せない問題では、「数を 小さくしよう」と言わない
-  const howLines = q => (q.blind ? ['われる 素数を おそう', ...A.bindLines({ blind: q.blind, nolist: q.nolist }), 'もう われなければ「素数だ！」'] : HOW[q.land].lines);
+  const howLines = q => (q.blind ? ['われる 素数を おそう', ...A.bindLines({ blind: q.blind, nolist: q.nolist }), A.paceLine, 'もう われなければ「素数だ！」'] : HOW[q.land].lines);
   const howBody = (q, chance, goal) => h('div', { class: 'adv-play-how', 'data-land': q.land },
     HOW[q.land].picture(),
     h('ul', {}, howLines(q).concat(chance, goal || []).map(t => h('li', {}, rt(t)))));
