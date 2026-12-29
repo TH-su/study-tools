@@ -156,9 +156,12 @@
   // 地図の遊び方が、はじめて開く条件。開いた後は、クリアした次のステージまで（tierOpen）
   const TIER_FIRST = {
     ura: (state, land) => state.lands[land].open >= URA_OPEN_AT,
-    oni: state => tierTop(state, 'ura', 'pf') >= ONI_OPEN_AT,
-    [KAMI]: state => tierTop(state, 'oni', 'pf') >= KAMI_OPEN_AT,
     [LAP2]: () => true
+  };
+  // 森の、前の段のクリアで開く遊び方。after 前の段 ／ at そこの、このステージをクリアしたら
+  const TIER_AFTER = {
+    oni: { after: 'ura', at: ONI_OPEN_AT },
+    [KAMI]: { after: 'oni', at: KAMI_OPEN_AT }
   };
   // 対戦の上の強さ（記録の側。経験値の倍率・相手の速さ・見せ方は adventure-speed.js の UPPER）
   //   key 記録の場所 ／ after 開く条件の元（その強さで1回勝つと開く。null は、ふつうの記録 speed.rivals。null でない強さは、自分の勝ち負けの記録があれば、それだけでも開いている） ／ halfWins 経験値が半分になる、勝った回数
@@ -899,14 +902,13 @@
       giveXp(c, xpTotal(ev));
       if (!day.lands.includes(land)) day.lands.push(land);
       const stars = Math.max(1, amount(ev.stars, 3)), newThree = stars === 3 && st.stars < 3;
-      const open = tierOpen(s, tier, land), oni = tierOpen(s, 'oni', 'pf'), kami = tierOpen(s, KAMI, 'pf');
+      const open = tierOpen(s, tier, land), waiting = Object.keys(TIER_AFTER).filter(k => TIER_AFTER[k].after === tier && !tierOpen(s, k, 'pf'));
       st.clears += 1;
       st.stars = Math.max(st.stars, stars);
       rewards.push({ type: 'stars', tier, land, stage, stars, best: st.stars });
       const next = tierOpen(s, tier, land);
       if (next > open) rewards.push({ type: 'unlock', what: `${tier}Stage`, land, stage: next });
-      if (!oni && tier === 'ura' && tierOpen(s, 'oni', 'pf')) rewards.push({ type: 'unlock', what: 'oni', land: 'pf' });
-      if (!kami && tier === 'oni' && tierOpen(s, KAMI, 'pf')) rewards.push({ type: 'unlock', what: KAMI, land: 'pf' });
+      for (const what of waiting) if (tierOpen(s, what, 'pf')) rewards.push({ type: 'unlock', what, land: 'pf' });   // 名前は、画面の UNLOCKS にも要る
       questAdd(c, 'stage2');
       if (newThree) questAdd(c, 'star3');
     }
@@ -947,11 +949,15 @@
     const stages = stagesIn(state, tier, land);
     return Math.max(0, ...Object.keys(stages).filter(i => stages[i].clears > 0).map(Number));
   }
+  function firstOpen(state, tier, land) {
+    const row = own(TIER_AFTER, tier);
+    return row ? tierTop(state, row.after, 'pf') >= row.at : TIER_FIRST[tier](state, land);
+  }
   // どのステージまで開いているか（0 は閉じている）。記録に持たず、いつもここで決める
   function tierOpen(state, tier, land) {
     if (!isTier(tier, land)) return 0;
     const top = tierTop(state, tier, land);
-    return top > 0 ? Math.min(top + 1, Object.keys(state.lands[land].stages).length) : TIER_FIRST[tier](state, land) ? 1 : 0;
+    return top > 0 ? Math.min(top + 1, Object.keys(state.lands[land].stages).length) : firstOpen(state, tier, land) ? 1 : 0;
   }
   // 対戦の、強さ strength（null はふつう）の相手 i の記録。まだ無ければ undefined
   function duelsOf(state, strength, i) {

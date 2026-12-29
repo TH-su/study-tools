@@ -4,8 +4,8 @@
 //
 // ■ 画面が使う口
 // KAMI_RULES[stage]                    ステージ（1〜8）ごとの問題数・いのち・種類・数の範囲。難しさはこの表だけで決まる（tests/kami-rates.mjs の表を見て決めた）
-// kamiStage(stage) → { stage, name（間の名前）, line（種類の一言）, questions, lives, kinds:[種類…] } か null（無いステージ）
-// kamiQuestion(stage, rng, { recent:[問題の印…], past:[この回で出た q…] }) → q     ふだんは core の runNextQuestion が呼ぶ
+// kamiStage(stage, tier?) → { stage, name（間の名前）, line（種類の一言）, questions, lives, kinds:[種類…] } か null（無いステージ）
+// kamiQuestion(stage, rng, { recent:[問題の印…], past:[この回で出た q…], tier, binds }) → q     ふだんは core の runNextQuestion が呼ぶ。tier は段（省くと神）・binds は q に付ける しばりの印（無ければ付けない）
 //   q ＝ { land:'pf', d:12, kami:true, kind, form, op:'mul'|'add', need, 材料, prompt:[行…], help, keys:[15個・小さい順], answer, explain:[行…], hints:false }
 //     kind 'lcm'|'gcd'|'square'|'divisors'|'pair'|'fermat'
 //     form lcm・gcd は 'two'|'three'、square は 'square'（平方数）|'cube'（立方数）、divisors は 'plain'|'set'（使う素数が決まっている）、pair は 'any'|'max'|'min'|'triple'、fermat は 'help'|'plain'
@@ -72,6 +72,9 @@
         pair: { max: { from: 44, to: 94, ways: 3 } }, fermat: { plain: { to: 499, gap: 12, ways: 1 } }
       } }
   ];
+
+  // 段（遊び方の mode）ごとの表。段を渡さない時は、神ハード
+  const MAKE_RULES = { kami: KAMI_RULES };
 
   /* ---------- 数の道具 ---------- */
   // 読み込む順番に縛られないよう、呼ばれた時に探す（core も、ここを呼ばれた時に探す）
@@ -308,13 +311,14 @@
   const kamiKey = q => keyOf(q.kind, q);
   // 書は解いている間も読めるので、書の例と同じ問題は、どの間でも出さない
   const examplesOf = kind => BOOKS[kind].examples.map(m => keyOf(kind, m));
-  // 表と書だけで決まるので、1度作ったら使い回す
+  const ruleOf = (tier, stage) => (own(MAKE_RULES, tier) || [])[stage];
+  // 表と書だけで決まるので、1度作ったら使い回す（段と面で範囲がちがうので、控えの鍵には両方を入れる）
   const pools = {};
-  function poolOf(stage, kind, form) {
-    const at = [stage, kind, form].join();
+  function poolOf(tier, stage, kind, form) {
+    const at = [tier, stage, kind, form].join();
     if (!pools[at]) {
       const shown = examplesOf(kind);
-      pools[at] = KINDS[kind].pool(KAMI_RULES[stage].forms[kind][form], form).map(g => g.filter(m => !shown.includes(keyOf(kind, m)))).filter(g => g.length);
+      pools[at] = KINDS[kind].pool(ruleOf(tier, stage).forms[kind][form], form).map(g => g.filter(m => !shown.includes(keyOf(kind, m)))).filter(g => g.length);
     }
     return pools[at];
   }
@@ -332,22 +336,22 @@
     const at = m => recent.lastIndexOf(keyOf(kind, m)), left = recent.length ? groups.map(g => g.filter(m => at(m) < 0)).filter(g => g.length) : groups;
     return left.length ? pick(rng, pick(rng, left)) : groups.flat().reduce((a, b) => (at(b) < at(a) ? b : a));
   }
-  function makeQuestion(stage, kind, form, m, rng) {
+  function makeQuestion(range, kind, form, m, rng) {
     const { op, need, answer, text, explain, help, keys } = KINDS[kind], list = answer(m, form);
     return {
       land: 'pf', d: D, kami: true, kind, form, op, need: need ? need(form) : null, ...m,
-      prompt: text(m, form), help: help && form === 'help' ? help(m, list) : null, keys: keys ? keys(list, rng, KAMI_RULES[stage].forms[kind][form]) : plainKeys(),
+      prompt: text(m, form), help: help && form === 'help' ? help(m, list) : null, keys: keys ? keys(list, rng, range) : plainKeys(),
       answer: list, explain: explain(m, form, list), hints: false
     };
   }
   function kamiQuestion(stage, rng, ctx) {
-    const rule = KAMI_RULES[stage], { recent = [], past = [] } = ctx || {};
-    if (!rule) throw new Error(`神ハードに無いステージです: ${stage}`);
+    const { recent = [], past = [], tier = 'kami', binds } = ctx || {}, rule = ruleOf(tier, stage);
+    if (!rule) throw new Error(`「つくる」問題に無いステージです: ${tier} ${stage}`);
     const [kind, form] = nextForm(rule, rng, past);
-    return makeQuestion(stage, kind, form, drawFrom(poolOf(stage, kind, form), kind, rng, recent), rng);
+    return { ...makeQuestion(rule.forms[kind][form], kind, form, drawFrom(poolOf(tier, stage, kind, form), kind, rng, recent), rng), ...binds };   // しばりの印は、ここでだけ付ける（神には無い）
   }
-  function kamiStage(stage) {
-    const rule = KAMI_RULES[stage];
+  function kamiStage(stage, tier = 'kami') {
+    const rule = ruleOf(tier, stage);
     return rule ? { stage, name: rule.name, line: rule.line, questions: rule.questions, lives: rule.lives, kinds: Object.keys(rule.forms) } : null;
   }
 
@@ -421,7 +425,7 @@
   }
 
   const api = {
-    KAMI_RULES, KAMI_MAX_CARDS, KAMI_MAX_VALUE, KAMI_HOW, KAMI_KINDS: Object.keys(KINDS),
+    KAMI_RULES, MAKE_RULES, KAMI_MAX_CARDS, KAMI_MAX_VALUE, KAMI_HOW, KAMI_KINDS: Object.keys(KINDS),
     kamiStage, kamiQuestion, kamiStart, kamiAct, kamiCan, kamiCheck, kamiShown, kamiShownLine, kamiValue, kamiLine, kamiAnswer, kamiSolution, kamiKey, kamiBook
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
