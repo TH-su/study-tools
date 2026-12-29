@@ -3,6 +3,8 @@
 // 直す前の版（bacab0b）は before-overlay.js が git から読む。同じ種・同じ手なら、決まり・問題・途中・まとめが1字も同じ事を見る。
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const CORE = require('../adventure-core.js');
 const KOTOWAZA = require('../kotowaza-data.js');
 const { before, skip } = require('./before-overlay.js');
@@ -59,4 +61,23 @@ test('前と同じ: 裏の数の幅（lap2Width）と、クリアの線（lap2Li
       same(CORE.lap2Line(land, stage, hard), OLD.lap2Line(land, stage, hard), `${land} ${stage}面 級${level} ${once}`);
     }
   }
+});
+
+/* ---------- 表どうしの つなぎ ---------- */
+const MODES = Object.keys(CORE.MODE_TABLE), LAPS = MODES.filter(mode => CORE.MODE_TABLE[mode].lap);
+const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+test('つなぎ: 遊べる国のある裏には、必ず重ねる決まりがある（8つの面の全部で始められて、しばりが付く）', () => {
+  assert.ok(LAPS.length >= 5 && LAPS.includes('lap2'));
+  for (const { mode, land, stage } of roomsOf(CORE, LAPS)) {
+    const rule = CORE.stageRule({ mode, land, stage }), why = `${mode} ${land} ${stage}面`;
+    assert.ok(rule && rule.total > 0 && rule.binds && Object.keys(rule.binds).length > 0, why);
+    assert.equal(CORE.runSummary(CORE.startRun({ mode, land, stage })).total, rule.total, why);
+  }
+});
+test('つなぎ: 遊び方ごとの決まりの表（core の PLANS）に、裏の遊び方を名前で書かない（裏は、元の遊び方に重ねて作る）', () => {
+  const plans = read('adventure-core.js').match(/\n  const PLANS = \{\n([\s\S]*?)\n  \};/);
+  assert.ok(plans, 'adventure-core.js の PLANS の書き方が変わった');
+  const names = [...plans[1].matchAll(/(?:^ {4}|, )(\w+)(?:\(|:)/gm)].map(m => m[1]);
+  assert.ok(['stage', 'ura', 'oni', 'kami', 'zkami'].every(mode => names.includes(mode)), names.join());
+  assert.deepEqual(LAPS.filter(mode => new RegExp(`\\b${mode}\\b`).test(plans[1])), []);
 });

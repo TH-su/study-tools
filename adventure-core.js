@@ -63,6 +63,7 @@
 //   MODE_TABLE → 国の地図の遊び方の表 {遊び方: {base, lands, lives, make, needsKami, lap, record, zukan}}（凍結。意味は表の上）。遊べる国・いのちで戦うか・記録に入れるか などの持ち主は、ここだけ（state と画面も読む）
 //     lapPlain・lapOni・lapKami・lapZkami は、記録の置き場だけがあって、まだ遊べない（lands が空。stageRule は null、startRun は投げる）
 //   遊び方ごとの決まり（問題の数・クリアの線・段・いのち・まもり・おまけ・★）は、中の表 PLANS に1つにまとめてある。鬼の数の種類と いのちは ONI_RULES
+//     裏（MODE_TABLE に base がある遊び方）は PLANS に無い。元の遊び方の決まりに、表 LAP_RULES の裏の決まりを重ねて作る（lapPlan）。今 LAP_RULES にあるのは、元がハードの裏（lap2）だけ
 //   mode 'ura' はハード（4つの国・stage 1〜8）、'oni' は鬼ハード（land は 'pf' だけ・stage 1〜8）。ふつうの 'stage' とは別の遊び方で、記録も別（state の tiers）
 //     ハード: 段は 5〜11・ボスは 10〜12。要る いっぱつは 森8・峠5・分配5・里9・ボス9 で、解き方を見たら届かない。ボスの まもりは 相棒のちからの数−2。
 //       ヒントを先に出さない・続けてまちがえても やさしくしない・assist は効かない
@@ -72,7 +73,7 @@
 //       いのち・★・届かない時の決まりは鬼と同じ。おまけは鬼の1.5倍。リベンジにも図鑑（items.primes）にも残さず、キラは出ない。
 //       run.q は kamiQuestion の q、run.play は kamiStart の様子。結果の1問は built（置いた札・小さい順）も持つ
 //     絶対神（mode 'zkami'・land は 'pf' だけ）: 神と同じ「つくる」問題の、上の段（表は adventure-kami.js の ZKAMI_RULES）。できた値を「できた！」まで見せず（blind）、解いている間は書を読めない（nobook）。しばりは問題 q の印としても付く。いのち・★・おまけ・残さない物は神と同じ
-//     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: 森の段・問題数・要る いっぱつ（1〜6面）はハードと同じ（数の幅は、1・2・7面とボスだけ裏の表 LAP2_WIDTH）。ほかの国は、2つ上の面の段の問題（LAP2_DS_REST）で、1〜3面は問題がハードより2問多く、落としてよいのは1問（LAP2_MORE）。4面からは問題数がハードと同じで、全部いっぱつが要る。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
+//     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: ハードの決まりに、表 LAP_RULES.ura を重ねた物。森の段・問題数・要る いっぱつ（1〜6面）はハードと同じ（数の幅は、1・2・7面とボスだけ裏の表 LAP2_WIDTH）。ほかの国は、2つ上の面の段の問題（LAP2_DS_REST）で、1〜3面は問題がハードより2問多く、落としてよいのは1問（LAP2_MORE）。4面からは問題数がハードと同じで、全部いっぱつが要る。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
 //       blind 割った後の数を見せない（同じ素数を2回以上使う数だけを出す。genRepeat） ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
 //       once の面（7・8面）は、しばりの表に書いた数まで落としてよく、こえたら その場で終わる（needFirst は 問題数 − その数）。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
 //   stageRule({ mode:'stage'|'ura'|'oni'|'kami'|'zkami'|'lap2', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数。しばりのある面だけ binds（{blind:true, …}）も持つ
@@ -258,21 +259,23 @@
       prime: [creaturePrimes(keys[keys.length - 1]).filter(p => p <= prime.cap).map(p => [p])]
     });
   }
-  // 裏の森の出題: その面の幅（lap2Width の上限と個数）の数のうち、同じ素数を2回以上使い、違う素数が2つ以上ある数だけ。
+  // 裏の森の出題: その面の幅（lapWidth の上限と個数）の数のうち、同じ素数を2回以上使い、違う素数が2つ以上ある数だけ。
   //   どの素数も1回だけの数は、割れる素数を1回ずつ押すだけで、素数1つだけの数（8・27）は、同じ素数を押し続けるだけで、割った後の数を覚えなくても解ける
   // 数の形（小さい順の素数ごとの、使う回数。2×2×3×7 は 2・1・1）を先に引き、その形の数を同じ割合で引く。形がかたよると、決まった押し方でよく当たってしまう（tests/hard-rates.mjs の guessRate）
   //   数の種類が少ない形も LAP2_SHAPE_MAX 種までは重みをそろえる（それより多い形ばかりにならず、1つの数ばかりも出ない）
   const LAP2_SHAPE_MAX = 3;
-  // 裏の森だけの、数の幅。無い面は、段の幅（PF_RULES）のまま。使う素数とキーは、どの面も段の物。面が進んでも、上限も個数も下がらないようにする
+  // 元がハードの裏の森だけの、数の幅。無い面は、段の幅（PF_RULES）のまま。使う素数とキーは、どの面も段の物。面が進んでも、上限も個数も下がらないようにする
   //   1・2面: 段の幅だと数が106・162種類しか無く、形が少ないので、決まった押し方で当たる
   //   7面・ボス: 段の幅だと、鬼と同じくらいのクリア率になる（tests/hard-rates.mjs の表で決めた）
   const LAP2_WIDTH = { 1: { cap: 1700, count: [2, 6] }, 2: { cap: 2000, count: [2, 6] }, 7: { cap: 100000, count: [5, 8] }, 8: { cap: 100000, count: [5, 8] } };
-  const lap2Width = (stage, d) => { const { cap, count } = LAP2_WIDTH[stage] || PF_RULES[d]; return { cap, count, wide: stage in LAP2_WIDTH }; };
+  // base は元の遊び方。裏だけの幅の表は、元の遊び方ごとに LAP_RULES の width が持つ
+  const lapWidth = (base, stage, d) => { const { width } = LAP_RULES[base], { cap, count } = width[stage] || PF_RULES[d]; return { cap, count, wide: stage in width }; };
+  const lap2Width = (stage, d) => lapWidth('ura', stage, d);
   const repeatPools = {};
-  function repeatPool(stage, d) {
-    const key = `${stage}:${d}`;
+  function repeatPool(base, stage, d) {
+    const key = `${base}:${stage}:${d}`;
     if (repeatPools[key]) return repeatPools[key];
-    const { use } = PF_RULES[d], { cap, count: [low, high] } = lap2Width(stage, d), shapes = new Map();
+    const { use } = PF_RULES[d], { cap, count: [low, high] } = lapWidth(base, stage, d), shapes = new Map();
     for (let n = low; n <= high; n++) for (const factors of productsOf(primesUpTo(use), n, cap)) {
       const primes = [...new Set(factors)], shape = primes.map(p => factors.filter(f => f === p).length).join();
       if (primes.length === n || primes.length === 1) continue;
@@ -280,7 +283,7 @@
     }
     return (repeatPools[key] = [...shapes.values()].map(list => [Math.min(list.length, LAP2_SHAPE_MAX), list]));
   }
-  const genRepeat = (stage, d, rng) => makePf(d, pick(rng, pickWeighted(rng, repeatPool(stage, d))));
+  const genRepeat = (base, stage, d, rng) => makePf(d, pick(rng, pickWeighted(rng, repeatPool(base, stage, d))));
   // quiet は鬼の問題の印。割れる素数を教えず、同じキーの連打を おてつきに数えない（pfAct）
   function genOni(stage, rng) {
     const kind = pickWeighted(rng, Object.entries(ONI_RULES[stage].mix).map(([name, rate]) => [rate, name]));
@@ -706,7 +709,7 @@
     if (!LANDS.includes(land)) throw new Error(`知らない国です: ${land}`);
     return drawFresh(() => MAKERS[land](clampD(d), rng, ctx), ctx);
   }
-  const genRepeatQuestion = (stage, d, rng, ctx) => drawFresh(() => genRepeat(stage, clampD(d), rng), ctx);
+  const genRepeatQuestion = (base, stage, d, rng, ctx) => drawFresh(() => genRepeat(base, stage, clampD(d), rng), ctx);
   function genOniQuestion(stage, rng, ctx) {
     if (!ONI_RULES[stage]) throw new Error(`鬼ハードに無いステージです: ${stage}`);
     return drawFresh(() => genOni(stage, rng), ctx);
@@ -879,7 +882,8 @@
   const isMake = mode => Boolean(modeOf(mode)) && modeOf(mode).make;
   const needsKami = mode => Boolean(modeOf(mode)) && modeOf(mode).needsKami;
 
-  // 裏モード（mode は 'lap2'）の、面ごとの しばり。割った後の数を画面が見せるのは森だけなので、ほかの国はヒントを無くす
+  // 元がハードの裏（mode は 'lap2'）の決まり。使うのは、下の LAP_RULES.ura だけ
+  // 面ごとの しばり。割った後の数を画面が見せるのは森だけなので、ほかの国はヒントを無くす
   //   once はチャンス1回。数は、落としてよい問題の数（こえたら、そこで終わる）。森のほかは 1 でもハードより易しくなるので 0（tests/hard-rates.mjs の表で決めた）
   const LAP2_BINDS = [null, ...Array(3).fill({ blind: true }), ...Array(3).fill({ blind: true, nolist: true }), { blind: true, nolist: true, once: 2 }, { blind: true, nolist: true, once: 1 }];
   const LAP2_BINDS_REST = [null, ...Array(6).fill({ nohint: true }), ...Array(2).fill({ nohint: true, once: 0 })];
@@ -894,6 +898,17 @@
     if (once !== undefined) return { total: all, needFirst: all - once, maxShown: once, shields: stage === BOSS_STAGE ? once + 1 : null };
     return { total: all, needFirst: land === 'pf' ? needFirst : early ? needFirst + LAP2_MORE : all, maxShown, shields };
   }
+
+  const lifeStars = (firstCount, total) => (firstCount === total ? 3 : 2);   // いのちの遊び方と、裏の★
+  // 裏の決まりの表。鍵は元の遊び方（MODE_TABLE の base）。元の決まりに重ねる物だけを書く（重ね方は lapPlan）。行の無い遊び方の裏は、始められない
+  //   binds(国) 面ごとの しばり（値が true でない once は、落としてよい問題の数） ／ ds(国) 面ごとの出す段（null は、元の遊び方と同じ段）
+  //   line クリアの線（問題の数・要る いっぱつ・見てよい解き方・まもり） ／ width 森の、裏だけの数の幅（無い面は段の幅） ／ stars ★の数え方
+  const LAP_RULES = {
+    ura: {
+      binds: land => (land === 'pf' ? LAP2_BINDS : LAP2_BINDS_REST), ds: land => (land === 'pf' ? null : LAP2_DS_REST),
+      line: lap2Line, width: LAP2_WIDTH, stars: lifeStars
+    }
+  };
 
   // 塔の段は階だけで決まる（ちからでは決めない。下がると、のぼるほど難しいと言えなくなる）
   const TOWER_TOP_FROM = 4 * (TOWER_D_MAX - 1) + 1;   // ここから上は、ずっといちばん上の段
@@ -918,13 +933,12 @@
   }
   const perksOf = run => run.perks || PLAIN; // 前の版で始めた回には無い
 
-  // 遊び方ごとの決まり。遊び方で変わる所は、全部ここから読む（mode の名前で分けるのは、この表と、国と段を順に回す塔・鬼の出題だけ）
+  // 遊び方ごとの決まり。遊び方で変わる所は、全部ここから読む（mode の名前で分けるのは、この表と、国と段を順に回す塔・鬼の出題だけ。裏は、下の lapPlan）
   //   total 問題の数（0 は始められない） ／ needFirst・maxShown クリアの線（null は決まり無し） ／ ds 出す段（2つ以上なら、その中から引く）
   //   boss ボスか ／ shields まもり ／ lives いのち（どちらも null は無し） ／ bonus クリアのおまけの元（相棒のちからを掛ける前）
   //   stars ★の数え方（null は★なし） ／ toGo 届かなかった時に、足りない いっぱつと 見すぎた解き方の数を渡すか ／ easier 2問続けてまちがえたら1段やさしくするか ／ plainArt 絵で答えが分からない描き方にするか ／ review まちがいをリベンジへ残すか ／ zukan 解いた物を図鑑（素数・ことわざの札）に数えるか（この2つは、地図の遊び方では MODE_TABLE の record・zukan。PLANS には書かない）
   //   binds しばり {blind, nolist, nohint, once, nobook}（意味はファイルの頭）。問題 q の印にもなる
   const PLAN = { total: 0, needFirst: null, maxShown: null, ds: null, boss: false, shields: null, lives: null, bonus: 0, stars: null, toGo: false, easier: false, plainArt: false, review: true, zukan: true, binds: {} };
-  const lifeStars = (firstCount, total) => (firstCount === total ? 3 : 2);   // いのちの遊び方と、裏の★
   const isStageNo = stage => Number.isInteger(stage) && stage >= 1 && stage <= STAGES;
   // 「つくる」問題の遊び方の決まり。段のちがいは MAKE_TIERS と、adventure-kami.js の表だけ
   function makePlan({ mode, stage }) {
@@ -958,24 +972,29 @@
       };
     },
     kami: makePlan, zkami: makePlan,
-    lap2(run, perk) {
-      const hard = PLANS.ura(run, perk), { land, stage } = run;
-      if (!hard.total) return {};
-      const row = (land === 'pf' ? LAP2_BINDS : LAP2_BINDS_REST)[stage], binds = Object.fromEntries(Object.keys(row).map(name => [name, true]));
-      const ds = land === 'pf' ? hard.ds : LAP2_DS_REST[stage];
-      return { ...hard, ds, bonus: clearBonus({ d: Math.max(...ds), boss: hard.boss }), ...lap2Line(land, stage, { ...hard, once: row.once }), binds, stars: lifeStars };
-    },
     trial: ({ stage }) => ({ total: TRIAL_QUESTIONS, needFirst: TRIAL_QUESTIONS, ds: [stage] }),
     tower: ({ floor }) => ({ total: TOWER_QUESTIONS, needFirst: towerPass(floor) }),
     chest: ({ stage }) => ({ total: 1, needFirst: 1, ds: [stage + 2] }),
     review: ({ questions }) => ({ total: questions.length, needFirst: questions.length })
   };
+  // 裏の決まり。元の遊び方の決まりは planOf から取り（遊べる国・相棒のちからも、元の遊び方と同じに効く）、そこへ重ねる
+  //   元のまま boss・lives・easier・toGo・plainArt ／ 表から total・needFirst・maxShown・shields（line）、ds、binds、stars ／ bonus は、重ねた段で計算し直す
+  //   review・zukan は、外側の planOf が裏の行（MODE_TABLE）の値にする
+  function lapPlan(run) {
+    const { land, stage } = run, { base } = modeOf(run.mode), rule = LAP_RULES[base], from = rule ? planOf({ ...run, mode: base }) : PLAN;
+    if (!from.total) return {};
+    const limits = rule.binds(land)[stage], ds = (rule.ds(land) || [])[stage] || from.ds;
+    return {
+      ...from, ...rule.line(land, stage, { ...from, once: limits.once }), ds, bonus: clearBonus({ d: Math.max(...ds), boss: from.boss }),
+      binds: Object.fromEntries(Object.keys(limits).map(name => [name, true])), stars: rule.stars
+    };
+  }
   // 遊べない国は、ここで閉じる（中の表も神の部品も呼ばない）。'stage' だけは、前から国を見ていないので そのまま
   function planOf(run) {
     const row = modeOf(run.mode);
     if (row && run.mode !== 'stage' && !row.lands.includes(run.land)) return PLAN;
-    const plan = Object.prototype.hasOwnProperty.call(PLANS, run.mode) ? PLANS[run.mode](run, perksOf(run)) : null;
-    return { ...PLAN, ...plan, ...(row ? { review: row.record, zukan: row.zukan } : null) };   // 記録に入れるかは、いつも表が決める（ほかの遊び方の決まりを借りる物があっても）
+    const plan = row && row.lap ? lapPlan(run) : Object.prototype.hasOwnProperty.call(PLANS, run.mode) ? PLANS[run.mode](run, perksOf(run)) : null;
+    return { ...PLAN, ...plan, ...(row ? { review: row.record, zukan: row.zukan } : null) };   // 記録に入れるかは、いつも表が決める（裏は、元の遊び方の決まりを借りる）
   }
   function stageRule({ mode, land, stage, level }) {
     if (!STAGE_MODES.includes(mode) || !LANDS.includes(land) || !isStageNo(stage)) return null;
@@ -1054,7 +1073,7 @@
     if (run.mode === 'oni') return genOniQuestion(run.stage, rng, more);
     if (isMake(run.mode)) return kamiPart().kamiQuestion(run.stage, rng, { recent, past: run.results.map(r => r.q), tier: run.mode, binds: planOf(run).binds });
     const [land, d] = nextLandAndD(run, rng, ctx), { plainArt, binds } = planOf(run);
-    return Object.assign({}, binds.blind ? genRepeatQuestion(run.stage, d, rng, more) : genQuestion(land, d, rng, more), land === 'pf' && plainArt ? { hints: false } : null, binds);
+    return Object.assign({}, binds.blind ? genRepeatQuestion(modeOf(run.mode).base, run.stage, d, rng, more) : genQuestion(land, d, rng, more), land === 'pf' && plainArt ? { hints: false } : null, binds);
   }
   function runNextQuestion(run, rng, ctx) {
     if (run.q || isDone(run)) return run;
