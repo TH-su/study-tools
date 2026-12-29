@@ -216,7 +216,7 @@ html[data-theme="night"] [data-sky="kami"] { --sky-a: #7a5312; --sky-b: #c8963a;
 /* 神の後光の外に、金の輪（輪の中心は、神の絵の後光の中心。絵の枠が横に のびても、絵の高さに合う） */
 [data-tier="zkami"] :is(.adv-square-boss, .adv-play-foe, .adv-play-intro-boss, .adv-kami-host) { position: relative; isolation: isolate; }
 [data-tier="zkami"] :is(.adv-square-boss, .adv-play-foe, .adv-play-intro-boss, .adv-kami-host)::before { content: ""; position: absolute; z-index: -1; inset: -9% 0 1%; --adv-rim: clamp(3px, .7vh, 7px); background: radial-gradient(circle closest-side, transparent calc(100% - var(--adv-rim) - 1px), var(--adv-gold) calc(100% - var(--adv-rim)) calc(100% - 1px), transparent); }
-[data-tier="zkami"] .adv-tier-mark:not([aria-disabled] *) { border-radius: 50%; box-shadow: 0 0 0 2px var(--adv-gold); }
+.adv-tier[data-tier="zkami"] .adv-tier-mark:not([aria-disabled] *) { border-radius: 50%; box-shadow: 0 0 0 2px var(--adv-gold); }
 [data-sky="lap2"] { --sky-a: #2b3247; --sky-b: #5c6782; --sky-c: #b4bccd; --hill-1: #59627a; --hill-2: #717b94; --hill-3: #8d96ad; --path: #c6ccd9; --light: #e9edf6; }
 [data-sky="lap2"] .adv-cloud { opacity: .3; }
 [data-sky="lap2"] .adv-vista-place { filter: grayscale(.85) brightness(.8); }
