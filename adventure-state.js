@@ -80,7 +80,8 @@
 //   神の記録は tiers.kami ＝ {pf:{stages:…}}（中の形は鬼と同じ）。最初の神の runEnd で作り、それまでは tiers があっても kami の項目そのものが無い。次の口は、無くても「まだ何もしていない」値を返す
 //   対戦の神・絶対神の記録は tiers.speedKami・tiers.speedZettai（中の形は speedOni と同じ）。kami と同じく、最初の1戦で作るまでは項目そのものが無い
 //   裏モードの記録は tiers.lap2 ＝ {国:{stages:…}}（4つの国。中の形はハードと同じ）。これも、最初の裏の runEnd で作るまでは項目そのものが無い
-//   絶対神ハードの記録は tiers.zkami ＝ {pf:{stages:…}}（中の形は神と同じ）。これも、最初の絶対神の runEnd で作るまでは項目そのものが無い
+//   絶対神ハードの記録は tiers.zkami ＝ {国:{stages:…}}（置き場は4つの国・遊べるのは森だけ。中の形は神と同じ）。これも、最初の絶対神の runEnd で作るまでは項目そのものが無い
+//   tiers.oniRest・kamiRest（鬼・神の、森のほかの3つの国）と、lapPlain・lapOni・lapKami・lapZkami（裏の ふつう・鬼・神・絶対神。4つの国）は、置き場だけ。まだ遊べないので、この版が作る事は無く、ある時は中身を変えずに持ち続ける
 //   こういう「ある時だけの項目」は、下の TIER_EXTRAS の表に1行ずつ書く。作る・読む・控える・戻す・クラウドから取り込む所は、全部この表を読む（store・sync も）
 // slotOf(mode, land) → その遊び方の、その国の記録を置く鍵（tiers の中の名前）か null。鍵があっても、遊べるとは限らない（遊べる国は core の MODE_TABLE の lands）
 // tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（表 SPEED_TIERS に無い強さは、開いていない・0勝0敗。speedOniOf(state, i) は鬼の分）
@@ -92,7 +93,7 @@
 // restoreTiers(state, [記録か null…]) → 残っている物から、tiers ごと → 「ある時だけの項目」を1つずつ、の順で戻した物。戻す物が無ければ state のまま（store が使う）
 // carryTiers(state, mine, shape, deps?) → 形の番号 shape の版が書いたクラウドの記録に、その版が知らない「ある時だけの項目」だけを、この端末の mine から載せた物。載せる物が無ければ state のまま（sync が、聞かずに取り込む時だけ使う）
 // keeps(mode, 'record'|'zukan') → その遊び方の答えを、段の成績・ちから・リベンジ（record）、図鑑・札・印（zukan）に残すか（core の表 MODE_TABLE）
-// TIER_EXTRAS → 「ある時だけの項目」の表 [{key, since, copy, shape, lands}]   SPEED_TIERS → 対戦の上の強さの表（記録の側）
+// TIER_EXTRAS → 「ある時だけの項目」の表 [{key, mode, since, copy, shape, lands}]   SPEED_TIERS → 対戦の上の強さの表（記録の側）
 // nextTarget(state, deps?) → {kind:'stage',land,stage} ／ {kind:'tower',floor}
 //   続けて2回クリアに届かなかった国では、いちばん先のステージを「やさしい回」で {…,assist:true}（startRun へそのまま渡す）。
 //   ボスに2回から届かなくて、まだ練習していない時は {kind:'stage',land,stage:5〜7,practice:true,reason:'boss'}（練習でも続けて2回届かなければ assist:true も付く）。
@@ -146,6 +147,9 @@
   const URA_OPEN_AT = 3, ONI_OPEN_AT = 2, KAMI_OPEN_AT = 2, ZKAMI_OPEN_AT = 2;   // ハードは、その国のふつうがこのステージまで開いたら。鬼は森のハードの、神は鬼ハードの、絶対神は神ハードの、このステージをクリアしたら
   const ONI_HALF_WINS = 3;   // 鬼・神・絶対神のそれぞれで、この回数勝った相手は、次から経験値が半分（弱い相手をくり返して稼げないように）
   // tiers の中の「ある時だけの項目」。最初の出来事で作り、それまでは項目そのものが無い
+  // ★ 公開を戻す時は、SHAPE を下げず、この表の行も消さない。画面と遊び方だけを戻す。戻してよいのは、この行を足した版までで、それより前へは戻さない。
+  //   番号が足りていて項目が無いクラウドの記録には、載せ直し（carryTiers の shape < since）が効かず、その項目の記録が消えるため
+  //   key    tiers の中の名前。公開した後は変えない ／ mode この置き場を使う遊び方（省くと key と同じ）。公開した後の行は国を足せないので、残りの国は別の鍵にして、同じ遊び方に つなぐ
   //   since  この項目を知っている最初の、記録の形の番号（adventure-sync.js の SHAPE）
   //   copy   端末の控えの鍵（adventure-store.js）。同じ鍵の項目は、必ず同じ公開で出す。公開した後の鍵は、書く条件も変えない（前の版の窓が、壊れた控えと見なして片づける）
   //   shape  中の形。stages は国ごとのステージ（鬼と同じ）、duels は相手ごとの勝ち負け（speedOni と同じ）
@@ -156,7 +160,14 @@
     { key: 'speedKami', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
     { key: 'speedZettai', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
     { key: LAP2, since: 4, copy: 'adv_tiers_v4', shape: 'stages', lands: LANDS },
-    { key: ZKAMI, since: 5, copy: 'adv_tiers_v5', shape: 'stages', lands: LANDS }
+    { key: ZKAMI, since: 5, copy: 'adv_tiers_v5', shape: 'stages', lands: LANDS },
+    // ここから下は、置き場だけ（遊び方は、まだ遊べない）
+    { key: 'oniRest', mode: 'oni', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: ['mul', 'dl', 'kj'] },
+    { key: 'kamiRest', mode: KAMI, since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: ['mul', 'dl', 'kj'] },
+    { key: 'lapPlain', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },
+    { key: 'lapOni', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },
+    { key: 'lapKami', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },
+    { key: 'lapZkami', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS }
   ].map(Object.freeze));
   const TIER_ORDER = ['ura', 'oni', 'speedOni', ...TIER_EXTRAS.map(x => x.key)];   // tiers の鍵の並び
   // 地図の遊び方が、その国で はじめて開く条件（画面の鍵の文も、ここから作る）。開いた後は、クリアした次のステージまで（tierOpen）。行の無い遊び方は、閉じている
@@ -221,7 +232,7 @@
   // その遊び方の、その国の記録を置く鍵（tiers の中の名前）。置き場が無ければ null
   function slotOf(mode, land) {
     if ((own(TIER_LANDS, mode) || []).includes(land)) return mode;
-    const row = TIER_EXTRAS.find(({ key, shape, lands }) => shape === 'stages' && key === mode && lands.includes(land));
+    const row = TIER_EXTRAS.find(({ key, mode: user = key, shape, lands }) => shape === 'stages' && user === mode && lands.includes(land));
     return row ? row.key : null;
   }
   // 遊び方の表は core が持つ。呼ばれた時に、deps を通さずに読む（tierOpen・keeps などは deps を受けない口で、試験が渡す core には表が無い事がある）

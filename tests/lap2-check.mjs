@@ -745,7 +745,9 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
   /* クラウドの記録との食い違い: 後から足した遊び方（state の TIER_EXTRAS）の全部が、要点の行に出る */
   for (const row of STATE.TIER_EXTRAS) {
     const other = JSON.parse(saved().adv_state_v1), strength = { speedKami: 'kami', speedZettai: 'zettai' }[row.key];
-    const ev = strength ? { type: 'speedEnd', mode: 'vs', rival: 0, strength, shards: 0, won: true, stars: 1, ms: 1000 } : last(clears(row.key, 'pf', 1)), s = STATE.applyEvent(other, { eid: 'y', ...ev }, Date.now()).state;
+    // ステージの記録は手で作る（まだ遊べない置き場の分は、出来事では作れない）
+    const duel = { type: 'speedEnd', eid: 'y', mode: 'vs', rival: 0, strength, shards: 0, won: true, stars: 1, ms: 1000 };
+    const s = strength ? STATE.applyEvent(other, duel, Date.now()).state : STATE.validateState({ ...other, tiers: { [row.key]: { [row.lands[0]]: { stages: { 1: { stars: 2, clears: 1, plays: 1 } } } } } }).state;
     const state = JSON.parse(JSON.stringify(s)), none = { ...other, xp: 1 };
     check(`食い違い ${row.key}: 記録が作れた`, Boolean(state.tiers && state.tiers[row.key]), Object.keys(state.tiers));
     const p = await open('', { ...PHONE, reduced: true, storage: { ...saved(), adv_state_v1: JSON.stringify(none) }, init: `(${x => document.addEventListener('DOMContentLoaded', () => {
