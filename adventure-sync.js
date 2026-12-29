@@ -48,11 +48,11 @@
 //   payload(state) → 送る形（name は ''、settings は始めの値、saveId は決まった文字）
 //   fingerprint(state) → 進みの指紋の文字。名前・設定・applied・遊んでいない日は入れない
 //   isEmpty(state) → 経験値が 0 で、どの日も遊んでいない
-//   decide({cloud, local:{fp, xp, runs, chests, solved, asked, empty, saveId}, seen, sent, dev, shape, hold, run}) → {act, kind}
+//   decide({cloud, local:{fp, xp, runs, chests, solved, asked, empty, saveId}, seen, sent, dev, shape, hold, run, runKept}) → {act, kind}
 //     cloud は受け口の答え {rev, fp, by, shape, hist, state} に、broken（保存済みが壊れている）か bad（importCheck を通らない）の印を足した物
 //     sent は、送ったが返事をまだ受け取っていない物 [{fp, xp, runs, chests, solved, asked, saveId}]（古い順）。クラウドの並びにあれば届いていたので、seen の saveId のほかの代わりに基準にする。seen が無い時は、「入れかえた」もこれで見分ける
 //     hold は localRepaired の印を付けた時の指紋（印が無ければ null）
-//     local・seen・sent の runs・chests・solved・asked は、終えた回の控え（数えた文字）・開けた宝箱の数・答えた数（段の成績の合計と、日ごとの合計）。run は1回分の問題数のいちばん多い物
+//     local・seen・sent の runs・chests・solved・asked は、終えた回の控え（数えた文字）・開けた宝箱の数・答えた数（段の成績の合計と、日ごとの合計）。run は1回分の問題数のいちばん多い物、runKept は段の成績に入る遊び方だけの分（裏が入らない）
 //     seen は {rev, fp, saveId, xp, runs, chests, solved, asked, dest}（最後にクラウドとそろった時の物。dest は保存先の URL のハッシュ）か null
 //     act は 'broken'|'newer'|'bad'|'idle'|'push'|'same'|'adopt'|'conflict'。kind は conflict の時だけ 'fork'|'swapped'|'lower'（ほかは null）
 //   SHAPE   記録の形の番号。newState の項目を足す・変える時に1つ上げる。1 は tiers（ハード・鬼の記録。ある時だけの項目）を知っている版、2 は tiers.kami（神の記録。同じく、ある時だけの項目）も、3 は tiers.speedKami・speedZettai（対戦の神・絶対神の記録。同じく）も、4 は tiers.lap2（裏モードの記録。同じく）も知っている版
@@ -120,7 +120,7 @@
     return [...twoHashes(text), text.length].join('-');
   }
 
-  function decide({ cloud, local, seen, sent, dev, shape, hold, run }) {
+  function decide({ cloud, local, seen, sent, dev, shape, hold, run, runKept }) {
     const say = (act, kind) => ({ act, kind: kind || null });
     if (cloud.broken) return say('broken');
     if (cloud.shape > shape) return say('newer');
@@ -148,8 +148,10 @@
     // 最後にそろってから、回も終えず宝箱も開けず、答えたのは1回分まで。この端末にしか無い進みは回の途中まで（取り込む時に prev へ残す）
     // クラウドの方が少ない時は、作り直された物かもしれないので、ここでは決めない
     // asked の無い控えでは、solved だけで見る
+    // 記録には、答えた遊び方が残らない。段の成績（solved）が増えていれば裏だけではないので、短い方の線で見る（取り込むと、図鑑とリベンジの分も外れるため）
     const { xp, runs, chests, solved, asked } = base || START;
-    const midRun = local.xp === xp && local.runs === runs && local.chests === chests && local.solved - solved <= run && !(local.asked - asked > run);
+    const most = local.solved === solved ? run : runKept;
+    const midRun = local.xp === xp && local.runs === runs && local.chests === chests && local.solved - solved <= most && !(local.asked - asked > most);
     if (midRun && cloud.state.xp >= local.xp) return say('adopt');
     if (cloud.hist.includes(local.fp)) return say('adopt');
     return say('conflict', 'fork');
@@ -433,7 +435,8 @@
       if (onDecided) onDecided(adopted);
       onDecided = null;
     }
-    const verdict = own => decide({ cloud, local: measure(own), seen: seen(), sent: sentList(), dev: device(), shape: SHAPE, hold: held(own), run: part(given.core, 'ADV_CORE', './adventure-core.js').longestRun() });
+    const longest = only => part(given.core, 'ADV_CORE', './adventure-core.js').longestRun(only), kept = mode => part(given.state, 'ADV_STATE', './adventure-state.js').keeps(mode, 'record');
+    const verdict = own => decide({ cloud, local: measure(own), seen: seen(), sent: sentList(), dev: device(), shape: SHAPE, hold: held(own), run: longest(), runKept: longest(kept) });
     // 今の記録に付いた印の指紋。無ければ null
     function held(own) {
       const mark = heldInMemory || readJson(HOLD);

@@ -272,9 +272,13 @@ test('連打よけは、チャンス1回だけの問題にも効く', () => {
   assert.deepEqual([first.result, CORE.pfAct(q, first.st, { type: 'tap', p: 3, t: 200 }).result, CORE.pfAct(q, first.st, { type: 'tap', p: 3, t: 400 }).result], ['divided', 'ignored', 'miss']);
 });
 
-test('クラウド: 途中でやめた1回分（いちばん長い 里の12問まで）は聞かずに取り込む。1問でもこえたら聞く', { skip }, () => {
+test('クラウド: 途中でやめた1回分（いちばん長い 里の12問まで）は聞かずに取り込む。1問でもこえたら聞く', () => {
   const longest = Math.max(...['stage', 'ura', 'oni', 'kami', 'lap2'].flatMap(mode => LANDS.flatMap(land => STAGES.map(stage => (rule(mode, land, stage) || { total: 0 }).total))));
   assert.deepEqual([CORE.longestRun(), longest, rule('lap2', 'kj', 1).total], [12, 12, 12]);
+  // 裏の答えは、段の成績に入らず（solved は増えない）、日ごとの数（asked）だけが増える
+  const base = { rev: 3, fp: 'S', saveId: 's', xp: 100, runs: 'r', chests: 0, solved: 70, asked: 90 }, cloud = { rev: 9, fp: 'C', by: 'other', shape: 1, hist: [], state: { xp: 110, days: { d: { solved: 1, plays: 1 } } } };
+  const act = asked => SYNC.decide({ cloud, local: { ...base, fp: 'L', asked: 90 + asked, empty: false }, seen: base, sent: [], dev: 'me', shape: 1, hold: null, run: CORE.longestRun(), runKept: 10 });
+  assert.deepEqual([act(12), act(13)].map(r => r.act), ['adopt', 'conflict']);
 });
 
 test('森: まちがえた時の文は決まった2つだけで、残り・商・あまりの数を言わない', () => {

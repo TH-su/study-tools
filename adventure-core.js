@@ -73,7 +73,7 @@
 //       blind 割った後の数を見せない（同じ素数を2回以上使う数だけを出す。genRepeat） ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
 //       once の面（7・8面）は、しばりの表に書いた数まで落としてよく、こえたら その場で終わる（needFirst は 問題数 − その数）。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
 //   stageRule({ mode:'stage'|'ura'|'oni'|'kami'|'lap2', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数。しばりのある面だけ binds（{blind:true, …}）も持つ
-//   longestRun() → 1回で答える問題の、いちばん多い数（全部の遊び方の中で。今は 裏の里の12問） ／ lap2Width(stage, d) → 裏の森の数の幅 {cap 上限, count:[少, 多] 素数の個数, wide 裏だけの幅か}（使う素数は段 d の物） ／ lap2Line(land, stage, ハードの決まり＋once) → 裏のクリアの線（試験も使う）
+//   longestRun(only) → 1回で答える問題の、いちばん多い数（全部の遊び方の中で。今は 裏の里の12問。only(mode) で遊び方をしぼれる） ／ lap2Width(stage, d) → 裏の森の数の幅 {cap 上限, count:[少, 多] 素数の個数, wide 裏だけの幅か}（使う素数は段 d の物） ／ lap2Line(land, stage, ハードの決まり＋once) → 裏のクリアの線（試験も使う）
 //   missLimit(run) → 今の問題で、この回数まちがえたら解き方を見せる ／ missesLeft(run) → あと何回まちがえられるか ／ solvedByOf(run) → 今の問題の solvedBy
 //     どれも run.play.mistakes から毎回数える。今の問題が無い時は null
 //   startRun({ mode:'stage'|'ura'|'oni'|'kami'|'lap2'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
@@ -948,10 +948,10 @@
     return total ? { total, needFirst, maxShown, ds: ds.slice(), boss, shields, lives, ...(Object.keys(binds).length ? { binds } : {}) } : null;
   }
 
-  // 1回で答える問題の、いちばん多い数（全部の遊び方・国・面）。同期が「途中でやめた1回分まで」を見分ける
-  function longestRun() {
+  // 1回で答える問題の、いちばん多い数（全部の遊び方・国・面）。only(mode) で、数える面の遊び方をしぼれる。同期が「途中でやめた1回分まで」を見分ける
+  function longestRun(only = () => true) {
     const hasKami = Boolean(root && root.ADV_KAMI) || typeof require === 'function', stages = Array.from({ length: STAGES }, (_, i) => i + 1);
-    const totals = STAGE_MODES.filter(mode => mode !== 'kami' || hasKami).flatMap(mode => LANDS.flatMap(land => stages.map(stage => stageRule({ mode, land, stage })))).map(rule => (rule ? rule.total : 0));
+    const totals = STAGE_MODES.filter(mode => only(mode) && (mode !== 'kami' || hasKami)).flatMap(mode => LANDS.flatMap(land => stages.map(stage => stageRule({ mode, land, stage })))).map(rule => (rule ? rule.total : 0));
     return Math.max(...totals, TRIAL_QUESTIONS, TOWER_QUESTIONS, REVIEW_QUESTIONS);
   }
 
