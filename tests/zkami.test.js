@@ -112,11 +112,51 @@ test('記録: 神のステージ2のクリアで開き、知らせが1回だけ�
   assert.deepEqual([unlocks(step(end({ cleared: false, stars: 0 }))), open(), STATE.tierStage(s, 'zkami', 'pf', 1)], [[], 1, { stars: 0, clears: 0, plays: 1 }]);
   assert.deepEqual([unlocks(step(end({ stars: 3 }))), open(), STATE.tierStage(s, 'zkami', 'pf', 1)], [['zkamiStage pf 2'], 2, { stars: 3, clears: 1, plays: 2 }]);
   assert.equal(JSON.stringify(s.tiers.kami), kami);
-  assert.deepEqual(Object.keys(s.tiers.zkami), ['pf']);
+  assert.deepEqual(Object.keys(s.tiers.zkami), CORE.LANDS, '記録の置き場は4つの国（公開した後は広げられないため）');
   const { zkami } = STATE.summary(s, at(T0), D).tiers;
   assert.deepEqual([zkami.pf.open, zkami.pf.plays, zkami.pf.cleared, zkami.pf.stars, zkami.pf.starsMax], [2, 2, 1, 3, 24]);
   assert.deepEqual(STATE.validateState(viaJson(s), D).state || STATE.validateState(viaJson(s), D), STATE.validateState(s, D).state || STATE.validateState(s, D));
-  assert.throws(() => assert.equal(apply(s, end({ land: 'mul' })).applied, true), '森のほかには無い');
+});
+test('国: 記録の置き場は4つ、遊べるのは森だけ。ほかの国では、鬼と同じに閉じていて、終わりも答えも断る。まとめと、画面の表の国も森だけ', () => {
+  const row = STATE.TIER_EXTRAS.find(x => x.key === 'zkami');
+  assert.deepEqual([row.lands, row.open], [CORE.LANDS, ['pf']]);
+  for (const s of [fresh(), runAll(fresh(), toZkami()), runAll(fresh(), [...toZkami(), ...upTo('zkami', 8)])]) {
+    for (const land of ['mul', 'dl', 'kj']) for (const mode of ['zkami', 'oni']) {
+      assert.deepEqual([STATE.tierOpen(s, mode, land), STATE.tierStage(s, mode, land, 1)], [0, { stars: 0, clears: 0, plays: 0 }], `${mode} ${land}`);
+      const q = { land, d: 1 };
+      for (const ev of [end({ mode, land }), end({ mode, land, cleared: false, stars: 0 }), { type: 'answer', eid: 'c' + (++ids), mode, land, d: 1, solvedBy: 'first', q }]) {
+        const r = apply(s, ev);
+        assert.deepEqual([r.applied, r.rewards, r.state === s], [false, [], true], `${mode} ${land} ${ev.type}`);
+      }
+      assert.equal(CORE.stageRule({ mode, land, stage: 1 }), null);
+    }
+    const { zkami, oni } = STATE.summary(s, at(T0), D).tiers;
+    assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [['pf'], ['pf']]);
+  }
+  const app = fs.readFileSync(path.join(__dirname, '..', 'adventure-app.js'), 'utf8').match(/\n(  const TIER_TABLE = \{[\s\S]*?)\n  const tierOf = /)[1];
+  assert.deepEqual(new Function('root', 'STATE', 'ART', 'LANDS', `${app}\nreturn TIER_TABLE;`)({ ADV_KAMI: KAMI }, STATE, {}, {}).zkami.lands, row.open, '地図のボタンを出す国と、遊べる国がそろう');
+});
+test('国: 後の版がほかの国に書いた絶対神の記録を、消さずに持ち続ける（保存・控え・クラウドの読み直し）。森だけの記録も読める', () => {
+  const s = viaJson(runAll(fresh(), [...toZkami(), end()]));
+  s.tiers.zkami.kj.stages[2] = { stars: 3, clears: 1, plays: 4 };
+  const read = STATE.validateState(viaJson(s), D);
+  assert.deepEqual([read.ok, read.fixed, read.state.tiers.zkami], [true, [], s.tiers.zkami]);
+  const next = runAll(read.state, [end({ stage: 2 })]);
+  assert.deepEqual([next.tiers.zkami.kj, STATE.tierOpen(next, 'zkami', 'kj'), STATE.tierOpen(next, 'zkami', 'pf')], [s.tiers.zkami.kj, 0, 3]);
+  const { zkami, ...rest } = next.tiers;
+  assert.deepEqual(STATE.restoreTiers({ ...next, tiers: rest }, [next]).tiers.zkami, zkami);
+  assert.deepEqual(STATE.carryTiers({ ...next, tiers: rest }, next, 4, D).tiers.zkami, zkami);
+  const only = viaJson(s); only.tiers.zkami = { pf: only.tiers.zkami.pf };
+  const filled = STATE.validateState(only, D);
+  assert.deepEqual([filled.ok, filled.fixed, Object.keys(filled.state.tiers.zkami), filled.state.tiers.zkami.pf], [true, [], CORE.LANDS, s.tiers.zkami.pf]);
+});
+test('国: 前の版が書いた記録（遊んだ事のない子・神を全部クリアした子）を、直さずそのまま読む', { skip }, () => {
+  const OLD = before('state'), deps = { tz: 540, core: before('core'), speed: before('speed') };
+  for (const events of [[], toOni(), toZkami(), [...toZkami(), ...upTo('kami', 8), end({ mode: 'lap2', land: 'kj' })]]) {
+    const was = viaJson(events.reduce((x, ev) => OLD.applyEvent(x, ev, at(T0), deps).state, OLD.newState(at(T0), 'x', deps))), r = STATE.validateState(was, D);
+    assert.deepEqual([r.ok, r.fixed, viaJson(r.state)], [true, [], was]);
+    assert.deepEqual(STATE.summary(r.state, at(T0), D).tiers.zkami.pf.plays, 0);
+  }
 });
 test('記録: 絶対神の答えは日の問題数だけに入る。段の成績・ちから・リベンジ・図鑑・印には入らない', () => {
   const s = runAll(fresh(), toZkami()), q = { land: 'pf', d: 12, n: 60, factors: [2, 2, 3, 5] };

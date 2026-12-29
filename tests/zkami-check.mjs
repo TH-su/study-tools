@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { runChecks } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
-const CORE = require('../adventure-core.js'), KAMI = require('../adventure-kami.js'), STATE = require('../adventure-state.js');
+const CORE = require('../adventure-core.js'), KAMI = require('../adventure-kami.js'), STATE = require('../adventure-state.js'), { before, skip } = require('./before-zkami.js');
 const DAY = 86400000, NO_XP = { first: 0, retry: 0, bonus: 0, total: 0 }, NAME = '絶対神ハード', BLIND = 'ちがうよ。もういちど かんがえよう';
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const SCENES = ['map-zkami', 'intro-zkami', 'battle-zkami', 'battle-zkami-how', 'result-zkami', 'result-zkami-out', 'clear-zkami-8'];
@@ -133,11 +133,38 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     check('閉じている: 鍵の文・「あたらしい」は出ない', flat(await p.page.locator('.adv-tiers-lock').evaluate(e => { const c = e.cloneNode(true); c.querySelectorAll('rt').forEach(r => r.remove()); return c.textContent; })) === flat(lock) && await button(p).locator('.adv-tier-new').count() === 0);
     await button(p).click({ force: true });
     check('閉じている: 押しても移らない', await p.page.locator('.adv-view[data-tier="zkami"]').count() === 0 && await p.page.locator('.adv-toast').isVisible());
-    await p.page.evaluate(() => window.ADV_APP.go('map', { land: 'mul' }));
-    check('森のほかの国には出ない', await button(p).count() === 0);
     noError(p, '閉じている');
     await p.close();
   }
+  // 森のほかの国: 森で全部クリアしていても、ボタンも★も出ない（記録の置き場だけがある）。じかに開いても閉じている
+  {
+    const p = await open('', { ...PHONE, reduced: true, storage: { ...saved({ zkami: 8 }), advcfg_tier: 'zkami' } });
+    for (const land of ['mul', 'dl', 'kj']) {
+      await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
+      check(`${land}: ボタンは出ず、ふつうの地図が開く`, await button(p).count() === 0 && await p.page.locator('.adv-view[data-tier]').count() === 0 && await p.page.locator('.adv-square').count() === 8);
+      await p.page.evaluate(l => window.ADV_APP.go('play', { mode: 'zkami', land: l, stage: 1 }), land);
+      check(`${land}: じかに開いても始まらない（鬼と同じ断り）`, /この ぼうけんは 見つからなかったよ/.test(await p.page.locator('.adv-view').innerText()) && !(await session(p)));
+    }
+    await p.page.evaluate(() => window.ADV_APP.go('home'));
+    check('ホーム: ★は森の行だけ', (await p.page.locator('[data-tier="zkami"]').evaluateAll(l => l.map(e => e.closest('[data-land]').dataset.land))).join() === 'pf');
+    noError(p, '森のほかの国');
+    await p.close();
+  }
+  // 前の版（絶対神を知らない版）が書いた記録で開く。画面を回っても、記録は書きかわらない
+  if (!skip) for (const kami of [0, 1, 8]) {
+    const OLD = before('state'), now = Date.now(), deps = { core: before('core'), speed: before('speed') };
+    let s = OLD.newState(now - DAY, 'old', deps);
+    [{ type: 'profile', name: 'ハル', onboarded: true }, ...clears('stage', 3), ...clears('ura', 3), ...clears('oni', 2), ...clears('kami', kami)].forEach((ev, i) => { s = OLD.applyEvent(s, { eid: 'old:' + i, ...ev }, now - DAY, deps).state; });
+    const p = await open('', { ...PHONE, reduced: true, storage: { adv_state_v1: JSON.stringify(s), advcfg_howto: JSON.stringify(CORE.LANDS) } }), name = `前の版の記録 神${kami}`;
+    for (const [view, params, sel] of [['home', {}, '.adv-land'], ['map', { land: 'pf' }, '.adv-square'], ['map', { land: 'mul' }, '.adv-square'], ['parent', {}, '.adv-parent']]) {
+      await p.page.evaluate(([v, x]) => window.ADV_APP.go(v, x), [view, params]);
+      const text = await p.page.locator('.adv-view').innerText();
+      check(`${name}: ${view} ${params.land || ''} が開く`, await p.page.locator(sel).count() > 0 && !/undefined|NaN|null/.test(text), text.slice(0, 200));
+    }
+    check(`${name}: 直した所0・記録に絶対神の項目を作らない`, await p.page.evaluate(() => !('zkami' in window.ADV_APP.state().tiers)) && await p.page.locator('.adv-band').count() === 0);
+    noError(p, name);
+    await p.close();
+  } else process.stdout.write('前の版の記録で開く確かめ: 前の版が git に無いので 未実施\n');
   {
     const p = await open('', { ...PHONE, reduced: true, storage: saved() }), mark = () => p.page.evaluate(() => localStorage.getItem('advcfg_zkami_new'));
     await toMap(p);

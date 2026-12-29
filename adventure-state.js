@@ -89,7 +89,7 @@
 // restoreTiers(state, [記録か null…]) → 残っている物から、tiers ごと → 「ある時だけの項目」を1つずつ、の順で戻した物。戻す物が無ければ state のまま（store が使う）
 // carryTiers(state, mine, shape, deps?) → 形の番号 shape の版が書いたクラウドの記録に、その版が知らない「ある時だけの項目」だけを、この端末の mine から載せた物。載せる物が無ければ state のまま（sync が、聞かずに取り込む時だけ使う）
 // keeps(mode, 'record'|'zukan') → その遊び方の答えを、段の成績・ちから・リベンジ（record）、図鑑・札・印（zukan）に残すか（表 PARTLY）
-// TIER_EXTRAS → 「ある時だけの項目」の表 [{key, since, copy, shape, lands}]   SPEED_TIERS → 対戦の上の強さの表（記録の側）
+// TIER_EXTRAS → 「ある時だけの項目」の表 [{key, since, copy, shape, lands, open}]   SPEED_TIERS → 対戦の上の強さの表（記録の側）
 // nextTarget(state, deps?) → {kind:'stage',land,stage} ／ {kind:'tower',floor}
 //   続けて2回クリアに届かなかった国では、いちばん先のステージを「やさしい回」で {…,assist:true}（startRun へそのまま渡す）。
 //   ボスに2回から届かなくて、まだ練習していない時は {kind:'stage',land,stage:5〜7,practice:true,reason:'boss'}（練習でも続けて2回届かなければ assist:true も付く）。
@@ -148,13 +148,14 @@
   //   since  この項目を知っている最初の、記録の形の番号（adventure-sync.js の SHAPE）
   //   copy   端末の控えの鍵（adventure-store.js）。同じ鍵の項目は、必ず同じ公開で出す。公開した後の鍵は、書く条件も変えない（前の版の窓が、壊れた控えと見なして片づける）
   //   shape  中の形。stages は国ごとのステージ（鬼と同じ）、duels は相手ごとの勝ち負け（speedOni と同じ）
-  //   lands  stages の形の時の、国
+  //   lands  stages の形の時の、記録を置く国。公開した後は広げられない（前の版の端末が、知らない国の分を捨てて保存する）ので、先に置いておく
+  //   open   そのうち、いま遊べる国（省くと lands の全部）。置き場だけの国は、閉じていて、地図・まとめにも出ず、出来事も受けない
   const TIER_EXTRAS = Object.freeze([
     { key: KAMI, since: 2, copy: 'adv_tiers_v2', shape: 'stages', lands: ['pf'] },
     { key: 'speedKami', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
     { key: 'speedZettai', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
     { key: LAP2, since: 4, copy: 'adv_tiers_v4', shape: 'stages', lands: LANDS },
-    { key: ZKAMI, since: 5, copy: 'adv_tiers_v5', shape: 'stages', lands: ['pf'] }
+    { key: ZKAMI, since: 5, copy: 'adv_tiers_v5', shape: 'stages', lands: LANDS, open: ['pf'] }
   ].map(Object.freeze));
   const TIER_ORDER = ['ura', 'oni', 'speedOni', ...TIER_EXTRAS.map(x => x.key)];   // tiers の鍵の並び
   // 地図の遊び方が、はじめて開く条件。開いた後は、クリアした次のステージまで（tierOpen）
@@ -217,7 +218,8 @@
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   const extraOf = key => TIER_EXTRAS.find(x => x.key === key);
-  const tierLands = tier => own(TIER_LANDS, tier) || (extraOf(tier) || {}).lands || [];   // その遊び方のある国。対戦の強さには無い
+  // その遊び方を遊べる国。対戦の強さには無い。記録を置く国は、TIER_EXTRAS の lands をじかに読む
+  const tierLands = tier => own(TIER_LANDS, tier) || (({ open, lands }) => open || lands || [])(extraOf(tier) || {});
   const isTier = (tier, land) => tierLands(tier).includes(land);
   const keeps = (mode, what) => !own(PARTLY, mode) || PARTLY[mode][what];
   // '__proto__' は代入すると項目でなく型の親が変わるので、名前として受けない
