@@ -65,7 +65,7 @@ export function forestRate(mode, stage, name, runs = RUNS, seedAs = mode) {
   return cleared / runs;
 }
 const HANDS_MAX = 200;   // 1問の手数の上限。こえたら例外（決まりをこわした時に、終わらなくならないように）
-// 残りを覚えない解き手（裏の森）を遊ばせる。hand(q, press) は1問の解き方。press(手, あける時間ms) は結果を返し、もう答えられない時は null
+// 残りを覚えない解き手（裏の森）を遊ばせる。hand(q, press, run) は1問の解き方。press(手, あける時間ms) は結果を返し、もう答えられない時は null。press.hint は、その時の吹き出し
 function blindRate(stage, runs, hand) {
   const rng = CORE.makeRng(stage * 1000 + 77);
   let cleared = 0;
@@ -75,15 +75,17 @@ function blindRate(stage, runs, hand) {
       run = CORE.runNextQuestion(run, rng, {});
       const { q } = run;
       let t = 0, done = false, hands = 0;
-      hand(q, (action, gap = 1000) => {
+      const press = (action, gap = 1000) => {
         if (done || CORE.missesLeft(run) === 0) return null;
         if (++hands > HANDS_MAX) throw new Error(`1問で ${HANDS_MAX} 手をこえた: ${stage}面 ${q.n}`);
         t += gap;
         const r = CORE.pfAct(q, run.play, { ...action, t });
         run = { ...run, play: r.st };
         done = r.result === 'finished';
+        press.hint = r.hint;
         return r.result;
-      });
+      };
+      hand(q, press, run);
       run = CORE.runAnswer(run, { solvedBy: CORE.solvedByOf(run) });
     }
     if (CORE.runSummary(run).cleared) cleared++;
@@ -113,44 +115,108 @@ export function shapeShares(stage, count = 40000) {
   }
   return [...seen].map(([shape, n]) => [shape, n / count]).sort((a, b) => b[1] - a[1]);
 }
-const isOneLeft = (shape, took) => shape.reduce((sum, n, i) => sum + n - took[i], 0) === 1;   // 残りが素数1つ（「素数だ！」が当たる）
-// 今の割り方 took から先で、いちばん当たりやすい次の手（押す素数の番号。「素数だ！」は -1）。もう分からなければ -1
-function bestPress(open, took) {
-  const share = new Map(open.map(([shape, v]) => [shape.join(), v])), most = took.map((_, i) => Math.max(0, ...open.map(([shape]) => shape[i]))), seen = new Map();
-  const best = at => {   // at まで割った後に、これから当たる割合と、次の手
-    const key = at.join();
-    if (seen.has(key)) return seen.get(key);
-    const next = at.map((n, i) => (n < most[i] ? at.map((m, k) => m + (k === i ? 1 : 0)) : null));
-    let out = [next.reduce((sum, to) => sum + ((to && share.get(to.join())) || 0), 0), -1];
-    next.forEach((to, i) => {
-      if (!to) return;
-      const v = (share.get(to.join()) || 0) + best(to)[0];
-      if (v > out[0]) out = [v, i];
+const usesOf = q => dividing(q).map(p => q.factors.filter(f => f === p).length), sumOf = list => list.reduce((a, b) => a + b, 0);
+// 残りを計算しない解き手が、はじめの数から見分けられる事（押せるキーの並びも見える）。どの手も、どのキーで割れるかは分かる
+const squareMarks = q => [4, 9, 25].filter(k => q.n % k === 0).join();
+const SEES = {
+  count: q => dividing(q).length,                                                                             // 割れる素数の個数だけ
+  set: q => dividing(q).join(),                                                                               // 割れる素数の顔ぶれ
+  marks: q => [dividing(q).length, [2, 3, 5].filter(p => q.n % p === 0).join(), squareMarks(q)].join('/'),   // 個数と、2・3・5 と 4・9・25 で割れるか
+  digits: q => [dividing(q).join(), squareMarks(q), String(q.n).length].join('/')                             // 顔ぶれと、4・9・25 で割れるか・けた数
+};
+// 見分けた事ごとの、ありうる使い方（素数ごとの回数）と、その割合
+function usesBySight(stage, see, count) {
+  const rng = CORE.makeRng(stage * 6151), sights = new Map();
+  for (let i = 0; i < count; i++) {
+    const { q } = CORE.runNextQuestion(CORE.startRun({ mode: 'lap2', land: 'pf', stage }), rng, {}), sight = see(q), uses = usesOf(q).join();
+    if (!sights.has(sight)) sights.set(sight, new Map());
+    sights.get(sight).set(uses, (sights.get(sight).get(uses) || 0) + 1 / count);
+  }
+  return new Map([...sights].map(([sight, uses]) => [sight, [...uses].map(([text, v]) => ({ uses: text.split(',').map(Number), v }))]));
+}
+// 1問の いちばん得な手。worth は [いっぱつ, まちがえた後の正解, 答えられずに終わる] の値打ち、chances はまちがえてよい数。
+// next(まだありうる使い方の番号, もう割った回数, まちがえた数) → [値打ちの合計, 押す素数の番号（「素数だ！」は -1）]
+function bestPlan(list, chances, worth) {
+  const kept = new Map(), all = ids => ids.reduce((sum, i) => sum + list[i].v, 0);
+  const next = (ids, took, missed) => {
+    const key = `${ids}|${took}|${missed}`;
+    if (kept.has(key)) return kept.get(key);
+    const { ones, more } = splitLeft(list, ids, took), solved = worth[missed ? 1 : 0];
+    // まちがえた後に残る物。まちがえてよい数を使い切ったら、そこで終わり
+    const after = (rest, known) => (!rest.length ? 0 : missed + 1 >= chances ? all(rest) * worth[2] : known ? all(rest) * worth[1] : next(rest, took, missed + 1)[0]);
+    let out = [all(ones) * solved + after(more, false), -1];
+    if (!ones.length) out = [-1, -1];   // 当たらない「素数だ！」は言わない
+    took.forEach((n, at) => {
+      const hit = more.filter(i => list[i].uses[at] > n);
+      if (!hit.length) return;
+      // 残りが素数1つの時に その素数をたたくと、割れずに、そうと教わる
+      const told = ones.filter(i => list[i].uses[at] > n), lost = ids.filter(i => list[i].uses[at] <= n);
+      const v = next(hit, took.map((m, k) => m + (k === at ? 1 : 0)), missed)[0] + after(told, true) + after(lost, false);
+      if (v > out[0]) out = [v, at];
     });
-    seen.set(key, out);
+    kept.set(key, out);
     return out;
   };
-  return best(took)[1];
+  return next;
+}
+function splitLeft(list, ids, took) {
+  const done = sumOf(took), isOne = i => sumOf(list[i].uses) - done === 1;
+  return { ones: ids.filter(isOne), more: ids.filter(i => !isOne(i)) };
+}
+// 見分けた事（SEES の名前）だけで、いちばん得な手を選び続ける解き手。残りの問題数と、まだ要る いっぱつの数も見て、手を変える
+export function sightRate(stage, name, runs = RUNS, count = 100000) {
+  const see = q => `${q.keys.length}:${SEES[name](q)}`, sights = usesBySight(stage, see, count), { total, needFirst, binds } = CORE.stageRule({ mode: 'lap2', land: 'pf', stage });
+  const chances = CORE.missLimit(CORE.runNextQuestion(CORE.startRun({ mode: 'lap2', land: 'pf', stage }), CORE.makeRng(1), {})), values = new Map();
+  // あと left 問で いっぱつが need 要る時の、クリアできる割合と、見分けた事ごとの手
+  const at = (left, need) => {
+    if (need > left) return { value: 0 };
+    if (left === 0) return { value: 1 };
+    const key = `${left}/${need}`;
+    if (values.has(key)) return values.get(key);
+    const won = at(left - 1, Math.max(0, need - 1)).value, kept = at(left - 1, need).value, plans = new Map();
+    let value = 0;
+    for (const [sight, list] of sights) {
+      const plan = bestPlan(list, chances, [won, kept, binds.once ? kept : 0]);
+      plans.set(sight, plan);
+      value += plan(list.map((_, i) => i), list[0].uses.map(() => 0), 0)[0];
+    }
+    values.set(key, { value, plans });
+    return values.get(key);
+  };
+  return blindRate(stage, runs, (q, press, run) => {
+    const { plans } = at(total - run.results.length, Math.max(0, needFirst - run.results.filter(r => r.solvedBy === 'first').length)), sight = see(q);
+    if (!plans || !plans.has(sight)) { while (!['finished', null].includes(press(DECLARE))); return; }   // もうクリアできない・見た事の無い問題
+    const list = sights.get(sight), primes = dividing(q);
+    let ids = list.map((_, i) => i), took = primes.map(() => 0), missed = 0;
+    for (;;) {
+      const i = ids.length ? plans.get(sight)(ids, took, missed)[1] : -1, got = press(i < 0 ? DECLARE : tapOf(primes[i]));
+      if (got === null || got === 'finished') return;
+      const { ones, more } = splitLeft(list, ids, took);
+      if (got === 'divided') { ids = more.filter(k => list[k].uses[i] > took[i]); took = took.map((m, k) => m + (k === i ? 1 : 0)); continue; }
+      missed += 1;
+      ids = i < 0 ? more : press.hint === CORE.LAST_PRIME_HINT ? ones.filter(k => list[k].uses[i] > took[i]) : ids.filter(k => list[k].uses[i] <= took[i]);
+    }
+  });
 }
 // 決まった押し方をする解き手。残りは計算しない。way は:
-//   'best' いちばん得な手。割れる素数の数だけは見えているので、出る形の割合から、いちばん当たりやすい押す順を選ぶ（素数を押し切っても、残りが素数1つの時に「素数だ！」と言っても当たるので、1つの順が いくつもの形に当たる）。
-//          はずれたら、返事に合う形だけを残して選び直す
+//   'best' 割れる素数の個数だけを見て、いちばん得な手を選び続ける ／ 'set' 割れる素数の顔ぶれだけを見て、同じに（どちらも sightRate）
+//   'hold' ほかの素数を先に押し（4・9・25で割れる素数は2回・ほかは1回）、4・9・25で割れる素数の1つを最後に、はずれるまで押し続ける。はずれたら「素数だ！」へ替える
+//   'square' 4・9・25で割れる素数は2回・ほかは1回と決めつけ、最後の1個は押さずに「素数だ！」と言う
 //   'most' いちばん多い形を そのまま押す（割れる素数の数が同じ物の中で）。はずれたら、2番目・3番目に多い形の残りを押す
 //   'two' いちばん小さい素数を2回・ほかを1回ずつ ／ 'twoRetry' それで はずれた後だけ、小さい順に1つずつ押し足す
 export function guessRate(stage, way, runs = RUNS) {
-  const shares = way === 'best' || way === 'most' ? shapeShares(stage).map(([shape, v]) => [[...shape].map(Number), v]) : null;
+  if (way === 'best') return sightRate(stage, 'count', runs);
+  if (way === 'set') return sightRate(stage, 'set', runs);
+  const shares = way === 'most' ? shapeShares(stage).map(([shape, v]) => [[...shape].map(Number), v]) : null;
   return blindRate(stage, runs, (q, press) => {
     const primes = dividing(q);
-    if (way === 'best') {
-      const took = primes.map(() => 0);
-      let open = shares.filter(([shape]) => shape.length === primes.length);   // まだありうる形
-      for (;;) {
-        const at = bestPress(open, took);
-        const got = press(at < 0 ? DECLARE : tapOf(primes[at]));
-        if (got === null || got === 'finished') return;
-        if (got === 'divided') { took[at]++; open = open.filter(([shape]) => shape[at] >= took[at]); }
-        else open = open.filter(([shape]) => (at < 0 ? !isOneLeft(shape, took) : shape[at] === took[at]));
-      }
+    if (way === 'hold' || way === 'square') {
+      const twice = p => p <= 5 && q.n % (p * p) === 0, guess = list => list.flatMap(p => (twice(p) ? [p, p] : [p])), end = got => got === null || got === 'finished';
+      const held = primes.find(twice) || primes.find(p => p > 5) || primes[0], tried = way === 'square' ? guess(primes).slice(0, -1) : guess(primes.filter(p => p !== held).reverse());
+      for (const p of tried) if (end(press(tapOf(p)))) return;
+      if (way === 'hold') for (let got = 'divided'; got === 'divided';) { got = press(tapOf(held)); if (end(got)) return; }
+      for (let i = 0; !end(press(DECLARE)); i++) if (end(press(tapOf(primes[i % primes.length])))) return;
+      return;
     }
     if (way === 'most') {
       const took = primes.map(() => 0);
@@ -177,7 +243,7 @@ export function guessRate(stage, way, runs = RUNS) {
   });
 }
 export const MASH_HANDS = [['miss', 200, 'はずれるまで連打 200ms'], ['miss', 900, '同 900ms'], ['silent', 200, '反応が無ければ次へ 200ms'], ['once', 900, '1回ずつ 900ms']];
-export const GUESS_HANDS = [['most', 'いちばん多い形を そのまま'], ['best', 'いちばん得な決まった手'], ['two', '小さい素数だけ2回'], ['twoRetry', '同・はずれた後だけ押し足す']];
+export const GUESS_HANDS = [['most', 'いちばん多い形を そのまま'], ['best', 'いちばん得な決まった手'], ['set', '素数の顔ぶれだけで いちばん得な手'], ['hold', '最後の素数を押し続ける'], ['square', '4・9・25だけ2回と決めつける'], ['two', '小さい素数だけ2回'], ['twoRetry', '同・はずれた後だけ押し足す']];
 export const mashLine = stage => (stage >= 7 ? 0.02 : 0.05);   // どの解き手も、クリア率はこれ未満
 // 鬼の線 [下, 上]（じょうずの遊び手）
 export const ONI_LINES = stage => (stage <= 3 ? [0.30, 0.60] : stage <= 6 ? [0.10, 0.30] : stage === 7 ? [0, 0.15] : [0, 0.05]);
@@ -227,6 +293,7 @@ function forest() {
     ...GUESS_HANDS.map(([way, label]) => { const v = guessRate(stage, way); return pct(v) + check(v < mashLine(stage), `決まった押し方 ${stageName(stage)} ${label} ${pct(v)}`); }),
     shapeShares(stage).slice(0, 5).map(([shape, v]) => `${shape} ${pct(v)}`).join('・')
   ]));
+  table('参考: 森の裏の、はじめの数をもっと くわしく見分けて いちばん得な手を選ぶ解き手（線は無い）', ['ステージ', '個数と 2・3・5・4・9・25', '顔ぶれと 4・9・25・けた数'], STAGES.map(stage => [stageName(stage), pct(sightRate(stage, 'marks')), pct(sightRate(stage, 'digits'))]));
 }
 
 /* ---------- 峠・分配・里 ---------- */

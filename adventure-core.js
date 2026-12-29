@@ -28,7 +28,7 @@
 //     鬼の問題（q.quiet）だけの決まり: まちがった「素数だ！」の hint は「まだ われるよ」だけ。
 //       action に押した時刻 t（ms・進むだけの時計）を付けると、直前と同じキーを 300ms 以内に押して おてつきになる時は 'ignored'（連打よけ。正しい2度押しは通る）。残りを見せない問題（q.blind）では、割れる時も同じに 'ignored' で、st も変わらない（返事の違いで「まだ割れるか」が分かるため）。
 //       この時の st は、押した時刻（st.last）だけが新しい。画面は 'ignored' でも st を入れ替える（入れ替えないと、押しっぱなしが 300ms ごとに おてつきになる）
-//     残りを見せない問題（q.blind）の hint は「その 数では われないよ」「まだ われるよ」の2つだけ（残り・商・あまりを言わない）。チャンスが1回の問題（q.once）にも、上の連打よけが効く
+//     残りを見せない問題（q.blind）は、残りが素数1つの時に その素数をたたくと、割れずに おてつき（hint は LAST_PRIME_HINT）。終わるのは「素数だ！」だけ。ほかの hint は「その 数では われないよ」「まだ われるよ」の2つだけ（残り・商・あまりを言わない）。チャンスが1回の問題（q.once）にも、上の連打よけが効く
 //   pfSolution(q) → { rows:[{n,p,quotient,remainder,text}…], formula }   はしご算の行
 //   dlWeight(q) → 数                          分配の問題（dl）の、答えを出す計算の重さ（けた数から決める。段が上がるほど大きい）
 //   checkNumber(q, input) → { ok, empty }     空・数字以外は empty:true（まちがいに数えない）
@@ -318,7 +318,7 @@
   }
 
   const pfStart = q => ({ rem: q.n, taken: [], mistakes: 0 });
-  const REPEAT_MS = 300;
+  const REPEAT_MS = 300, LAST_PRIME_HINT = 'さいごの 素数は おさずに「素数だ！」で こたえよう';
   function pfAct(q, st, action) {
     const declared = action.type === 'declare';
     const p = declared ? st.rem : action.p;
@@ -334,6 +334,8 @@
       const hint = !declared ? (q.blind ? 'その 数では われないよ' : divideHint(p, st.rem)) : q.quiet || q.blind ? 'まだ われるよ' : `まだ われるよ。${divideHint(smallestFactor(st.rem), st.rem)}`;
       return { st: { rem: st.rem, taken: st.taken, mistakes: st.mistakes + 1, ...pressed }, result: 'miss', hint };
     }
+    // 裏は、最後の素数をたたいて終わりにしない。押し続けるだけで、残りを計算せずに当たるため
+    if (q.blind && !declared && st.rem === p) return { st: { rem: st.rem, taken: st.taken, mistakes: st.mistakes + 1, ...pressed }, result: 'miss', hint: LAST_PRIME_HINT };
     const rem = st.rem / p;
     return { st: { rem, taken: st.taken.concat(p), mistakes: st.mistakes, ...pressed }, result: rem === 1 ? 'finished' : 'divided', hint: '' };
   }
@@ -1107,7 +1109,7 @@
     LANDS, PRIMES, NUMBER_RULES, MISS_LIMIT, TITLES, COMPANION_LEVELS, PERKS, UNLOCK_LEVEL, RATING_START, CHEST_BONUS, RULES, LAND_NAMES,
     makeRng, isPrime, smallestFactor, pfKeysFor,
     genQuestion, genOniQuestion, questionKey, questionRef, questionFromRef,
-    pfStart, pfAct, pfSolution, checkNumber, dlWeight, firstMeet,
+    pfStart, pfAct, LAST_PRIME_HINT, pfSolution, checkNumber, dlWeight, firstMeet,
     xpForAnswer, clearBonus, totalForLevel, levelFromXp, titleFor, companionFormFor, unlocksAt, updateRating, perks, withPerk, nextMilestone,
     startRun, runNextQuestion, runAnswer, runSummary, stageRule, lap2Line, lap2Width, longestRun, missLimit, missesLeft, solvedByOf, towerD, isGuardFloor, towerPass, towerStartFloor
   };

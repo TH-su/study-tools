@@ -293,6 +293,24 @@ test('森: まちがえた時の文は決まった2つだけで、残り・商�
   assert.deepEqual([...hints].sort(), ['declare まだ われるよ', 'tap その 数では われないよ']);
 });
 
+test('森: 最後の素数は、たたいても終わらず おてつき。終わるのは「素数だ！」だけ（どの面でも）。連打よけは先に効く。ほかの遊び方は、たたいて終わる', () => {
+  for (const stage of STAGES) {
+    const run = start('pf', stage), q = { ...run.q, n: 12, factors: [2, 2, 3] };
+    const go = (st, p, t) => CORE.pfAct(q, st, p ? { type: 'tap', p, t } : { type: 'declare', t });
+    const one = go(CORE.pfStart(q), 3, 1000), two = go(one.st, 2, 2000);
+    assert.deepEqual([one.result, two.result, two.st.rem], ['divided', 'divided', 2]);
+    assert.deepEqual(go(two.st, 2, 2200), { st: two.st, result: 'ignored', hint: '' }, '割れる時と同じに、何も起きない');
+    const last = go(two.st, 2, 3000);
+    assert.deepEqual([last.result, last.st.rem, last.st.taken, last.st.mistakes, last.hint], ['miss', 2, [3, 2], 1, 'さいごの 素数は おさずに「素数だ！」で こたえよう']);
+    assert.equal(go(two.st, 3, 3000).hint, 'その 数では われないよ');
+    assert.deepEqual([go(two.st, 0, 3000).result, go(last.st, 0, 4000).result, go(last.st, 0, 4000).st.rem], ['finished', 'finished', 1]);
+  }
+  for (const mode of ['stage', 'ura', 'oni']) {
+    const q = { ...CORE.runNextQuestion(CORE.startRun({ mode, land: 'pf', stage: 1 }), CORE.makeRng(1), CTX).q, n: 6, factors: [2, 3] };
+    assert.equal(CORE.pfAct(q, CORE.pfAct(q, CORE.pfStart(q), { type: 'tap', p: 2, t: 1000 }).st, { type: 'tap', p: 3, t: 2000 }).result, 'finished', mode);
+  }
+});
+
 test('森: 同じキーを 300ms 以内にもう一度押した手は、割れても割れなくても同じに 何も起きない（どの面でも。素数だ！も）', () => {
   for (const stage of STAGES) for (const [n, action] of [[4 * 53, { type: 'tap', p: 2 }], [2 * 53, { type: 'tap', p: 2 }]]) {
     const run = start('pf', stage), q = { ...run.q, n, factors: undefined }, act = (st, t, a = action) => CORE.pfAct(q, st, { ...a, t });
@@ -456,7 +474,8 @@ test('森の難しさ: じょうずの遊び手のクリア率は、鬼より低
   for (const stage of STAGES) {
     const runs = stage < 7 ? 1000 : 10000, lap = forestRate('lap2', stage, 'じょうず', runs, 'ura'), oni = forestRate('oni', stage, 'じょうず', runs);
     t.diagnostic(`${stage}面: 裏 ${(lap * 100).toFixed(1)}%・鬼 ${(oni * 100).toFixed(1)}%（${runs}回ずつ）`);
-    assert.ok(lap < oni * oniShare(stage), `${stage}面 裏 ${lap}・鬼 ${oni}`);
+    assert.ok(lap < oni * (stage < 7 ? 1 : 0.8), `${stage}面 裏 ${lap}・鬼 ${oni}`);
+    assert.equal(oniShare(stage), stage < 7 ? 1 : 0.8, '難しさの表の線も同じ');
   }
 });
 

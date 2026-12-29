@@ -314,7 +314,7 @@
     kj: { picture: kjPicture, lines: ['ことばと いみを つなげよう', '4つの 中から 1つ えらんでね'] }
   };
   // 割った後の数を見せない問題では、「数を 小さくしよう」と言わない
-  const howLines = q => (q.blind ? ['われる 素数を おそう', ...A.bindLines({ blind: q.blind, nolist: q.nolist }), A.paceLine, 'もう われなければ「素数だ！」'] : HOW[q.land].lines);
+  const howLines = q => (q.blind ? ['われる 素数を おそう', ...A.bindLines({ blind: q.blind, nolist: q.nolist }), A.paceLine, A.endLine] : HOW[q.land].lines);
   const howBody = (q, chance, goal) => h('div', { class: 'adv-play-how', 'data-land': q.land },
     HOW[q.land].picture(),
     h('ul', {}, howLines(q).concat(chance, goal || []).map(t => h('li', {}, rt(t)))));
@@ -952,7 +952,7 @@
       }
       delete ui.talk.dataset.idle;
       ui.told = true;   // 神ハードの一言は、つぎの札を置いたら片づける
-      if (C.missesLeft(run) === 0) { settle(); return; }
+      if (C.missesLeft(run) === 0) { settle(hint === C.LAST_PRIME_HINT ? hint : null); return; }
       save();
       setMood('sad', 900);
       move(ui.foe, [{ transform: 'none' }, { transform: 'rotate(-4deg)', offset: 0.2 }, { transform: 'rotate(4deg)', offset: 0.45 }, { transform: 'rotate(-2deg)', offset: 0.7 }, { transform: 'none' }], { duration: 520 });
@@ -1009,7 +1009,8 @@
       tally.ended = true;
       return true;
     }
-    function settle() {
+    // why は、答えが決まったまちがいの理由（裏の森で、最後の素数をたたいた時だけ）
+    function settle(why) {
       const { q } = run, solvedBy = C.solvedByOf(run);
       phase = 'after';
       root.dataset.phase = 'after';
@@ -1031,7 +1032,7 @@
       drawSteps();
       drawCombo(solved);
       if (stands()) drawBossBar(solvedBy);
-      drawAfter(q, solvedBy, light);
+      drawAfter(q, solvedBy, light, why);
       if (solved) {
         if (combo > 1) A.sfx('combo', combo); else A.sfx('correct');
         if (q.kami) merge(q, last(run.results).built); else defeat(q);
@@ -1075,10 +1076,10 @@
       const now = boss.getBoundingClientRect();
       if (hop && now.height) move(boss, [{ transform: `translateY(${was.bottom - now.bottom}px) scale(${Math.min(was.width, was.height) / Math.min(now.width, now.height)})` }, { transform: 'none' }], { duration: 380 });
     }
-    function drawAfter(q, solvedBy, light) {
+    function drawAfter(q, solvedBy, light, why) {
       const shown = solvedBy === 'shown', { built } = last(run.results), { done, answered, total } = C.runSummary(run);
       const stopped = shown && q.once && done && answered < total;   // チャンス1回の面で、もう届かないので途中で終わる
-      const [title, text] = stopped ? ['まちがえたので、この回は ここまで', praise(q, solvedBy)[1]] : praise(q, solvedBy);
+      const usual = praise(q, solvedBy), title = stopped ? 'まちがえたので、この回は ここまで' : usual[0], text = why || usual[1];
       const steps2 = h('ol', { class: 'adv-play-solution', hidden: true });
       const openSolution = lead => {
         steps2.replaceChildren(...solutionRows(q));
@@ -1100,7 +1101,7 @@
       if (shown && withLives) speak('いのちが なくなった！', q.kami ? 'さいごの 数は こう つくるよ' : 'さいごの 数は こう わけるよ', 'idle');
       else speak(title, text, shown ? 'idle' : last(run.results).combo >= 3 ? 'trick' : 'happy');
       A.say([title, answerLine(q, shown ? null : built), text, q.land === 'kj' ? q.explain.m : '', ...lights.map(l => l.text)].filter(Boolean).join('。'));
-      if (shown && q.land !== 'kj') openSolution(stopped ? title : null);
+      if (shown && q.land !== 'kj') openSolution([stopped ? title : null, why].filter(Boolean).join('。'));
       lights.forEach((l, i) => later(500 + i * 260, () => A.sfx(l.tone)));
       panel.querySelectorAll('.adv-play-lights li').forEach((li, i) => move(li, RISE, { delay: 500 + i * 260 }));
       offKeys = A.keys({ Enter: next, ' ': next });

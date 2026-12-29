@@ -50,6 +50,7 @@ const waitPhase = (p, name) => p.page.waitForFunction(n => { const v = document.
 const canAct = p => p.page.locator('.adv-view[data-hold]').waitFor({ state: 'detached' });
 const tier = (p, name) => p.page.locator('.adv-tier').filter({ hasText: name });
 const press = (p, name) => p.page.getByRole('button', { name, exact: true }).click();
+const END_LINE = 'のこりが 素数に なったら「素数だ！」を おそう。さいごの 素数は おしても われないよ', END_BRIEF = 'さいごの 素数は おさずに「素数だ！」';
 const PRESS_GAP = 320;   // 同じキーの 300ms 以内の2度目は数えないので、人の速さで押す
 const cut = async (p, n) => { await canAct(p); await p.page.waitForTimeout(PRESS_GAP); await p.page.locator(`.adv-play-key[aria-label="${n}で わる"]`).click(); };
 const says = p => p.page.locator('.adv-play-words').innerText();
@@ -173,7 +174,8 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
       const text = await p.page.locator('dialog').innerText(), rule = CORE.stageRule({ mode: MODE, land, stage, level: xp ? 10 : 1 }), b = rule.binds, name = `窓 ${land} ${stage}面 ${xp ? 'レベル10' : 'レベル1'}`;
       check(`${name}: 題と、問題数・いっぱつの数`, text.includes(NAME) && text.includes(`${rule.total}問中 ${rule.needFirst}問 いっぱつ`), text);
       check(`${name}: しばりの文`, /わった あとの/.test(text) === Boolean(b.blind) && /えらんだ 素数も 見えないよ/.test(text) === Boolean(b.nolist) && /ヒントは 出ないよ/.test(text) === Boolean(b.nohint) && /チャンスは 1回/.test(text) === Boolean(b.once), text);
-      check(`${name}: 続けて押す時の間の事を、森だけで言う`, text.includes('おなじ 素数を つづけて おすときは、すこし まを あけてね') === (land === 'pf'), text);
+      check(`${name}: 続けて押す時の間の事を、森だけで言う`, text.includes('おなじ 素数は まを あけて おそう') === (land === 'pf'), text);
+      check(`${name}: 終わり方を、森だけで言う`, text.includes(END_BRIEF) === (land === 'pf'), text);
       check(`${name}: 図鑑に入らない事`, text.includes('裏モードは ずかんに 入らないよ'), text);
       const asked = { pf: { 1: '10問中 8問', 4: '10問中 8問', 7: '10問中 8問', 8: '10問中 9問' }, mul: { 1: '8問中 7問', 4: '6問中 6問', 7: '6問中 6問', 8: '10問中 10問' }, kj: { 1: '12問中 11問', 4: '10問中 10問', 7: '10問中 10問', 8: '10問中 10問' } }[land][stage];
       check(`${name}: 面ごとの決まりの数`, text.includes(`${asked} いっぱつ`) && (land === 'pf' || !/いいのは/.test(text)), text);
@@ -392,6 +394,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     await box.waitFor({ timeout: 4000 });
     check('あそびかた: はじめての裏の森では、裏の説明', /わった あとの 数は 見えないよ/.test(await box.innerText()), await box.innerText());
     check('あそびかた: 裏の森では、続けて押す時の間の事も言う', (await box.innerText()).replace(/\s/g, '').includes('おなじ素数をつづけておすときは、すこしまをあけてね'), await box.innerText());
+    check('あそびかた: 裏の森では、終わり方も言う', (await box.innerText()).replace(/\s/g, '').includes(END_LINE.replace(/\s/g, '')), await box.innerText());
     await press(p, 'わかった');
     await p.page.waitForFunction(() => localStorage.getItem('advcfg_howto') !== null, null, { timeout: 3000 });
     check('あそびかた: 裏は裏の印', JSON.stringify(await kept()) === '["lap2:pf"]', await kept());
@@ -437,6 +440,64 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     check('「リベンジに 入れておくね」を出さない', !/リベンジ/.test(await p.page.locator('.adv-play-panel').innerText()));
     noError(p, '森のまちがい');
     await p.close();
+  }
+
+  /* 森: 最後の素数をたたくと おてつき。言われたとおり「素数だ！」で正解できる。チャンスが1回の面では、理由を言って終わる */
+  for (const [stage, width, fontScale] of [[2, 390, 1], [5, 320, 2], [7, 320, 1], [8, 390, 1]]) {
+    const { run, rems } = clearForest(stage), { q } = run, p = await place(run, { width, height: 640, fontScale }), name = `森 ${stage}面 最後の素数をたたく`, tell = 'さいごの素数はおさずに「素数だ！」でこたえよう', flat = t => t.replace(/\s/g, ''), once = CORE.missLimit(run) === 1;
+    for (const f of q.factors) await cut(p, f);
+    await waitPhase(p, once ? 'after' : 'ask');
+    check(`${name}: 理由を、吹き出しと読み上げで言う`, flat(await says(p)).includes(tell) && flat(await heard(p)).includes(tell), [await says(p), await heard(p)]);
+    if (shotDir) await shot(p, path.join(shotDir, `last-${stage}-${width}-${fontScale}.png`));
+    if (once) check(`${name}: その問題は落とす`, (await session(p)).run.results[0].solvedBy === 'shown', (await session(p)).run.results);
+    else {
+      check(`${name}: 割れていない・1回のまちがい`, (await session(p)).run.play.taken.length === q.factors.length - 1 && (await session(p)).run.play.mistakes === 1, (await session(p)).run.play);
+      check(`${name}: 残りの数は出ない`, (await leaks(p, rems)).length === 0 && !/\d/.test(await says(p)), await says(p));
+      await p.page.locator('.adv-play-declare').click();
+      await waitPhase(p, 'after');
+      check(`${name}: 宣言で正解（いっぱつではない）`, (await session(p)).run.results[0].solvedBy === 'retry', (await session(p)).run.results);
+    }
+    await checkPage(p, name);
+    noError(p, name);
+    await p.close();
+  }
+
+  /* ボスの いちばん長い数（かけら8個・5けた）と、始める前の窓・「あそびかた」が、狭い画面・大きい文字でも はみ出さず、重ならない */
+  for (const width of [320, 375]) for (const fontScale of [1, 2]) {
+    let run = null;
+    for (let seed = 1; !run && seed < 6000; seed++) { const r = draw(newRun('pf', 8), seed); if (r.q.factors.length === 8 && r.q.n > 10000) run = r; }
+    const { q } = run, name = `ボスの長い数 幅${width} 文字${fontScale}倍`, view = { width, height: 640, fontScale }, box = p => p.page.locator('dialog');
+    const inside = (p, sel) => p.page.locator(sel).evaluateAll(list => { const at = list.map(x => x.getBoundingClientRect()).filter(r => r.width); return at.length > 0 && at.every((r, i) => r.left >= 0 && r.right <= innerWidth && at.every((o, k) => k <= i || r.right <= o.left + 1 || o.right <= r.left + 1 || r.bottom <= o.top + 1 || o.bottom <= r.top + 1)); });
+    const p = await place(run, view);
+    for (const f of q.factors.slice(0, -1)) await cut(p, f);
+    check(`${name}: かけら7個が、画面の中で重ならない`, await p.page.locator('.adv-play-bag .adv-play-shard').count() === 7 && await inside(p, '.adv-play-bag .adv-play-shard, .adv-play-rem'));
+    check(`${name}: キーが、画面の中で重ならない`, await inside(p, '.adv-play-key, .adv-play-declare'));
+    await checkPage(p, `${name} 戦い`);
+    if (shotDir) await shot(p, path.join(shotDir, `long-${width}-${fontScale}-ask.png`));
+    await press(p, 'あそびかた');
+    const fits = () => box(p).evaluate(d => { const r = d.getBoundingClientRect(); return [r.left >= 0 && r.right <= innerWidth, d.scrollWidth <= d.clientWidth]; });
+    check(`${name}: あそびかたが横に はみ出さない`, (await fits()).every(Boolean), await fits());
+    await checkPage(p, `${name} あそびかた`);
+    if (shotDir) { await shot(p, path.join(shotDir, `long-${width}-${fontScale}-how.png`)); await box(p).evaluate(d => { d.scrollTop = d.scrollHeight; }); await shot(p, path.join(shotDir, `long-${width}-${fontScale}-how-end.png`)); }
+    await press(p, 'わかった');
+    await canAct(p);
+    await p.page.locator('.adv-play-declare').click();
+    await waitPhase(p, 'after');
+    await p.page.waitForTimeout(500);
+    check(`${name}: 正解の後の式が、画面の中で重ならない`, await inside(p, '.adv-play-trophy .adv-play-shard'));
+    await checkPage(p, `${name} 正解`);
+    if (shotDir) await shot(p, path.join(shotDir, `long-${width}-${fontScale}-right.png`));
+    noError(p, name);
+    await p.close();
+
+    const m = await open('', { ...view, reduced: true, storage: { ...saved({ lap: { pf: 7 } }), advcfg_tier: MODE } });
+    await toMap(m);
+    await m.page.locator('.adv-square[data-stage="8"] button').click();
+    await m.page.waitForTimeout(400);
+    check(`${name}: 始める前の窓が横に はみ出さない`, await box(m).evaluate(d => { const r = d.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && d.scrollWidth <= d.clientWidth; }));
+    await checkPage(m, `${name} 窓`);
+    if (shotDir) await shot(m, path.join(shotDir, `long-${width}-${fontScale}-sheet.png`));
+    await m.close();
   }
 
   /* 峠・分配・里: ヒントが出ない */
@@ -655,6 +716,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     const rules = (await p.page.locator('.adv-parent').textContent()).replace(/\s/g, '');
     check('おうちの方へ: 面ごとに要る いっぱつを言う', rules.includes('かけ算の峠・分配の塔・ことわざの里では、ハードより2つ上のステージの大きさの問題が出ます（ステージ7とボスは、いちばん難しい問題）。ステージ3まではハードより問題が2問多く、まちがえてよいのは1問までです。ステージ4からは、全問いっぱつでクリアです。') && rules.includes('かけ算の峠・分配の塔・ことわざの里のステージ7とボスは、1問でもまちがえると、そこで終わります'), rules.slice(rules.indexOf('「裏モード」は'), rules.indexOf('「裏モード」は') + 400));
     check('おうちの方へ: 裏の文は、森・ほかの国・チャンス1回・記録の4つの段落', await p.page.locator('.adv-parent p').evaluateAll(list => { const at = list.findIndex(x => x.textContent.startsWith('「裏モード」は')); return [1, 2, 3].map(i => list[at + i].textContent.slice(0, 5)); }).then(heads => heads.join('|') === 'かけ算の峠|ステージ7|まちがえた'));
+    check('おうちの方へ: 森の終わり方を言う', rules.includes('最後に残った素数は、押しても割れません。「素数だ！」で答えます。'), rules.slice(rules.indexOf('「裏モード」は'), rules.indexOf('「裏モード」は') + 200));
     check('おうちの方へ: 森の問題の大きさを、どの面がハードより大きいかで言う', rules.includes('ステージ1・2・7とボスは、ハードより大きい数も出ます。ほかのステージは、ハードと同じ大きさです。'), rules.slice(rules.indexOf('「裏モード」は'), rules.indexOf('「裏モード」は') + 160));
     check('おうちの方へ: 裏の決まり', text.includes('ステージ4からは、選んだ素数も見えません') && text.includes('ステージ7とボスは、1問につき答えられるのは1回だけ') && !/undefined|NaN|null/.test(text));
     await checkPage(p, 'おうちの方へ');
