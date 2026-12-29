@@ -69,14 +69,15 @@
 //     神（mode 'kami'・land は 'pf' だけ）: 数をつくる問題。問題と手の口・数の範囲・問題数・いのちは adventure-kami.js（この部品が無いと、神だけ始められない）。
 //       いのち・★・届かない時の決まりは鬼と同じ。おまけは鬼の1.5倍。リベンジにも図鑑（items.primes）にも残さず、キラは出ない。
 //       run.q は kamiQuestion の q、run.play は kamiStart の様子。結果の1問は built（置いた札・小さい順）も持つ
+//     絶対神（mode 'zkami'・land は 'pf' だけ）: 神と同じ「つくる」問題の、上の段（表は adventure-kami.js の ZKAMI_RULES）。できた値を「できた！」まで見せず（blind）、解いている間は書を読めない（nobook）。しばりは問題 q の印としても付く。いのち・★・おまけ・残さない物は神と同じ
 //     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: 森の段・問題数・要る いっぱつ（1〜6面）はハードと同じ（数の幅は、1・2・7面とボスだけ裏の表 LAP2_WIDTH）。ほかの国は、2つ上の面の段の問題（LAP2_DS_REST）で、1〜3面は問題がハードより2問多く、落としてよいのは1問（LAP2_MORE）。4面からは問題数がハードと同じで、全部いっぱつが要る。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
 //       blind 割った後の数を見せない（同じ素数を2回以上使う数だけを出す。genRepeat） ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
 //       once の面（7・8面）は、しばりの表に書いた数まで落としてよく、こえたら その場で終わる（needFirst は 問題数 − その数）。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
-//   stageRule({ mode:'stage'|'ura'|'oni'|'kami'|'lap2', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数。しばりのある面だけ binds（{blind:true, …}）も持つ
+//   stageRule({ mode:'stage'|'ura'|'oni'|'kami'|'zkami'|'lap2', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数。しばりのある面だけ binds（{blind:true, …}）も持つ
 //   longestRun(only) → 1回で答える問題の、いちばん多い数（全部の遊び方の中で。今は 裏の里の12問。only(mode) で遊び方をしぼれる） ／ lap2Width(stage, d) → 裏の森の数の幅 {cap 上限, count:[少, 多] 素数の個数, wide 裏だけの幅か}（使う素数は段 d の物） ／ lap2Line(land, stage, ハードの決まり＋once) → 裏のクリアの線（試験も使う）
 //   missLimit(run) → 今の問題で、この回数まちがえたら解き方を見せる ／ missesLeft(run) → あと何回まちがえられるか ／ solvedByOf(run) → 今の問題の solvedBy
 //     どれも run.play.mistakes から毎回数える。今の問題が無い時は null
-//   startRun({ mode:'stage'|'ura'|'oni'|'kami'|'lap2'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
+//   startRun({ mode:'stage'|'ura'|'oni'|'kami'|'zkami'|'lap2'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
 //     level は今のレベル（相棒のちからを決める。省くと 1）。assist は「やさしい回」（ステージだけ。全部の問題でヒントを先に出し、★は1まで）
 //     replayHalf（経験値を半分にする）は、その遊び方（ふつう・ハード・鬼・神・裏）の★が もう3の時に true を渡す
 //     questions はリベンジの問題（前から REVIEW_QUESTIONS 問だけを使う）
@@ -842,7 +843,7 @@
     TOWER_QUESTIONS, TOWER_PASS, TOWER_GUARD_PASS, TOWER_GUARD_EVERY, TOWER_D_MAX, TOWER_SKIP: PLAIN.towerSkip
   });
   const KIRA_RATE = 1 / 20;
-  const STAGE_MODES = ['stage', 'ura', 'oni', 'kami', 'lap2'];   // 国の地図の8つのステージを遊ぶ物
+  const STAGE_MODES = ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2'];   // 国の地図の8つのステージを遊ぶ物
 
   // ハード（mode は 'ura'）。問題の数は、ふつうと同じ
   const URA_DS = [null, [5], [6], [7], [8], [9], [10], [11], [10, 11, 12]];
@@ -850,7 +851,12 @@
   const URA_BOSS_NEED_FIRST = 9;
   const URA_SHIELDS_LESS = 2;    // まもりは、ふつうのボスよりこれだけ少ない
   const ONI_BONUS_MUL = 2;       // 鬼のクリアのおまけは、いちばん上の段の おまけの何倍か
-  const KAMI_BONUS_MUL = 1.5;    // 神のクリアのおまけは、鬼の おまけの何倍か
+  // 「つくる」問題の遊び方（問題・いのちは adventure-kami.js の表）。bonusMul クリアのおまけは鬼の おまけの何倍か（絶対神は、これより上げると8面で1回の上限 2000 をこえる） ／ binds 問題に付ける しばりの印
+  const MAKE_TIERS = {
+    kami: { bonusMul: 1.5, binds: {} },
+    zkami: { bonusMul: 1.5, binds: { blind: true, nobook: true } }
+  };
+  const isMake = mode => Object.prototype.hasOwnProperty.call(MAKE_TIERS, mode);
 
   // 裏モード（mode は 'lap2'）の、面ごとの しばり。割った後の数を画面が見せるのは森だけなので、ほかの国はヒントを無くす
   //   once はチャンス1回。数は、落としてよい問題の数（こえたら、そこで終わる）。森のほかは 1 でもハードより易しくなるので 0（tests/hard-rates.mjs の表で決めた）
@@ -895,10 +901,18 @@
   //   total 問題の数（0 は始められない） ／ needFirst・maxShown クリアの線（null は決まり無し） ／ ds 出す段（2つ以上なら、その中から引く）
   //   boss ボスか ／ shields まもり ／ lives いのち（どちらも null は無し） ／ bonus クリアのおまけの元（相棒のちからを掛ける前）
   //   stars ★の数え方（null は★なし） ／ toGo 届かなかった時に、足りない いっぱつと 見すぎた解き方の数を渡すか ／ easier 2問続けてまちがえたら1段やさしくするか ／ plainArt 絵で答えが分からない描き方にするか ／ review まちがいをリベンジへ残すか ／ zukan 解いた物を図鑑（素数・ことわざの札）に数えるか
-  //   binds しばり {blind, nolist, nohint, once}（意味はファイルの頭）。問題 q の印にもなる
+  //   binds しばり {blind, nolist, nohint, once, nobook}（意味はファイルの頭）。問題 q の印にもなる
   const PLAN = { total: 0, needFirst: null, maxShown: null, ds: null, boss: false, shields: null, lives: null, bonus: 0, stars: null, toGo: false, easier: false, plainArt: false, review: true, zukan: true, binds: {} };
   const lifeStars = (firstCount, total) => (firstCount === total ? 3 : 2);   // いのちの遊び方と、裏の★
   const isStageNo = stage => Number.isInteger(stage) && stage >= 1 && stage <= STAGES;
+  // 「つくる」問題の遊び方の決まり。段のちがいは MAKE_TIERS と、adventure-kami.js の表だけ
+  function makePlan({ mode, land, stage }) {
+    const { questions, lives } = (isStageNo(stage) && land === 'pf' && kamiPart().kamiStage(stage, mode)) || {}, boss = stage === BOSS_STAGE, { bonusMul, binds } = MAKE_TIERS[mode];
+    return !questions ? {} : {
+      total: questions, maxShown: 0, ds: [MAX_D], boss, lives, bonus: clearBonus({ d: MAX_D, boss }) * ONI_BONUS_MUL * bonusMul,
+      stars: lifeStars, plainArt: true, review: false, zukan: false, binds
+    };
+  }
   const PLANS = {
     stage(run, perk) {
       const { land, stage } = run, boss = stage === BOSS_STAGE, bonus = clearBonus({ d: stage, boss });
@@ -922,13 +936,7 @@
         stars: lifeStars, plainArt: true, review: false
       };
     },
-    kami({ land, stage }) {
-      const { questions, lives } = (isStageNo(stage) && land === 'pf' && kamiPart().kamiStage(stage)) || {}, boss = stage === BOSS_STAGE;
-      return !questions ? {} : {
-        total: questions, maxShown: 0, ds: [MAX_D], boss, lives, bonus: clearBonus({ d: MAX_D, boss }) * ONI_BONUS_MUL * KAMI_BONUS_MUL,
-        stars: lifeStars, plainArt: true, review: false, zukan: false
-      };
-    },
+    kami: makePlan, zkami: makePlan,
     lap2(run, perk) {
       const hard = PLANS.ura(run, perk), { land, stage } = run;
       if (!hard.total) return {};
@@ -951,7 +959,7 @@
   // 1回で答える問題の、いちばん多い数（全部の遊び方・国・面）。only(mode) で、数える面の遊び方をしぼれる。同期が「途中でやめた1回分まで」を見分ける
   function longestRun(only = () => true) {
     const hasKami = Boolean(root && root.ADV_KAMI) || typeof require === 'function', stages = Array.from({ length: STAGES }, (_, i) => i + 1);
-    const totals = STAGE_MODES.filter(mode => only(mode) && (mode !== 'kami' || hasKami)).flatMap(mode => LANDS.flatMap(land => stages.map(stage => stageRule({ mode, land, stage })))).map(rule => (rule ? rule.total : 0));
+    const totals = STAGE_MODES.filter(mode => only(mode) && (!isMake(mode) || hasKami)).flatMap(mode => LANDS.flatMap(land => stages.map(stage => stageRule({ mode, land, stage })))).map(rule => (rule ? rule.total : 0));
     return Math.max(...totals, TRIAL_QUESTIONS, TOWER_QUESTIONS, REVIEW_QUESTIONS);
   }
 
@@ -1017,7 +1025,7 @@
     const recent = ((ctx && ctx.recent) || []).concat(run.results.map(r => questionKey(r.q)));
     const more = Object.assign({}, ctx, { recent });
     if (run.mode === 'oni') return genOniQuestion(run.stage, rng, more);
-    if (run.mode === 'kami') return kamiPart().kamiQuestion(run.stage, rng, { recent, past: run.results.map(r => r.q) });
+    if (isMake(run.mode)) return kamiPart().kamiQuestion(run.stage, rng, { recent, past: run.results.map(r => r.q), tier: run.mode, binds: planOf(run).binds });
     const [land, d] = nextLandAndD(run, rng, ctx), { plainArt, binds } = planOf(run);
     return Object.assign({}, binds.blind ? genRepeatQuestion(run.stage, d, rng, more) : genQuestion(land, d, rng, more), land === 'pf' && plainArt ? { hints: false } : null, binds);
   }

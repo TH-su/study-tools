@@ -30,7 +30,7 @@ const kept = async p => { const { run } = await session(p); return { ...run.play
 const toMap = p => p.page.evaluate(() => window.ADV_APP.go('map', { land: 'pf' }));
 const waitPhase = (p, name) => p.page.waitForFunction(n => { const v = document.querySelector('.adv-view'); return v && v.dataset.phase === n; }, name, { timeout: 8000 });
 const canSend = p => p.page.locator('.adv-view[data-hold]').waitFor({ state: 'detached' });
-const tier = (p, name) => p.page.locator('.adv-tier', { hasText: name });
+const tier = (p, name) => p.page.locator('.adv-tier', { hasText: name, hasNotText: '絶対' });   // 「絶対神ハード」も「神ハード」を含む
 const press = (p, name) => p.page.getByRole('button', { name, exact: true }).click();
 const put = (p, n) => p.page.locator(`.adv-play-key[aria-label="${n}を おく"]`).click();
 const send = async p => { await canSend(p); await p.page.locator('.adv-play-send').click(); };

@@ -22,7 +22,7 @@
 //     primes その数の素因数（同じ素数が2つなら2つ並べる＝core の q.factors）
 //     mode は 'ura'（ハード）・'oni'（鬼ハード。land は 'pf' だけ）もある。どちらも ちから（rating）は動かさない（ハードでまちがえた問題は、リベンジで答えた時も動かさない）。鬼は、苦手な段（stats）とリベンジにも入れない
 //     mode 'kami'（神ハード。land は 'pf' だけ・d は 12）は、日の問題数だけに数える。段の成績・ちから・リベンジ・図鑑・印には入れない。鬼と神は q を見ない（省いてよい）
-//     mode 'lap2'（裏モード。4つの国）も、神と同じ所にだけ入れる（ことわざの札にも入れない）
+//     mode 'zkami'（絶対神ハード。land は 'pf' だけ・d は 12）と 'lap2'（裏モード。4つの国）も、神と同じ所にだけ入れる（ことわざの札にも入れない）
 //     primes・kira・marks は、解き方を見せた時（shown）は数えない。marks は「その印を持つ生き物だったか」の真偽
 //     card   ことわざの見出し。正解した時（first・retry）だけ札に数える
 //   {type:'runEnd', eid:'<runId>:end', mode:'stage'|'trial'|'tower'|'review', land, stage, floor, cleared, stars, climb, xp, firstCount, comboMax, ms}
@@ -35,7 +35,7 @@
 //     stage・trial でクリアに届かなければ lands[land].fails を1つ増やし（ボスのほかの、どのステージでも）、その国で何かをクリアしたら 0 に戻す
 //     ボスに届かなければ lands[land].bossFails を1つ増やし、ボスをクリアしたら 0 に戻す（練習のクリアでは戻さない）。
 //     lands[land].practiced は、ボスに届かなかった後に、練習のステージ（ボスの1〜3つ手前）を1度でもクリアしたか（ボスをクリアしたら false に戻す）
-//   {type:'runEnd', …, mode:'ura'|'oni'|'kami'|'lap2', land, stage}   ハード・鬼・神・裏の終わり。tiers に残し、経験値・日の数・連続日数・クエストはふつうの回と同じに進める。
+//   {type:'runEnd', …, mode:'ura'|'oni'|'kami'|'zkami'|'lap2', land, stage}   ハード・鬼・神・絶対神・裏の終わり。tiers に残し、経験値・日の数・連続日数・クエストはふつうの回と同じに進める。
 //     lands・last・tower・rating・speed は動かさない（次の行き先の勧め・たからばこ・塔のはじめの階は、ふつうの回だけで決まる。経験値で塔が開いた時だけは、はじめの階を合わせる）
 //   {type:'speedEnd', eid, mode:'vs', rival:0..7, strength, shards, won, stars, ms} ／ {…, mode:'solo', level:1..8, shards, ms}
 //     経験値はここで決める（vs は勝った時だけ）。solo も1日の回数と連続日数に数える（クエストの「1回 かとう」は vs だけ）
@@ -64,13 +64,14 @@
 //     {type:'unlock',what:'ura',land}（ふつうのステージのクリアで、ハードが開いた時）{…,what:'uraStage'|'oniStage'|'kamiStage'|'lap2Stage',land,stage}（つぎのステージ）{…,what:'oni',land:'pf'}（鬼が開いた時）{…,what:'speedOni',rival}（その相手への初勝利で）
 //     鬼の初勝利の {…,what:'speedKami',rival} と、神の初勝利の {…,what:'speedZettai',rival} は、画面が名前を知るまで出さない（SPEED_TOLD に足すと出る）。その強さが もう開いていた時（自分の勝ち負けの記録がある時）は、知らせは出ない
 //     神: {type:'stars',tier:'kami',…} {type:'unlock',what:'kami',land:'pf'}（鬼ハードのクリアで、神が開いた時）{…,what:'kamiStage',land,stage}。神を足す前に鬼をもうクリアしていた記録では、開いていても知らせは出ない
+//     絶対神: 神と同じ形で tier と what が 'zkami'・'zkamiStage'（神ハードのクリアで開く）
 //     ちからだめしで飛びこしてハードが開いた時は、開いていても知らせは出さない
 //
 // summary(state, now, deps?) → ホームが描く値
 //   {day, xp, level, into, need, title, form, unlocks:{speed,trial,tower,solo}, rivalsOpen:[8], reviewDue:n, reviewXpLeft:n,
 //    quests:[{id,text,progress,goal,done}], questAll, streak:{count,best,tickets,today,broken},
 //    today:{xp,solved,first,plays,ms}, next, limitReached, rank, weak, tiers}
-//   tiers は {ura:{pf,mul,dl,kj}, oni:{pf}, speedOni:[8], kami:{pf}, speedKami:[8], speedZettai:[8]}。国ごとは {open（どのステージまで開いたか・0 は閉じている）, stars・starsMax（★の合計と満点）, cleared（クリアした所の数）, clears・plays（クリアと終えた回数の合計）}、
+//   tiers は {ura:{pf,mul,dl,kj}, oni:{pf}, speedOni:[8], kami:{pf}, speedKami:[8], speedZettai:[8], lap2:{4つの国}, zkami:{pf}}。国ごとは {open（どのステージまで開いたか・0 は閉じている）, stars・starsMax（★の合計と満点）, cleared（クリアした所の数）, clears・plays（クリアと終えた回数の合計）}、
 //     speedOni・speedKami・speedZettai は speedTierOf と同じ形
 //   title・form は core の titleFor・companionFormFor の答えのまま。streak.today は今日の分が済んだか、broken は切れて 0 に見える時
 //   reviewXpLeft は、今日あと何回リベンジで経験値が入るか
@@ -79,15 +80,16 @@
 //   神の記録は tiers.kami ＝ {pf:{stages:…}}（中の形は鬼と同じ）。最初の神の runEnd で作り、それまでは tiers があっても kami の項目そのものが無い。次の口は、無くても「まだ何もしていない」値を返す
 //   対戦の神・絶対神の記録は tiers.speedKami・tiers.speedZettai（中の形は speedOni と同じ）。kami と同じく、最初の1戦で作るまでは項目そのものが無い
 //   裏モードの記録は tiers.lap2 ＝ {国:{stages:…}}（4つの国。中の形はハードと同じ）。これも、最初の裏の runEnd で作るまでは項目そのものが無い
+//   絶対神ハードの記録は tiers.zkami ＝ {pf:{stages:…}}（中の形は神と同じ）。これも、最初の絶対神の runEnd で作るまでは項目そのものが無い
 //   こういう「ある時だけの項目」は、下の TIER_EXTRAS の表に1行ずつ書く。作る・読む・控える・戻す・クラウドから取り込む所は、全部この表を読む（store・sync も）
 // tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（表 SPEED_TIERS に無い強さは、開いていない・0勝0敗。speedOniOf(state, i) は鬼の分）
 // tierOpen(state, tier, land) → どのステージまで開いているか（0 は閉じている）。記録に持たず、そのつど決める: クリアした最大の番号＋1。まだ無ければ、
-//   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先をクリアしていれば 1。裏モードは、いつも 1。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く。神・絶対神は、自分の勝ち負けの記録があれば、それだけでも開いている
+//   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先を、絶対神は 神ハードの ZKAMI_OPEN_AT（2）から先をクリアしていれば 1。裏モードは、いつも 1。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く。神・絶対神は、自分の勝ち負けの記録があれば、それだけでも開いている
 // keepTiers(incoming, mine) → 前の版の窓が tiers を捨てて保存した物（incoming）に、同じ記録で経験値が同じか多い時だけ mine の tiers を写して返す。tiers はあって「ある時だけの項目」が無い時は、同じ条件で、無い項目だけを写す。ほかは incoming のまま
 // restoreTiers(state, [記録か null…]) → 残っている物から、tiers ごと → 「ある時だけの項目」を1つずつ、の順で戻した物。戻す物が無ければ state のまま（store が使う）
 // carryTiers(state, mine, shape, deps?) → 形の番号 shape の版が書いたクラウドの記録に、その版が知らない「ある時だけの項目」だけを、この端末の mine から載せた物。載せる物が無ければ state のまま（sync が、聞かずに取り込む時だけ使う）
 // keeps(mode, 'record'|'zukan') → その遊び方の答えを、段の成績・ちから・リベンジ（record）、図鑑・札・印（zukan）に残すか（表 PARTLY）
-// TIER_EXTRAS → 「ある時だけの項目」の表 [{key, since, copy, shape, lands}]   SPEED_TIERS → 対戦の上の強さの表（記録の側）
+// TIER_EXTRAS → 「ある時だけの項目」の表 [{key, since, copy, shape, lands, open}]   SPEED_TIERS → 対戦の上の強さの表（記録の側）
 // nextTarget(state, deps?) → {kind:'stage',land,stage} ／ {kind:'tower',floor}
 //   続けて2回クリアに届かなかった国では、いちばん先のステージを「やさしい回」で {…,assist:true}（startRun へそのまま渡す）。
 //   ボスに2回から届かなくて、まだ練習していない時は {kind:'stage',land,stage:5〜7,practice:true,reason:'boss'}（練習でも続けて2回届かなければ assist:true も付く）。
@@ -136,29 +138,36 @@
   const RUN_MODES = ['stage', 'trial', 'tower', 'review'];
   const TIER_LANDS = { ura: LANDS, oni: ['pf'] };   // ハード・鬼ハードのある国
   const KAMI = 'kami';         // 神ハード。記録は「ある時だけの項目」なので、国は TIER_EXTRAS に書く（一律に埋める TIER_LANDS には入れない）
+  const ZKAMI = 'zkami';       // 絶対神ハード（神の上の段。対戦の「絶対神」は 'zettai' で、別の物）。神ハードと同じく「ある時だけの項目」
   const LAP2 = 'lap2';         // 裏モード（2周目。'ura' はハードの事で、別の物）。神ハードと同じく「ある時だけの項目」
-  const URA_OPEN_AT = 3, ONI_OPEN_AT = 2, KAMI_OPEN_AT = 2;   // ハードは、その国のふつうがこのステージまで開いたら。鬼は森のハードの、神は鬼ハードの、このステージをクリアしたら
+  const URA_OPEN_AT = 3, ONI_OPEN_AT = 2, KAMI_OPEN_AT = 2, ZKAMI_OPEN_AT = 2;   // ハードは、その国のふつうがこのステージまで開いたら。鬼は森のハードの、神は鬼ハードの、絶対神は神ハードの、このステージをクリアしたら
   // 記録に入れない所がある遊び方。record 段の成績・ちから・リベンジに入れるか ／ zukan 図鑑と印に入れるか（表に無い遊び方は、どちらも入れる）
-  const PARTLY = { oni: { record: false, zukan: true }, [KAMI]: { record: false, zukan: false }, [LAP2]: { record: false, zukan: false } };
+  const PARTLY = { oni: { record: false, zukan: true }, [KAMI]: { record: false, zukan: false }, [ZKAMI]: { record: false, zukan: false }, [LAP2]: { record: false, zukan: false } };
   const ONI_HALF_WINS = 3;   // 鬼・神・絶対神のそれぞれで、この回数勝った相手は、次から経験値が半分（弱い相手をくり返して稼げないように）
   // tiers の中の「ある時だけの項目」。最初の出来事で作り、それまでは項目そのものが無い
   //   since  この項目を知っている最初の、記録の形の番号（adventure-sync.js の SHAPE）
   //   copy   端末の控えの鍵（adventure-store.js）。同じ鍵の項目は、必ず同じ公開で出す。公開した後の鍵は、書く条件も変えない（前の版の窓が、壊れた控えと見なして片づける）
   //   shape  中の形。stages は国ごとのステージ（鬼と同じ）、duels は相手ごとの勝ち負け（speedOni と同じ）
-  //   lands  stages の形の時の、国
+  //   lands  stages の形の時の、記録を置く国。公開した後は広げられない（前の版の端末が、知らない国の分を捨てて保存する）ので、先に置いておく
+  //   open   そのうち、いま遊べる国（省くと lands の全部）。置き場だけの国は、閉じていて、地図・まとめにも出ず、出来事も受けない
   const TIER_EXTRAS = Object.freeze([
     { key: KAMI, since: 2, copy: 'adv_tiers_v2', shape: 'stages', lands: ['pf'] },
     { key: 'speedKami', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
     { key: 'speedZettai', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
-    { key: LAP2, since: 4, copy: 'adv_tiers_v4', shape: 'stages', lands: LANDS }
+    { key: LAP2, since: 4, copy: 'adv_tiers_v4', shape: 'stages', lands: LANDS },
+    { key: ZKAMI, since: 5, copy: 'adv_tiers_v5', shape: 'stages', lands: LANDS, open: ['pf'] }
   ].map(Object.freeze));
   const TIER_ORDER = ['ura', 'oni', 'speedOni', ...TIER_EXTRAS.map(x => x.key)];   // tiers の鍵の並び
   // 地図の遊び方が、はじめて開く条件。開いた後は、クリアした次のステージまで（tierOpen）
   const TIER_FIRST = {
     ura: (state, land) => state.lands[land].open >= URA_OPEN_AT,
-    oni: state => tierTop(state, 'ura', 'pf') >= ONI_OPEN_AT,
-    [KAMI]: state => tierTop(state, 'oni', 'pf') >= KAMI_OPEN_AT,
     [LAP2]: () => true
+  };
+  // 森の、前の段のクリアで開く遊び方。after 前の段 ／ at そこの、このステージをクリアしたら
+  const TIER_AFTER = {
+    oni: { after: 'ura', at: ONI_OPEN_AT },
+    [KAMI]: { after: 'oni', at: KAMI_OPEN_AT },
+    [ZKAMI]: { after: KAMI, at: ZKAMI_OPEN_AT }
   };
   // 対戦の上の強さ（記録の側。経験値の倍率・相手の速さ・見せ方は adventure-speed.js の UPPER）
   //   key 記録の場所 ／ after 開く条件の元（その強さで1回勝つと開く。null は、ふつうの記録 speed.rivals。null でない強さは、自分の勝ち負けの記録があれば、それだけでも開いている） ／ halfWins 経験値が半分になる、勝った回数
@@ -209,7 +218,8 @@
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   const extraOf = key => TIER_EXTRAS.find(x => x.key === key);
-  const tierLands = tier => own(TIER_LANDS, tier) || (extraOf(tier) || {}).lands || [];   // その遊び方のある国。対戦の強さには無い
+  // その遊び方を遊べる国。対戦の強さには無い。記録を置く国は、TIER_EXTRAS の lands をじかに読む
+  const tierLands = tier => own(TIER_LANDS, tier) || (({ open, lands }) => open || lands || [])(extraOf(tier) || {});
   const isTier = (tier, land) => tierLands(tier).includes(land);
   const keeps = (mode, what) => !own(PARTLY, mode) || PARTLY[mode][what];
   // '__proto__' は代入すると項目でなく型の親が変わるので、名前として受けない
@@ -899,14 +909,13 @@
       giveXp(c, xpTotal(ev));
       if (!day.lands.includes(land)) day.lands.push(land);
       const stars = Math.max(1, amount(ev.stars, 3)), newThree = stars === 3 && st.stars < 3;
-      const open = tierOpen(s, tier, land), oni = tierOpen(s, 'oni', 'pf'), kami = tierOpen(s, KAMI, 'pf');
+      const open = tierOpen(s, tier, land), waiting = Object.keys(TIER_AFTER).filter(k => TIER_AFTER[k].after === tier && !tierOpen(s, k, 'pf'));
       st.clears += 1;
       st.stars = Math.max(st.stars, stars);
       rewards.push({ type: 'stars', tier, land, stage, stars, best: st.stars });
       const next = tierOpen(s, tier, land);
       if (next > open) rewards.push({ type: 'unlock', what: `${tier}Stage`, land, stage: next });
-      if (!oni && tier === 'ura' && tierOpen(s, 'oni', 'pf')) rewards.push({ type: 'unlock', what: 'oni', land: 'pf' });
-      if (!kami && tier === 'oni' && tierOpen(s, KAMI, 'pf')) rewards.push({ type: 'unlock', what: KAMI, land: 'pf' });
+      for (const what of waiting) if (tierOpen(s, what, 'pf')) rewards.push({ type: 'unlock', what, land: 'pf' });   // 名前は、画面の UNLOCKS にも要る
       questAdd(c, 'stage2');
       if (newThree) questAdd(c, 'star3');
     }
@@ -947,11 +956,15 @@
     const stages = stagesIn(state, tier, land);
     return Math.max(0, ...Object.keys(stages).filter(i => stages[i].clears > 0).map(Number));
   }
+  function firstOpen(state, tier, land) {
+    const row = own(TIER_AFTER, tier);
+    return row ? tierTop(state, row.after, 'pf') >= row.at : TIER_FIRST[tier](state, land);
+  }
   // どのステージまで開いているか（0 は閉じている）。記録に持たず、いつもここで決める
   function tierOpen(state, tier, land) {
     if (!isTier(tier, land)) return 0;
     const top = tierTop(state, tier, land);
-    return top > 0 ? Math.min(top + 1, Object.keys(state.lands[land].stages).length) : TIER_FIRST[tier](state, land) ? 1 : 0;
+    return top > 0 ? Math.min(top + 1, Object.keys(state.lands[land].stages).length) : firstOpen(state, tier, land) ? 1 : 0;
   }
   // 対戦の、強さ strength（null はふつう）の相手 i の記録。まだ無ければ undefined
   function duelsOf(state, strength, i) {
@@ -1126,7 +1139,7 @@
 
   const api = {
     newState, validateState, dayKey, addDays, dayDiff, applyEvent,
-    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, restoreTiers, carryTiers, tierStage, tierOpen, speedTierOf, speedOniOf, TIER_EXTRAS, SPEED_TIERS, keeps, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ONI_HALF_WINS
+    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, restoreTiers, carryTiers, tierStage, tierOpen, speedTierOf, speedOniOf, TIER_EXTRAS, SPEED_TIERS, keeps, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ZKAMI_OPEN_AT, ONI_HALF_WINS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_STATE = api;

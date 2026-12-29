@@ -34,6 +34,7 @@
   };
   const MODES = [...Object.keys(A.tiers), 'trial', 'tower', 'review', 'chest'];   // 神ハードの部品が読めない回は、A.tiers に神ハードが無い
   const isTier = mode => mode !== 'stage' && Boolean(A.tierOf(mode));   // ハード・鬼ハード・神ハード・裏モード。名前は A.tiers、遊び方ごとの違いは A.tierOf
+  const isMake = mode => isTier(mode) && Boolean(A.tierOf(mode).make);   // 「つくる」問題の遊び方（神ハード）
   const { BOSS_STAGE, REVIEW_QUESTIONS } = C.RULES, { stageName } = A;
   const DIGITS_MAX = 7;
   const PF_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'q', 'w', 'e', 'r', 't'];
@@ -116,12 +117,13 @@
     const same = ['land', 'stage', 'floor'].every(k => box.params[k] === params[k]) && Boolean(box.params.assist) === Boolean(params.assist);
     return params.resume || same ? box : null;
   }
+  // 国の地図の面のやりかけで、その遊び方・国・面の決まりが、この版に無い（後の版が作った物など）。続けると0問で終わってしまう
+  const noRule = ({ mode, run }) => (mode === 'stage' || isTier(mode)) && !C.stageRule(run);
   // 続きに ことわざのデータが要るか（もう全部答えた物は、結果を見せるだけなので要らない）
   const needsKotowaza = ({ mode, params, run }) => !C.runSummary(run).done &&
     (params.land === 'kj' || (mode === 'review' && run.questions.slice(run.results.length).some(q => q.land === 'kj')));
   const CHEST_OPENED = closed('この たからばこは もう あけたよ', 'ほかの ステージで ★3を とると、また 出てくるよ。');
-  const KAMI_CLOSED = closed('神ハードは いまは あそべません', 'ページを ひらき直すと、あそべるように なるかも しれないよ。');
-  const MODE_CLOSED = closed('この あそび方は いまは あそべません', 'ページを ひらき直すと、あそべるように なるかも しれないよ。');
+  const MODE_CLOSED = name => closed(`${name}は いまは あそべません`, 'ページを ひらき直すと、あそべるように なるかも しれないよ。');
   const KJ_CLOSED = closed('ことわざの里は いまは あそべません', 'ページを ひらき直すと、入れるように なるかも しれないよ。');
 
   /* ---------- 共通の絵 ---------- */
@@ -321,6 +323,8 @@
 
   // 神ハードの「？」は、その問題の ひでんの書と、手の説明
   const kamiHow = (q, chance, goal) => ({ title: rt(K.kamiBook(q.kind).title), body: A.bookPage(q.kind, q.form === 'cube', [K.KAMI_HOW, chance, goal]) });
+  // 解いている間は書を読めない段（絶対神ハード）では、書の行だけを抜いた窓
+  const makeHow = (q, chance, goal, name) => ({ title: rt(`${name}の あそびかた`), body: h('div', { class: 'adv-book' }, h('ul', { class: 'adv-book-lines' }, [K.KAMI_HOW, A.makeBlind, chance, goal].map(t => h('li', {}, rt(t))))) });
   const landHow = (q, chance, goal) => ({ title: rt(`${landName(q.land)}の あそびかた`), body: howBody(q, chance, goal) });
 
   /* ---------- 戦い ---------- */
@@ -422,7 +426,7 @@
       if (ui.q.once) return A.bindLines({ once: true }, maxShown === 0)[0];
       return `チャンスは ${C.MISS_LIMIT[ui.q.land]}回。 ${ui.q.nohint || ui.q.blind ? 'まちがえても ヒントは 出ないよ' : 'まちがえると ヒントが 出るよ'}`;
     };
-    const howTo = () => A.ask({ ...(ui.q.kami ? kamiHow : landHow)(ui.q, chance(), goal()), ok: 'わかった', cancel: null }).then(holdAgain);
+    const howTo = () => A.ask({ ...(ui.q.nobook ? makeHow : ui.q.kami ? kamiHow : landHow)(ui.q, chance(), goal(), A.tiers[mode]), ok: 'わかった', cancel: null }).then(holdAgain);
     // 「つぎへ」「はじめる」や登場の絵の二度押しが、次に出た問題の1手目に入らないよう、少しの間 答えの手を捨てる（いのち1つの鬼ハードでは、その1手で終わってしまう）
     // data-hold は受け取らない物: 'all' 答えのボタンの全部 ／ 'send' 数を打つ国の「こたえる」・神ハードの「できた！」だけ。data-dropped は、手を捨てた後（CSS が薄く見せる）
     let holdNo = 0;
@@ -468,7 +472,7 @@
     // はじめての国は、1問目の前に1回だけ出す
     function teachOnce() {
       const { land } = ui.q;
-      if (ui.q.kami) {   // はじめての間では、1問目の前に ひでんの書を出す（遊んだ事があるかは記録で決まるので、端末には何も置かない）
+      if (ui.q.kami) {   // はじめての間では、1問目の前に「？」の窓を出す（神は ひでんの書、絶対神は 書の無い窓。遊んだ事があるかは記録で決まるので、端末には何も置かない）
         const { built, mistakes } = run.play;
         if (!A.demo && !run.results.length && !built.length && !mistakes && !S.tierStage(A.state(), mode, land, params.stage).plays) later(calm() ? 0 : 480, howTo);
         return;
@@ -550,7 +554,7 @@
     const seedOf = q => run.results.length + Array.from(C.questionKey(q)).reduce((n, c) => (n * 31 + c.codePointAt(0)) % 99991, 7);
     function foeArt(q, play, mood) {
       if (bossIsFoe(q)) return chiefArt(mood, chiefName());
-      if (q.kami) return art(ART.kami({ mood, label: '神' }));
+      if (q.kami) return art(ART.kami({ mood, label: A.tierOf(mode).who }));
       if (q.land !== 'pf') return art(ART.creature({ land: q.land, n: 1, seed: ui.seed, mood, label: `${landName(q.land)}の 生き物` }));
       const n = q.blind ? q.n : play.rem;
       return art(ART.creature({ n, seed: q.n, land: 'pf', hints: q.hints, flat: q.hints === false, shadow: q.shadow, kira: run.kira, showNumber: true, mood, label: `${n} の 生き物` }));
@@ -1127,7 +1131,7 @@
       const { total, needFirst, shields, lives } = C.runSummary(run), stage = stageName(params.stage);
       if (guard) return { kicker: `むげんの塔 ${params.floor}階`, name: '塔の 番人', line: `${total}問中 ${needFirst}問 いっぱつで とおれる` };
       if (mode === 'oni') return { kicker: `鬼ハード ${stage}`, name: '鬼', line: `いのちは ${lives}こ。${total}問 ぜんぶ ときぬけ！` };
-      if (mode === 'kami') return { kicker: `神ハード ${stage}`, name: K.kamiStage(params.stage).name, line: `いのちは ${lives}こ。${total}問 ぜんぶ つくりきれ！` };
+      if (isMake(mode)) return { kicker: `${A.tiers[mode]} ${stage}`, name: K.kamiStage(params.stage, mode).name, line: `いのちは ${lives}こ。${total}問 ぜんぶ つくりきれ！` };
       const boss = `まもりは ${shields}まい。${total}問中 ${needFirst}問 いっぱつで かてる`;
       if (isTier(mode)) return { kicker: `${landName(run.land)} ${A.tiers[mode]}`, name: isBoss(run) ? chiefName() : stage, line: isBoss(run) ? boss : `${total}問中 ${needFirst}問 いっぱつで クリア`, bind: newBind() };
       return { kicker: `${landName(run.land)}の ボス`, name: chiefName(), line: boss };
@@ -1170,7 +1174,7 @@
         move(box2, QUAKE, { duration: 420, fill: 'none' });
       });
       if (mode === 'oni') roar(box2, comer, rule, () => over);
-      if (mode === 'kami') halo(box2, comer, () => over);
+      if (isMake(mode)) halo(box2, comer, () => over);
       if (isTier(mode) && !withLives) A.after(1450, () => { if (!over) { A.sfx('kira'); burstAt(band, 'star', { count: 26, power: 1.5 }); } });
       A.after(bind ? 5200 : 3400, finish);   // しばりの1行を読む分、長く見せる
     }
@@ -1241,10 +1245,10 @@
         if (sum.cleared) return [boss ? '鬼に かった！！' : `鬼ハード ${name} クリア！`, sum.stars === 3 ? 'おてつき 0！ 鬼も びっくり！' : `いのちを ${sum.livesLeft}こ のこして ときぬいた！ すごい！`];
         return [`あと ${left}問だった！`, left === sum.total ? 'ここからが しょうぶ。もういちど いこう！' : `${sum.total}問中 ${sum.total - left}問 ときぬいたよ。鬼も ドキドキしていたよ`];
       },
-      kami: () => {
-        const left = sum.toGo.questions;
-        if (sum.cleared) return boss ? ['神の間を クリア！！', sum.stars === 3 ? 'いのちを まもりきった！ きみは 数を つくる 神だ！' : '神も おどろく 力だ！ きみは 数を つくる 神だ！'] : [`神ハード ${name} クリア！`, sum.stars === 3 ? 'おてつき 0！ 神も にっこり！' : `いのちを ${sum.livesLeft}こ のこして つくりきった！ すごい！`];
-        return [`あと ${left}問だった！`, left === sum.total ? 'ひでんの書を よんで、もういちど いこう！' : `${sum.total}問中 ${sum.total - left}問 つくれたよ。神も 見ていたよ`];
+      make: () => {
+        const left = sum.toGo.questions, { who } = A.tierOf(mode);
+        if (sum.cleared) return boss ? [`${K.kamiStage(params.stage, mode).name}を クリア！！`, sum.stars === 3 ? `いのちを まもりきった！ きみは 数を つくる ${who}だ！` : `${who}も おどろく 力だ！ きみは 数を つくる ${who}だ！`] : [`${A.tiers[mode]} ${name} クリア！`, sum.stars === 3 ? `おてつき 0！ ${who}も にっこり！` : `いのちを ${sum.livesLeft}こ のこして つくりきった！ すごい！`];
+        return [`あと ${left}問だった！`, left === sum.total ? (C.stageRule({ mode, land: params.land, stage: params.stage }).binds ? 'ちずに もどって、ひでんの書を よもう' : 'ひでんの書を よんで、もういちど いこう！') : `${sum.total}問中 ${sum.total - left}問 つくれたよ。${who}も 見ていたよ`];
       },
       stage: () => (sum.escaped ? ['ボスは にげていった', 'とき方は 見たね。もう一度 ちょうせんしよう']
         : !sum.cleared ? ['もうすこし！', lack > 0 ? `いっぱつ あと ${lack}問で クリア` : `とき方を 見る 問題が あと ${sum.shownCount - sum.maxShown}問 へると クリア`]
@@ -1258,7 +1262,7 @@
         sum.cleared ? `${sum.total === 1 ? 'まよった 問題を' : `${sum.total}問とも`} いっぱつで といたね` : sum.answered > sum.shownCount ? `まよった 問題を ${sum.answered - sum.shownCount}問、自分の 力で といたね` : 'とき方を もういちど 見たね。つぎは きっと できるよ'],
       chest: () => (sum.cleared ? ['たからばこが ひらいた！', 'むずかしい 問題を よく といたね'] : ['むずかしい 問題に ちょうせんしたね', 'とき方が 1つ わかったよ'])
     };
-    return words[isTier(mode) && !A.tierOf(mode).lives ? 'hard' : mode]();
+    return words[isMake(mode) ? 'make' : isTier(mode) && !A.tierOf(mode).lives ? 'hard' : mode]();
   }
   // 行き先。先頭が主ボタン
   function exits(mode, params, sum) {
@@ -1428,9 +1432,9 @@
 
   // 神の間を クリアした時だけの終わり方: 後光の中に神が立ち、10この素数の玉が輪になって祝う（輪の下は、一言の札の場所）。動きを減らす時も、同じ絵が止まって出る
   const RING = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29];
-  function finale() {
+  function finale(who) {
     const orbs = RING.map((p, i) => { const t = (150 + i * 240 / (RING.length - 1)) * Math.PI / 180; return h('span', { class: 'adv-kami-orb', vars: { '--adv-x': `${50 + 41 * Math.cos(t)}%`, '--adv-y': `${50 + 41 * Math.sin(t)}%` } }, art(ART.orb(p))); });
-    const node = h('div', { class: 'adv-kami-finale' }, h('i', { class: 'adv-kami-rays', 'aria-hidden': 'true' }), h('div', { class: 'adv-kami-ring', 'aria-hidden': 'true' }, orbs), art(ART.kami({ mood: 'happy', label: '神' }), 'adv-kami-host'), h('p', { class: 'adv-kami-ribbon' }, rt('神に みとめられた！')));
+    const node = h('div', { class: 'adv-kami-finale' }, h('i', { class: 'adv-kami-rays', 'aria-hidden': 'true' }), h('div', { class: 'adv-kami-ring', 'aria-hidden': 'true' }, orbs), art(ART.kami({ mood: 'happy', label: who }), 'adv-kami-host'), h('p', { class: 'adv-kami-ribbon' }, rt(`${who}に みとめられた！`)));
     return {
       node,
       play(from) {
@@ -1479,7 +1483,7 @@
     const cheer = almost && !sum.escaped ? h('p', { class: 'adv-play-cheer' }, withLives ? 'つよい 相手だったね。つぎは もっと いけるよ！' : away ? 'がんばったね。まわりみちで 力を つけよう！' : sum.shownCount ? 'とき方は もう 見たね。つぎは きっと できるよ！' : 'よく 考えたね。もういちど いってみよう！') : null;
     const solved = withLives ? sum.total - sum.toGo.questions : 0;
     const meter = !almost ? null : withLives ? needPips({ firstCount: solved, needFirst: sum.total }, `${sum.total}問中 ${solved}問 といた`) : needPips(sum);
-    const crown = mode === 'kami' && sum.cleared && params.stage === BOSS_STAGE ? finale() : null;
+    const crown = isMake(mode) && sum.cleared && params.stage === BOSS_STAGE ? finale(A.tierOf(mode).who) : null;
     const beaten = !crown && beast && sum.cleared ? art(beast(beatenMood), 'adv-play-beaten') : null;   // まけた鬼。すみで しょんぼりする
     const xp = tally.xp > 0 ? xpBlock(tally, sum, run) : null;
     const chestReady = mode === 'stage' && A.state().lands[land].stages[params.stage].chest === 'ready';
@@ -1573,8 +1577,9 @@
     enter(root, params) {
       if (params.mode === 'trial' || A.tierOf(params.mode)) A.showTier(params.mode);   // 「ちずへ」「やめる」で、遊んでいた むずかしさの地図へ戻る
       let saved = resumable(params);
+      if (saved && noRule(saved)) { A.session.clear(); saved = null; }   // 下の whyClosed が、新しく始める時と同じ知らせを出す
       if (params.resume && !saved) A.session.clear();   // 開けないやりかけは残さない（残すと、同じ行き先が開かないままになる）
-      if (saved && !MODES.includes(saved.mode)) { notice(root, (saved.mode === 'kami' ? KAMI_CLOSED : MODE_CLOSED).closed); return; }   // 神ハードの部品が読めない回など。やりかけは残し、読めた時に続きから
+      if (saved && !MODES.includes(saved.mode)) { notice(root, MODE_CLOSED(A.makeNames[saved.mode] || 'この あそび方').closed); return; }   // 神ハードの部品が読めない回など。やりかけは残し、読めた時に続きから
       if (saved && !hasKotowaza() && needsKotowaza(saved)) {
         // 再読み込みで戻った時は、やりかけを残して知らせる（データが読めたら続きから）。選び直して来た時は、できる物で新しく始める
         if (params.resume) { notice(root, KJ_CLOSED.closed); return; }
@@ -1608,9 +1613,9 @@
     A.go('play', { ...params, resume: true });
   }
   const F = 'first';
-  // ハードと鬼ハードが開いた記録。森のハードを uraTop まで・鬼ハードを oniTop まで クリアした形
-  function openTiers(uraTop, oniTop, kamiTop = 0, lapTop = 0) {
-    for (const [mode, top] of [['ura', uraTop], ['oni', oniTop], ['kami', kamiTop], ['lap2', lapTop]]) for (let stage = 1; stage <= top; stage++) A.commit({ type: 'runEnd', eid: `mihon:${mode}:${stage}`, mode, land: 'pf', stage, cleared: true, stars: 3 - stage % 2, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 60000 });
+  // 上の遊び方が開いた記録。森の それぞれを、その面まで クリアした形
+  function openTiers(uraTop, oniTop, kamiTop = 0, lapTop = 0, zkamiTop = 0) {
+    for (const [mode, top] of [['ura', uraTop], ['oni', oniTop], ['kami', kamiTop], ['zkami', zkamiTop], ['lap2', lapTop]]) for (let stage = 1; stage <= top; stage++) A.commit({ type: 'runEnd', eid: `mihon:${mode}:${stage}`, mode, land: 'pf', stage, cleared: true, stars: 3 - stage % 2, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 60000 });
   }
   A.demoScene('map-ura', () => { openTiers(3, 1); A.showTier('ura'); A.go('map', { land: 'pf' }); });
   A.demoScene('map-oni', () => { openTiers(3, 1); A.showTier('oni'); A.go('map', { land: 'pf' }); });
@@ -1634,6 +1639,16 @@
   A.demoScene('result-kami', () => { openTiers(3, 2, 3); demoPlay({ ...kamiRoom(3), answers: allFirst(kamiRoom(3)), ended: true }); });
   A.demoScene('result-kami-out', () => { openTiers(3, 2, 3); demoPlay({ ...kamiRoom(4), answers: allFirst(kamiRoom(4)).slice(2), out: true, ended: true }); });
   A.demoScene('clear-kami-8', () => { openTiers(3, 2, 8); demoPlay({ ...kamiRoom(8), answers: allFirst(kamiRoom(8)), ended: true }); });
+  /* 絶対神ハード */
+  const zkamiRoom = stage => ({ mode: 'zkami', land: 'pf', stage }), openTop = top => openTiers(3, 2, 2, 0, top);
+  const zkamiMap = top => { openTop(top); A.showTier('zkami'); A.go('map', { land: 'pf' }); };
+  A.demoScene('map-zkami', () => zkamiMap(3));
+  A.demoScene('intro-zkami', () => { zkamiMap(5); document.querySelector('.adv-square[data-stage="6"] button').click(); });
+  A.demoScene('battle-zkami', () => demoPlay({ ...zkamiRoom(3), answers: [F, F], play: { built: [2, 5, 7] } }));
+  A.demoScene('battle-zkami-how', () => { demoPlay({ ...zkamiRoom(3), answers: [F, F], play: { built: [2, 5, 7] } }); live.panel.closest('.adv-view').querySelector('.adv-play-help').click(); });
+  A.demoScene('result-zkami', () => { openTop(3); demoPlay({ ...zkamiRoom(3), answers: allFirst(zkamiRoom(3)), ended: true }); });
+  A.demoScene('result-zkami-out', () => { openTop(3); demoPlay({ ...zkamiRoom(4), answers: allFirst(zkamiRoom(4)).slice(2), out: true, ended: true }); });
+  A.demoScene('clear-zkami-8', () => { openTop(8); demoPlay({ ...zkamiRoom(8), answers: allFirst(zkamiRoom(8)), ended: true }); });
   /* 裏モード */
   const lapRoom = (stage, land = 'pf') => ({ mode: 'lap2', land, stage });
   const lapMap = top => { openTiers(3, 2, 1, top); A.showTier('lap2'); A.go('map', { land: 'pf' }); };
