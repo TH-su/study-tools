@@ -975,7 +975,7 @@
     const row = modeOf(run.mode);
     if (row && run.mode !== 'stage' && !row.lands.includes(run.land)) return PLAN;
     const plan = Object.prototype.hasOwnProperty.call(PLANS, run.mode) ? PLANS[run.mode](run, perksOf(run)) : null;
-    return { ...PLAN, ...(row ? { review: row.record, zukan: row.zukan } : null), ...plan };
+    return { ...PLAN, ...plan, ...(row ? { review: row.record, zukan: row.zukan } : null) };   // 記録に入れるかは、いつも表が決める（ほかの遊び方の決まりを借りる物があっても）
   }
   function stageRule({ mode, land, stage, level }) {
     if (!STAGE_MODES.includes(mode) || !LANDS.includes(land) || !isStageNo(stage)) return null;

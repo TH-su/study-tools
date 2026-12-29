@@ -288,7 +288,11 @@
     // 前の版の窓が保存すると、本体から tiers（ハード・鬼の記録）が消える。残っている物（専用の控え・この窓の分 mine・控えの文字 texts）のうち、いちばん進んだ物から戻す
     // 少し前の版の窓が保存した時は、tiers は残って、その版が知らない「ある時だけの項目」だけが消える。その時も同じ物から、無い項目だけを戻す
     function withTiers(s, mine, texts) {
-      if (s.tiers && stateOf(deps).TIER_EXTRAS.every(x => s.tiers[x.key])) return s;
+      const gone = s.tiers ? stateOf(deps).TIER_EXTRAS.map(x => x.key).filter(key => !s.tiers[key]) : null;
+      if (gone && !gone.length) return s;
+      // 無い項目の名前が、戻す元のどこにも無ければ、控えを読み解かずに終える（保存のたびに通る。まだ遊べない遊び方の項目は、いつも無い）
+      const kept = [...copyKeys(deps).map(key => read(key).text), ...(texts || [])].filter(Boolean);
+      if (gone && !gone.some(key => (mine && mine.tiers && mine.tiers[key]) || kept.some(text => text.includes(`"${key}"`)))) return s;
       const others = (texts || []).map(parse).filter(c => c.kind === 'ok').map(c => c.state);
       return stateOf(deps).restoreTiers(s, [...copyKeys(deps).map(key => tiersCopy(s, key).state), mine, ...others]);
     }

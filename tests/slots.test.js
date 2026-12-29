@@ -1,7 +1,7 @@
 'use strict';
 // 遊び方の表（core の MODE_TABLE）と、これから足す遊び方の記録の置き場（state の TIER_EXTRAS の後ろの6行）の試験。
 // 置き場を足しても、遊べる物・記録・知らせ・問題が前の版と1字も変わらない事と、置き場の中身が消えない事を見る。
-// 前の版（e70f475。絶対神ハードまでの版）は before-slots.js が git から読む。state・store・sync には、必ず同じ版の部品を deps で渡す。
+// 前の版（main の ec572b5。絶対神ハードまでの版）は before-slots.js が git から読む。state・store・sync には、必ず同じ版の部品を deps で渡す。
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -115,6 +115,28 @@ test('表: 「ふつう」のほかは、どの遊び方の どの国にも記�
   assert.deepEqual([...first, ...pairs].sort(), want.sort());
   assert.deepEqual([STATE.slotOf('oni', 'mul'), STATE.slotOf('kami', 'kj'), STATE.slotOf('lapPlain', 'pf'), STATE.slotOf('lapZkami', 'dl')], ['oniRest', 'kamiRest', 'lapPlain', 'lapZkami']);
   for (const mode of ['oniRest', 'kamiRest', 'speedKami', ...ODD]) assert.equal(STATE.slotOf(mode, 'mul'), null, String(mode));
+});
+test('裏モード: 記録に入れない遊び方の回は、図鑑にもリベンジにも何も渡さず、キラも出ない（ハードの決まりを借りていても）', () => {
+  for (const land of CORE.LANDS) for (const stage of STAGES) {
+    let run = CORE.startRun({ mode: 'lap2', land, stage, level: 30 });
+    const rng = CORE.makeRng(9);
+    for (let i = 0; !CORE.runSummary(run).done; i++) {
+      run = CORE.runNextQuestion(run, rng, { ...CTX, recent: [] });
+      assert.equal(run.kira, false);
+      run = CORE.runAnswer(run, { solvedBy: i === 1 ? 'retry' : 'first' });
+    }
+    assert.deepEqual(CORE.runSummary(run).items, { primes: {}, kiraPrimes: [], cards: [], missed: [] }, `${land} ${stage}`);
+  }
+});
+test('表のつなぎ: 遊べる国のある遊び方には、開く条件がある。前の遊び方のクリアで開く物には、画面の「ひらいた」知らせの名前がある', () => {
+  const text = read('adventure-app.js').match(/const UNLOCKS = (\{[\s\S]*?\n  \});/);
+  assert.ok(text, 'adventure-app.js の UNLOCKS の書き方が変わった');
+  const names = Object.keys(new Function(`return ${text[1]};`)()), open = Object.keys(CORE.MODE_TABLE).filter(mode => mode !== 'stage' && CORE.MODE_TABLE[mode].lands.length);
+  assert.deepEqual(open, ['ura', 'oni', 'kami', 'zkami', 'lap2']);
+  for (const mode of open) {
+    assert.ok(STATE.openRule(mode), `${mode}: 開く条件`);
+    if (STATE.openRule(mode).after !== null) assert.ok(names.includes(mode), `${mode}: 知らせの名前`);
+  }
 });
 test('表: 表に無い遊び方（塔・リベンジ・知らない名前）は、成績にも図鑑にも入れる側のまま', () => {
   for (const mode of ['trial', 'tower', 'review', 'chest', ...ODD]) assert.deepEqual([STATE.keeps(mode, 'record'), STATE.keeps(mode, 'zukan')], [true, true], String(mode));
@@ -240,6 +262,31 @@ test('控え: 前の版の窓が2回保存して置き場を全部の所から�
     const got = JSON.parse(st.getItem(MAIN)).tiers;
     assert.deepEqual([Object.keys(got), { ...got, ura: null }, got.ura.pf.stages[1].clears], [Object.keys(want), { ...want, ura: null }, 3], `${why}: 前の版で遊んだ分も残る`);
   }
+});
+
+test('控え: 戻す元は、adv_tiers_v6 だけでなく、ほかの控えの鍵と、この窓のメモリも前と同じに使う', () => {
+  const full = slotted(runAll(fresh(), played())), lose = st => { const box = JSON.parse(st.getItem(MAIN)); for (const key of SLOTS) delete box.tiers[key]; st.setItem(MAIN, JSON.stringify(box)); };
+  const make = () => { const st = STORE.memoryStorage(), a = tab(st); assert.equal(a.replace(full, at(T0), 'import').ok, true); lose(st); return { st, a }; };
+  const other = make();
+  other.st.removeItem(V6);
+  same(only(tab(other.st).get()), only(full), 'ほかの鍵の控えから');
+  const mine = make();
+  for (let i = 0; i < mine.st.length;) { const key = mine.st.key(i); if (key === MAIN) i++; else mine.st.removeItem(key); }
+  good(mine.a.commit(tower(), at(T0)));
+  same(only(JSON.parse(mine.st.getItem(MAIN))), viaJson(only(full)), 'メモリから');
+});
+test('控え: 戻す物が無い時の保存は、控えを読み解かない（形の確かめは、前の版で5つの項目がそろった記録と同じ回数）', { skip }, () => {
+  const count = (store, deps, ...more) => {
+    let n = 0;
+    const state = { ...deps.state, validateState: (...a) => { n++; return deps.state.validateState(...a); } }, st = STORE.memoryStorage(), a = tab(st, { ...deps, state }, store);
+    assert.equal(a.replace(runAll(fresh(), [...played(), ...more]), at(T0), 'import').ok, true);
+    good(a.commit(end(), at(T0)));
+    n = 0;
+    good(a.commit(end(), at(T0)));
+    return n;
+  };
+  const now = { ...D, state: STATE, core: CORE }, all = duel('zettai');
+  assert.deepEqual([count(STORE, now, all), count(STORE, now), count(before('store'), oldDeps(), all)], [2, 2, 2]);
 });
 
 /* ---------- クラウド保存（受け口は、本物の gas/adventure-sync.js の判定 judge_ を使う偽物。外へは通信しない） ---------- */
