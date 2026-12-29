@@ -67,12 +67,23 @@ test('前と同じ: 裏の数の幅（lap2Width）と、クリアの線（lap2Li
 /* ---------- 表どうしの つなぎ ---------- */
 const MODES = Object.keys(CORE.MODE_TABLE), LAPS = MODES.filter(mode => CORE.MODE_TABLE[mode].lap);
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-test('つなぎ: 遊べる国のある裏には、必ず重ねる決まりがある（8つの面の全部で始められて、しばりが付く）', () => {
+test('つなぎ: 遊べる国のある裏には、必ず重ねる決まりがある（8つの面の全部で始められて、しばりが付き、全部いっぱつなら最後まで進んでクリアになる）', () => {
   assert.ok(LAPS.length >= 5 && LAPS.includes('lap2'));
   for (const { mode, land, stage } of roomsOf(CORE, LAPS)) {
     const rule = CORE.stageRule({ mode, land, stage }), why = `${mode} ${land} ${stage}面`;
     assert.ok(rule && rule.total > 0 && rule.binds && Object.keys(rule.binds).length > 0, why);
     assert.equal(CORE.runSummary(CORE.startRun({ mode, land, stage })).total, rule.total, why);
+    // 1問目から最後まで。重ねる決まりの行に書き忘れ（数の幅・★の数え方など）があると、ここで落ちる
+    const rng = CORE.makeRng(stage);
+    let run = CORE.startRun({ mode, land, stage });
+    for (let i = 1; i <= rule.total; i++) {
+      run = CORE.runNextQuestion(run, rng, CTX);
+      assert.ok(run.q && run.q.land === land, `${why} ${i}問目が出ない`);
+      run = CORE.runAnswer(run, { solvedBy: 'first' });
+    }
+    const { done, cleared, stars, answered } = CORE.runSummary(run);
+    assert.deepEqual([done, cleared, answered], [true, true, rule.total], why);
+    assert.ok(stars >= 1, `${why} ★${stars}`);
   }
 });
 test('つなぎ: 遊び方ごとの決まりの表（core の PLANS）に、裏の遊び方を名前で書かない（裏は、元の遊び方に重ねて作る）', () => {
@@ -95,17 +106,40 @@ test('つなぎ: 神の部品へ渡す名前（makeName）は、裏なら元の�
     for (const stage of STAGES) assert.ok(KAMI.kamiStage(stage, name).questions > 0, `${mode} ${stage}面`);
   }
 });
-// 「つくる」形の裏は、まだ遊べないので画面では通せない。じかに渡す所が1つでも増えたら、ここで落ちる
+// 「つくる」形の裏は、まだ遊べないので画面では通せない。代わりに、部品ごとに2つの数を比べる
+//   uses  神の部品の口と表の名前（下の4つ）が出てくる回数。どんな書き方でも数える（コメントだけの行と、MAKE_TIERS の定義は除く）
+//   named そのうち、makeName を通していると認めた形の回数
+// 合わなければ、名前をじかに渡した・段を省いた・別の名前に移した など、認めていない使い方がある（正しい使い方でも、新しい形なら PASSED に足す）
+const NAMED = '(?:CORE\\.|C\\.)?makeName\\(', PASSED = [
+  `\\bkamiStage\\(\\s*[\\w.]+,\\s*${NAMED}`, `\\bMAKE_RULES\\[${NAMED}`, `\\bMAKE_TIERS\\[${NAMED}`,
+  `\\bkamiQuestion\\((?:[^();]|\\([^()]*\\))*?\\btier:\\s*${NAMED}`   // その呼び出しの かっこの中だけを見る
+].map(form => new RegExp(form, 'g'));
+function countUses(source) {
+  const code = source.split('\n').filter(line => !/^\s*\/\//.test(line)).join('\n').replace(/\bconst MAKE_TIERS = /, ''), count = re => [...code.matchAll(re)].length;
+  return { uses: count(/\b(?:kamiStage|kamiQuestion|MAKE_RULES|MAKE_TIERS)\b/g), named: PASSED.reduce((sum, re) => sum + count(re), 0) };
+}
 test('つなぎ: 神の部品と MAKE_TIERS へ、遊び方の名前をじかに渡している所が無い（全部 makeName を通す）', () => {
-  const USES = [/kamiStage\([\w.]+, ([\w.(]+)/g, /MAKE_RULES\[([^\]]*)/g, /MAKE_TIERS\[([^\]]*)/g, /kamiQuestion\([^;]*?\btier: ([^,}]*)/g];
-  const found = ['core', 'app', 'play', 'extra', 'state', 'speed-ui'].flatMap(name => {
-    const code = read(`adventure-${name}.js`).split('\n').filter(line => !/^\s*\/\//.test(line)).join('\n');
-    // 遊び方の名前を渡していない呼び方（段を省いた kamiStage・tier の無い kamiQuestion）も、神の表に固まるので数える
-    const bare = [...code.matchAll(/kamiStage\([\w.]+\)|kamiQuestion\((?![^;]*\btier:)[^;]*/g)].map(m => [name, m[0]]);
-    return [...USES.flatMap(re => [...code.matchAll(re)].map(m => [name, m[1]])), ...bare];
-  });
-  assert.deepEqual(found.filter(([, given]) => !/^(CORE\.|C\.)?makeName\(/.test(given)), []);
-  assert.deepEqual(['core', 'app', 'play'].map(name => found.filter(([at]) => at === name).length), [3, 6, 2], '数え方が、呼ぶ所の全部に当たっている');
+  // 見るのは、神の部品そのものを除いた、冒険の部品の全部
+  const parts = fs.readdirSync(path.join(__dirname, '..')).filter(file => /^adventure-.*\.js$/.test(file) && file !== 'adventure-kami.js');
+  const found = Object.fromEntries(parts.map(file => [file.slice('adventure-'.length, -'.js'.length), countUses(read(file))]));
+  for (const [name, { uses, named }] of Object.entries(found)) assert.equal(named, uses, `adventure-${name}.js に、makeName を通していると認められない使い方がある`);
+  assert.deepEqual(['core', 'app', 'play'].map(name => found[name].uses), [3, 6, 2], '数え方が、呼ぶ所の全部に当たっている');
+});
+test('つなぎ: 上の数え方は、じかに渡す書き方のどれを1つ足しても合わなくなり、makeName を通した物を足しても合ったまま', () => {
+  const app = read('adventure-app.js'), core = read('adventure-core.js'), { uses, named } = countUses(app);
+  const direct = [
+    'KAMI.kamiStage(stage + 1, tier);', 'K.kamiStage(run.stage || 1, mode);', 'KAMI.kamiStage(Number(stage), tier);', 'KAMI.kamiStage(\n  stage,\n  tier\n);',
+    'own(MAKE_TIERS, mode);', 'const { [tier]: rows } = KAMI.MAKE_RULES;',
+    'KAMI.kamiStage(stage, tier);', 'KAMI.kamiStage(stage);', 'KAMI.MAKE_RULES[tier];', 'KAMI.kamiQuestion(stage, rng, { tier });', 'KAMI.kamiQuestion(stage, rng), { tier: makeName(mode) };'
+  ];
+  for (const line of direct) {
+    assert.deepEqual(countUses(`${app}\n${line}`), { uses: uses + 1, named }, line);
+    const inCore = countUses(`${core}\n${line}`);
+    assert.notEqual(inCore.named, inCore.uses, line);
+  }
+  for (const line of ['KAMI.kamiStage(stage, CORE.makeName(tier));', 'KAMI.kamiStage(\n  stage,\n  C.makeName(tier)\n);', 'MAKE_TIERS[makeName(mode)];', 'kamiQuestion(stage, rng, { past: list.map(r => r.q), tier: makeName(mode) });']) {
+    assert.deepEqual(countUses(`${app}\n${line}`), { uses: uses + 1, named: named + 1 }, line);
+  }
 });
 test('遊べない組（表の遊べる国に無い国の全部）は、8つの面のどれも、始める前の決まりが null で、始められない', () => {
   const closed = MODES.flatMap(mode => CORE.LANDS.filter(land => !CORE.MODE_TABLE[mode].lands.includes(land)).map(land => ({ mode, land })));
