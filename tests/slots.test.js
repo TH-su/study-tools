@@ -121,6 +121,17 @@ test('表: ちからだめしで ステージ3へ飛びこえた国でも、ク�
   assert.deepEqual([s.lands.dl.stages[2].clears, STATE.tierOpen(s, 'ura', 'dl'), STATE.tierOpen(s, 'ura', 'pf')], [0, 1, 0]);
 });
 
+/* ---------- 食い違いの窓が読む口 ---------- */
+test('heldStages: 遊べない国の分も数える。まだ無い置き場・知らない鍵は []、欠けた国や合わない中身があっても落ちない', () => {
+  const s = upTo('ura', 2).reduce((x, ev) => STATE.applyEvent(x, ev, at(T0), D).state, STATE.newState(at(T0), 'x', D)), put = zkami => ({ ...s, tiers: { ...s.tiers, zkami } });
+  const st = { stars: 2, clears: 1, plays: 3 };
+  assert.deepEqual(STATE.heldStages(put({ kj: { stages: { 2: st } } }), 'zkami'), [st]);
+  for (const bad of [null, 5, [], { pf: null }, { pf: {} }, { pf: { stages: [] } }]) assert.deepEqual(STATE.heldStages(put(bad), 'zkami'), []);
+  assert.deepEqual(STATE.heldStages(put({ pf: { stages: { 1: null, 2: { plays: 'x', clears: -1 } } } }), 'zkami'), [{ stars: 0, clears: 0, plays: 0 }, { stars: 0, clears: 0, plays: 0 }]);
+  for (const key of ['zkami', 'speedKami', 'ura', ...ODD]) assert.deepEqual(STATE.heldStages(s, key), [], String(key));
+  assert.deepEqual([STATE.heldStages(STATE.newState(at(T0), 'x', D), 'zkami'), STATE.heldStages(null, 'zkami')], [[], []]);
+});
+
 /* ---------- 神の部品（adventure-kami.js）が読めない時 ---------- */
 test('神の部品が要る遊び方のうち、いま遊べる物の全部に、部品が読めない回の知らせに使う名前がある（画面の MAKE_NAMES）', () => {
   const names = read('adventure-app.js').match(/MAKE_NAMES = Object\.freeze\((\{[^}]*\})\)/);

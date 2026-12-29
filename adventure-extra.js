@@ -234,21 +234,27 @@
   }
 
   // 食い違いの2つの記録を見くらべる時だけ、前の版が知らない遊び方の分を1行ずつ足す（選ばなかった方の記録は、全部の端末から消えるため）
-  const tierPlayed = (s, tier) => LANDS.flatMap(land => Array.from({ length: root.ADV_CORE.RULES.STAGES }, (_, i) => root.ADV_STATE.tierStage(s, tier, land, i + 1))).filter(t => t.plays > 0);
-  const tierSide = (name, tier) => ({ name, lost: name, none: 'まだ', played: s => tierPlayed(s, tier).length > 0, line: s => `クリア ${tierPlayed(s, tier).filter(t => t.clears > 0).length}` });
+  // slots は、数える置き場（state の TIER_EXTRAS の鍵）。まだ遊べない遊び方の分も読む（後の版の端末が書いた記録を、黙って消さないため）
+  const slotsPlayed = (s, slots) => slots.flatMap(key => root.ADV_STATE.heldStages(s, key)).filter(t => t.plays > 0);
+  const tierSide = (name, ...slots) => ({ name, lost: name, none: 'まだ', played: s => slotsPlayed(s, slots).length > 0, line: s => `クリア ${slotsPlayed(s, slots).filter(t => t.clears > 0).length}` });
   // 対戦の神・絶対神は、勝った相手の数で見せる
   const NEW_SPEED = ['kami', 'zettai'];
   // 相手の人数は、絵の部品から取る（対戦の部品だけ読めなかった時も、どちらの記録で続けるかを選べるように）
   const speedRows = (s, strength) => root.ADV_ART.RIVALS.map((_, i) => root.ADV_STATE.speedTierOf(s, strength, i));
   // name 行の頭 ／ lost 無い方を残す時の注意で言う名前 ／ none 記録が無い方の文 ／ played(s) 遊んだか ／ line(s) 要点
   const SIDES = [
-    tierSide('神ハード', 'kami'),
+    tierSide('神ハード', 'kami', 'kamiRest'),
     tierSide('絶対神ハード', 'zkami'),
     {
       name: '素数スピード', lost: '素数スピードの神・絶対神', none: '神・絶対神 まだ', played: s => NEW_SPEED.some(strength => speedRows(s, strength).some(r => r.wins + r.losses > 0)),
       line: s => NEW_SPEED.map(strength => `${SPEED_NAMES[strength]} ${speedRows(s, strength).filter(r => r.wins > 0).length}人に勝ち`).join('・')
     },
-    tierSide('裏モード', 'lap2')
+    tierSide('裏モード', 'lap2'),
+    tierSide('鬼ハード（森のほか）', 'oniRest'),   // 森の鬼は、前から出していないので数えない
+    tierSide('裏（ふつう）', 'lapPlain'),
+    tierSide('裏（鬼ハード）', 'lapOni'),
+    tierSide('裏（神ハード）', 'lapKami'),
+    tierSide('裏（絶対神ハード）', 'lapZkami')
   ];
   // 記録ごとの行の配列。どちらの記録にも無い遊び方は出さない
   function sideLines(...records) {
