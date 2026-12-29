@@ -12,7 +12,7 @@
 // 流れ: enter → battle（ask 問題を出す → settle 答えが決まる → next）→ showResult。
 //   最後の答えが決まった時に終わりの記録まで済ませるので、結果を見る前に閉じてもクリアは消えない。
 //   A.commit が null を返したら、そこで終える（やりかけも書かない。殻がホームへ移す）。
-// 端末に置くのは advcfg_howto だけ: 「あそびかた」を見た国の名前（pf など。裏モードで見た時は lap2:pf）の配列。記録を最初からにした時（A.onStartOver）に消す。
+// 端末に置くのは advcfg_howto だけ: 「あそびかた」を見た国の名前（pf など。裏で見た時は、裏の遊び方の名前を付けて lap2:pf）の配列。記録を最初からにした時（A.onStartOver）に消す。
 (function () {
   'use strict';
 
@@ -263,9 +263,9 @@
   /* ---------- あそびかた ---------- */
   const HOW_KEY = 'advcfg_howto';
   let howNow = [];   // 端末に書けなかった分。開いている間は2度出さない
-  // 裏モードの説明は ふつうと違うので、見た印を分ける
-  const LAP_MARK = 'lap2:', howMark = (mode, land) => (mode === 'lap2' ? LAP_MARK + land : land);
-  const HOW_MARKS = C.LANDS.flatMap(land => [land, LAP_MARK + land]);
+  // 裏の説明は ふつうと違うので、見た印を、裏の遊び方ごとに分ける（元がハードの裏は lap2:pf）
+  const LAPS = Object.keys(C.MODE_TABLE).filter(mode => C.MODE_TABLE[mode].lap), howMark = (mode, land) => (LAPS.includes(mode) ? `${mode}:${land}` : land);
+  const HOW_MARKS = C.LANDS.flatMap(land => [land, ...LAPS.map(mode => howMark(mode, land))]);
   function seenHow() {
     let kept = [];
     try {

@@ -107,3 +107,12 @@ test('つなぎ: 神の部品と MAKE_TIERS へ、遊び方の名前をじかに
   assert.deepEqual(found.filter(([, given]) => !/^(CORE\.|C\.)?makeName\(/.test(given)), []);
   assert.deepEqual(['core', 'app', 'play'].map(name => found.filter(([at]) => at === name).length), [3, 6, 2], '数え方が、呼ぶ所の全部に当たっている');
 });
+test('遊べない組（表の遊べる国に無い国の全部）は、8つの面のどれも、始める前の決まりが null で、始められない', () => {
+  const closed = MODES.flatMap(mode => CORE.LANDS.filter(land => !CORE.MODE_TABLE[mode].lands.includes(land)).map(land => ({ mode, land })));
+  for (const mode of ['lapPlain', 'lapOni', 'lapKami', 'lapZkami', 'oni', 'kami', 'zkami']) assert.ok(closed.some(room => room.mode === mode && room.land === 'mul'), mode);
+  for (const room of closed) for (const stage of STAGES) for (const level of LEVELS) {
+    const params = { ...room, stage, level };
+    assert.equal(CORE.stageRule(params), null, JSON.stringify(params));
+    assert.throws(() => CORE.startRun(params), /始められない遊び方です/, JSON.stringify(params));
+  }
+});
