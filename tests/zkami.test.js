@@ -168,6 +168,13 @@ test('記録: 絶対神の答えは日の問題数だけに入る。段の成績
   }
   assert.deepEqual([STATE.keeps('zkami', 'record'), STATE.keeps('zkami', 'zukan')], [false, false]);
 });
+// state の表 PARTLY に無い遊び方は、記録にも図鑑にも入る。「つくる」問題は 段の成績や素数の図鑑で数えられないので、鍵を足した時に書き忘れると、記録がまざる
+test('記録: 「つくる」形の遊び方（core の表 MAKE_TIERS の鍵）は、どれも成績・図鑑に入れない遊び方として state の表にある', () => {
+  const table = fs.readFileSync(path.join(__dirname, '..', 'adventure-core.js'), 'utf8').match(/\n  const MAKE_TIERS = (\{[\s\S]*?\n  \});/)[1], modes = Object.keys(new Function(`return ${table};`)());
+  assert.ok(['kami', 'zkami'].every(mode => modes.includes(mode)), modes.join());
+  assert.deepEqual(modes.filter(mode => STATE.keeps(mode, 'record') || STATE.keeps(mode, 'zukan')), []);
+  assert.deepEqual([STATE.keeps('stage', 'record'), STATE.keeps('stage', 'zukan')], [true, true], '表に無い遊び方は、どちらにも入る');
+});
 
 /* ---------- 端末の控え・クラウド保存 ---------- */
 const oldDeps = () => ({ tz: 540, state: before('state'), core: before('core'), speed: before('speed') });
