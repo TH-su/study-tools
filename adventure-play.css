@@ -101,6 +101,7 @@ html[data-theme="night"] [data-land="guard"] { --adv-land-ink: #cabff5; --adv-gr
 .adv-play-lives i { display: block; width: 20px; }
 .adv-play-lives svg { display: block; width: 100%; overflow: visible; }
 .adv-play-lives path { fill: var(--adv-land); stroke: var(--adv-land-ink); stroke-width: 1.6; stroke-linejoin: round; transform-box: fill-box; transform-origin: 50% 90%; }
+html[data-theme="night"] [data-tier="zkami"] .adv-play-lives i:not([data-broken]) path { fill: var(--adv-land-ink); }   /* 夜は、紺のままだと からっぽに見える */
 .adv-play-lives i[data-broken] path { fill: var(--adv-soft); stroke: var(--adv-sub); }
 .adv-play-lives i[data-broken] .adv-life-l { transform: translate(-1.6px, 0) rotate(-9deg); }
 .adv-play-lives i[data-broken] .adv-life-r { transform: translate(1.6px, 0) rotate(9deg); }
@@ -220,14 +221,17 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-kami-foot .adv-play-trophy[data-size] { font-size: min(var(--adv-fs-l), 5.2vw); }
 .adv-kami-foot .adv-play-trophy b { padding: 2px 14px; }
 .adv-kami-part + .adv-kami-part { margin-left: .3em; }
-[data-tier="kami"] .adv-play-solution li { word-break: keep-all; }
+:is([data-tier="kami"], [data-tier="zkami"]) .adv-play-solution li { word-break: keep-all; }
 /* 遠くの景色は、白い雲 */
 [data-tier="kami"] .adv-play-back { --adv-land: #ffffff; }
 [data-tier="kami"] .adv-play-back i:nth-child(1) { opacity: .5; }
 [data-tier="kami"] .adv-play-back i:nth-child(2) { opacity: .75; }
 .adv-play-intro[data-tier="kami"] { background: radial-gradient(circle at 50% 40%, #fffbe6, #ffd95e 46%, #0b6b80 100%); color: #1b2440; }
-.adv-play-intro[data-tier="kami"]::before, .adv-kami-rays { content: ""; position: absolute; z-index: -1; left: 50%; top: 42%; width: 220vmax; height: 220vmax; margin: -110vmax 0 0 -110vmax; border-radius: 50%; background: repeating-conic-gradient(rgba(255, 255, 255, .55) 0 9deg, transparent 9deg 20deg); animation: adv-kami-turn 60s linear infinite; }
+.adv-play-intro:is([data-tier="kami"], [data-tier="zkami"])::before, .adv-kami-rays { content: ""; position: absolute; z-index: -1; left: 50%; top: 42%; width: 220vmax; height: 220vmax; margin: -110vmax 0 0 -110vmax; border-radius: 50%; background: repeating-conic-gradient(rgba(255, 255, 255, .55) 0 9deg, transparent 9deg 20deg); animation: adv-kami-turn 60s linear infinite; }
 @keyframes adv-kami-turn { to { rotate: 1turn; } }
+/* 絶対神は、夜の空に うすい金の光 */
+.adv-play-intro[data-tier="zkami"] { background: radial-gradient(circle at 50% 40%, #6a5fa8, #2b2f77 46%, #101830 100%); }
+.adv-play-intro[data-tier="zkami"]::before, [data-tier="zkami"] .adv-kami-rays { background: repeating-conic-gradient(rgba(255, 201, 60, .16) 0 9deg, transparent 9deg 20deg); }
 /* 神の間を クリアした終わり方。輪の中に神、下の右に相棒 */
 .adv-play-finish .adv-play-scene[data-finale] { min-height: clamp(420px, 60vh, 640px); padding-top: 64px; }
 .adv-kami-finale { position: relative; z-index: 0; flex: none; display: grid; place-items: center; width: min(82vw, 40vh, 420px); aspect-ratio: 1; }

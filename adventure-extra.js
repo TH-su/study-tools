@@ -156,12 +156,12 @@
     return h('section', {},
       h('h2', {}, `${names}の記録`),
       table(`${names}の、終えた回数・クリアしたステージ・★`, ['遊び方', '終えた回数', 'クリア', '★'],
-        [...LANDS.map(l => row('ハード', l, tiers.ura[l])), row('鬼ハード', 'pf', tiers.oni.pf), row('神ハード', 'pf', tiers.kami.pf), ...lap.map(l => row('裏モード', l, tiers.lap2[l]))], 'adv-tbl--hard'),
+        [...LANDS.map(l => row('ハード', l, tiers.ura[l])), row('鬼ハード', 'pf', tiers.oni.pf), row('神ハード', 'pf', tiers.kami.pf), row('絶対神ハード', 'pf', tiers.zkami.pf), ...lap.map(l => row('裏モード', l, tiers.lap2[l]))], 'adv-tbl--hard'),
       h('p', { class: 'adv-note' }, '「—」は、まだ開いていない遊び方です。'),
       speedLines({ tiers, rivalsOpen }));
   }
   function hardRules() {
-    const { stageRule, RULES } = root.ADV_CORE, { URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT } = root.ADV_STATE;
+    const { stageRule, RULES } = root.ADV_CORE, { URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ZKAMI_OPEN_AT } = root.ADV_STATE;
     const rule = (mode, land, stage) => stageRule({ mode, land, stage, level: 1 }), last = RULES.BOSS_STAGE, need = r => `${r.total}問中${r.needFirst}問`;
     const firstBind = name => Array.from({ length: last }, (_, i) => i + 1).find(stage => rule('lap2', 'pf', stage).binds[name]), once = firstBind('once');
     const lapLands = is => LANDS.filter(l => is(l)).map(landName).join('・'), noSpare = lapLands(l => rule('lap2', l, once).maxShown === 0);
@@ -175,6 +175,7 @@
       h('p', {}, `要る「いっぱつ」は、${LANDS.map(l => `${landName(l)}が${need(rule('ura', l, 1))}`).join('、')}です。ボスは、どの国も${need(rule('ura', 'pf', last))}です。`),
       h('p', {}, `「鬼ハード」は${landName('pf')}だけで、ハードのステージ${ONI_OPEN_AT}をクリアすると開きます。全部の問題を解ききるとクリアです。1回まちがえるごとに「いのち」（ステージの番号が進むほど少なく、${lives}こ）が1つ減り、無くなると終わります。なかなかクリアできない難しさにしてあります。`),
       root.ADV_KAMI ? h('p', {}, `「神ハード」も${landName('pf')}だけで、鬼ハードのステージ${KAMI_OPEN_AT}をクリアすると開きます。素数の札を置いて、条件に合う数を「つくる」遊び方で、最小公倍数・最大公約数・平方数・約数の個数などの考え方を使います。考え方は、始める前に「ひでんの書」で読めます。いのち（${livesOf('kami')}こ）とクリアの決まりは、鬼ハードと同じです。`) : null,
+      root.ADV_KAMI ? h('p', {}, `「絶対神ハード」は、神ハードのステージ${ZKAMI_OPEN_AT}をクリアすると開く、その上の段です。問題の種類は神ハードと同じですが、つくった数が「できた！」を押すまで見えないので、暗算で確かめる必要があります。二乗の差のヒントと「おしい」の知らせはなく、「ひでんの書」は始める前にだけ読めます。いのちは${livesOf('zkami')}こです。クリアできなくて当たり前の難しさにしてあります。`) : null,
       h('p', {}, `「裏モード」は、4つの国をもう1周する遊び方で、はじめから選べます。${landName('pf')}では、割った後の数を画面に出さないので、暗算して覚えておく必要があります（ステージ${firstBind('nolist')}からは、選んだ素数も見えません）。最後に残った素数は、押しても割れません。「素数だ！」で答えます。ステージ${wide.join('・')}とボスは、ハードより大きい数も出ます。ほかのステージは、ハードと同じ大きさです。`),
       h('p', {}, `${others}では、ハードより2つ上のステージの大きさの問題が出ます（ステージ${once}とボスは、いちばん難しい問題）。ステージ${allFrom - 1}まではハードより問題が${more}問多く、まちがえてよいのは${firstRule.total - firstRule.needFirst}問までです。ステージ${allFrom}からは、全問いっぱつでクリアです。まちがえてもヒントは出ません。`),
       h('p', {}, `ステージ${once}とボスは、1問につき答えられるのは1回だけです。${noSpare}のステージ${once}とボスは、1問でもまちがえると、そこで終わります。`),
@@ -242,6 +243,7 @@
   // name 行の頭 ／ lost 無い方を残す時の注意で言う名前 ／ none 記録が無い方の文 ／ played(s) 遊んだか ／ line(s) 要点
   const SIDES = [
     tierSide('神ハード', 'kami'),
+    tierSide('絶対神ハード', 'zkami'),
     {
       name: '素数スピード', lost: '素数スピードの神・絶対神', none: '神・絶対神 まだ', played: s => NEW_SPEED.some(strength => speedRows(s, strength).some(r => r.wins + r.losses > 0)),
       line: s => NEW_SPEED.map(strength => `${SPEED_NAMES[strength]} ${speedRows(s, strength).filter(r => r.wins > 0).length}人に勝ち`).join('・')

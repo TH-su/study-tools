@@ -46,6 +46,8 @@
 [data-tier="oni"], .adv-dialog--oni { --adv-land: #b3202c; --adv-land-ink: #981824; --adv-land-deep: #a51c28; --adv-ground: #4a1722; }
 /* 神ハード（金の空に 青みどり） */
 [data-tier="kami"], .adv-dialog--kami { --adv-land: #0b6b80; --adv-land-ink: #0a5162; --adv-land-deep: #0a5c6e; --adv-ground: #fdf1c8; }
+/* 絶対神ハード（夜の空の 紺に、金の輪） */
+[data-tier="zkami"], .adv-dialog--zkami { --adv-land: #2b2f77; --adv-land-ink: #2b2f77; --adv-land-deep: #2b2f77; --adv-ground: #e4e3f5; }
 /* 裏モード（色のぬけた もう1つの世界の 鉄色） */
 [data-tier="lap2"], .adv-dialog--lap2 { --adv-land: #465069; --adv-land-ink: #343d53; --adv-land-deep: #3b445b; --adv-ground: #dde1ea; }
 html[data-theme="night"] {
@@ -68,6 +70,7 @@ html[data-theme="night"] [data-land="kj"] { --adv-land-ink: #f0cf7a; --adv-groun
 html[data-theme="night"] [data-tier="ura"], html[data-theme="night"] .adv-dialog--ura { --adv-land-ink: #f2b3e4; --adv-ground: #3a1f42; }
 html[data-theme="night"] [data-tier="oni"], html[data-theme="night"] .adv-dialog--oni { --adv-land-ink: #ffaca4; --adv-ground: #3a1019; }
 html[data-theme="night"] [data-tier="kami"], html[data-theme="night"] .adv-dialog--kami { --adv-land-ink: #8fe3f2; --adv-ground: #17323d; }
+html[data-theme="night"] [data-tier="zkami"], html[data-theme="night"] .adv-dialog--zkami { --adv-land-ink: #ffdf8a; --adv-ground: #1c1e47; }
 html[data-theme="night"] [data-tier="lap2"], html[data-theme="night"] .adv-dialog--lap2 { --adv-land-ink: #ccd4e8; --adv-ground: #262c3d; }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -161,6 +164,7 @@ html[data-theme="night"] .adv-dialog { border-color: var(--adv-line); }
 .adv-dialog-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 .adv-dialog--stage h2 { font-size: min(var(--adv-fs-xl), 8vw); }
 .adv-dialog--stage .adv-dialog-acts { position: sticky; bottom: -18px; z-index: 1; margin: 12px -20px -18px; padding: 8px 20px 18px; background: var(--adv-face); }
+@media (max-height: 540px) { .adv-dialog--zkami .adv-dialog-acts[class] { position: static; } .adv-dialog--zkami .adv-dialog-acts[class]::before { content: none; } }   /* とても低い画面では下に止めない（上の「ひでんの書を よむ」に重なる） */
 .adv-dialog[data-more] .adv-dialog-acts::before { content: "▼ つづきが あるよ"; content: "▼ つづきが あるよ" / ""; position: absolute; inset: auto 0 100%; padding: 22px 0 2px; background: linear-gradient(transparent, var(--adv-face) 60%); color: var(--adv-sub); font-size: min(var(--adv-fs-s), 4.6vw); line-height: 1.4; font-weight: 700; text-align: center; white-space: nowrap; pointer-events: none; }
 @media (max-width: 560px) {
   .adv-dialog--stage { margin-bottom: 16px; }
@@ -206,6 +210,13 @@ html[data-theme="night"] .adv-dialog { border-color: var(--adv-line); }
 [data-sky="kami"] { --sky-a: #ffc94a; --sky-b: #ffe9a6; --sky-c: #fffdf2; --hill-1: #ffffff; --hill-2: #f3fbff; --hill-3: #fff3cf; --path: #ffffff; --light: #ffffff; }
 html[data-theme="night"] [data-sky="kami"] { --sky-a: #7a5312; --sky-b: #c8963a; --sky-c: #f1d58d; }
 [data-sky="kami"] .adv-vista-place { filter: brightness(1.14) sepia(.3) saturate(1.2); }
+[data-sky="zkami"] { --sky-a: #101830; --sky-b: #2b2f77; --sky-c: #6a5fa8; --hill-1: #232a5c; --hill-2: #2f3470; --hill-3: #3f4184; --path: #a79fd6; --light: #ffe9a6; }
+[data-sky="zkami"] .adv-cloud { opacity: .16; }
+[data-sky="zkami"] .adv-vista-place { filter: brightness(.7) saturate(.8); }
+/* 神の後光の外に、金の輪（輪の中心は、神の絵の後光の中心。絵の枠が横に のびても、絵の高さに合う） */
+[data-tier="zkami"] :is(.adv-square-boss, .adv-play-foe, .adv-play-intro-boss, .adv-kami-host) { position: relative; isolation: isolate; }
+[data-tier="zkami"] :is(.adv-square-boss, .adv-play-foe, .adv-play-intro-boss, .adv-kami-host)::before { content: ""; position: absolute; z-index: -1; inset: -9% 0 1%; --adv-rim: clamp(3px, .7vh, 7px); background: radial-gradient(circle closest-side, transparent calc(100% - var(--adv-rim) - 1px), var(--adv-gold) calc(100% - var(--adv-rim)) calc(100% - 1px), transparent); }
+[data-tier="zkami"] .adv-tier-mark:not([aria-disabled] *) { border-radius: 50%; box-shadow: 0 0 0 2px var(--adv-gold); }
 [data-sky="lap2"] { --sky-a: #2b3247; --sky-b: #5c6782; --sky-c: #b4bccd; --hill-1: #59627a; --hill-2: #717b94; --hill-3: #8d96ad; --path: #c6ccd9; --light: #e9edf6; }
 [data-sky="lap2"] .adv-cloud { opacity: .3; }
 [data-sky="lap2"] .adv-vista-place { filter: grayscale(.85) brightness(.8); }
@@ -398,6 +409,8 @@ html[data-theme="night"] .adv-land-view { filter: brightness(.74) saturate(.9); 
 .adv-tiers-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; }
 @media (max-width: 559px) { .adv-tiers-row:has(> :nth-child(4)) > * { flex-basis: 40%; } }   /* 4つの時は2つずつ。文字が大きくて並ばない時は折り返す */
 @media (min-width: 760px) { .adv-tiers:has(.adv-tiers-row > :nth-child(5)) { width: 700px; } }   /* 5つでも1だんに並べる */
+@media (min-width: 560px) and (max-width: 899px) { .adv-tiers-row:has(> :nth-child(6)) > * { flex-basis: 30%; } }   /* 6つの時は3つずつ。広い画面では1だん */
+@media (min-width: 900px) { .adv-tiers:has(.adv-tiers-row > :nth-child(6)) { width: 860px; } }
 @media (max-width: 559px) and (max-height: 500px) {   /* とても低い画面で2だんになる時は、つぎのマスが1画面に入り、「いまここ」がボタンに重ならないように詰める */
   [data-view="map"]:has(.adv-tiers-row > :nth-child(4)) .adv-map-about { display: none; }
   .adv-map-top:has(.adv-tiers-row > :nth-child(4)) + .adv-ground { padding-top: 35px; }
@@ -487,6 +500,7 @@ html[data-theme="night"] .adv-star-off path { fill: none; stroke: #7f8bb8; strok
 .adv-book-lines li + li { padding-top: 8px; border-top: 2px dotted #c9ae6a; }
 .adv-book-more { display: grid; gap: 4px; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #ffe9a6; font-size: var(--adv-fs-s); }
 .adv-book-open { width: 100%; margin-top: 14px; }
+.adv-book-open + .adv-sheet-rule { margin-top: 14px; }
 .adv-book-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11em), 1fr)); gap: 8px; margin-top: 10px; }
 
 /* ---------- はじめての案内 ---------- */

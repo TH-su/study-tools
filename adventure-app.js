@@ -149,6 +149,12 @@
       name: MAKE_NAMES.kami, make: true, who: '神', lands: ['pf'], after: 'oni', lives: true, about: '素数を おいて、ぴったりの 数を つくろう', sky: 'kami', mark: () => ART.kamiMark(), cry: 'kira', beast: mood => ART.kami({ mood }), beatenMood: 'happy',
       lock, lockTap: lock, fresh: 'advcfg_kami_new', lookTitle: 'さいごの 問題の つくり方'
     };
+    // 絶対神ハード。神と同じ問題・同じ絵の、上の段。見分けは 夜の空と 金の輪（CSS の data-tier）
+    const lockTop = () => `${MAKE_NAMES.zkami}は ${MAKE_NAMES.kami}の ステージ${STATE.ZKAMI_OPEN_AT}を クリアすると ひらくよ`;
+    TIER_TABLE.zkami = {
+      ...TIER_TABLE.kami, name: MAKE_NAMES.zkami, who: '絶対神', after: 'kami', about: 'できあがるまで、つくった 数は 見えないよ', sky: 'zkami',
+      lock: lockTop, lockTap: lockTop, fresh: 'advcfg_zkami_new'
+    };
   }
   // 裏モード（2周目）。はじめから開いているので lock は無い。しばりの文は bindLines
   TIER_TABLE.lap2 = { name: '裏モード', about: land => bindLines(CORE.stageRule({ mode: 'lap2', land, stage: 1 }).binds)[0], sky: 'lap2' };
@@ -164,6 +170,11 @@
       once ? `チャンスは 1回。${noSpare ? '1問でも まちがえたら、そこで おしまい' : 'まちがえたら、つぎの 問題へ すすむよ'}` : null
     ].filter(Boolean);
   }
+  // 「つくる」問題の しばり（絶対神ハード）を、始める前の窓の言葉で。無い物は出さない。hinted は、二乗の差が ほかの種類に まざる面（二乗の差だけの面は、面の一言が言う）
+  const MAKE_BLIND = 'つくった 数は、「できた！」を おすまで 見えないよ';
+  const makeLines = ({ blind, nobook }, hinted) => [
+    blind ? MAKE_BLIND : null, blind ? `まちがえても、おしいかどうかは ひみつ${hinted ? '。ヒントも 出ないよ' : ''}` : null, nobook ? 'ひでんの書は、いまだけ よめるよ' : null
+  ].filter(Boolean);
   // 裏の森は、同じ素数の2度目を 0.3秒の間 受け取らない（音も出ない）。それを先に言う（BRIEF は、始める前の窓の短い形。下のボタンに かくれる行をへらす）
   const PACE_LINE = 'おなじ 素数を つづけて おすときは、すこし まを あけてね', PACE_BRIEF = 'おなじ 素数は まを あけて おそう';
   // 裏の森は、「素数だ！」でだけ終わる（core の pfAct）
@@ -214,7 +225,7 @@
   /* ---------- ふりがな ---------- */
   const READINGS = {
     素因数: 'そいんすう', 素数: 'そすう', 分配法則: 'ぶんぱいほうそく', 分配: 'ぶんぱい', 分解: 'ぶんかい', 約数: 'やくすう', 平方数: 'へいほうすう', 平方: 'へいほう', 立方数: 'りっぽうすう', 二乗の差: 'にじょうのさ', 倍数: 'ばいすう',
-    合体の間: 'がったいのま', 合体: 'がったい', わかちあいの間: 'わかちあいのま', 平方の間: 'へいほうのま', 約数の間: 'やくすうのま', ふたつの素数の間: 'ふたつのそすうのま', 二乗の差の間: 'にじょうのさのま', まぜまぜの間: 'まぜまぜのま', 神の間: 'かみのま', 絶対神: 'ぜったいしん', 神: 'かみ', 峠: 'とうげ', 塔: 'とう', 里: 'さと', 森: 'もり',
+    合体の間: 'がったいのま', 合体: 'がったい', わかちあいの間: 'わかちあいのま', 平方の間: 'へいほうのま', 約数の間: 'やくすうのま', ふたつの素数の間: 'ふたつのそすうのま', 二乗の差の間: 'にじょうのさのま', まぜまぜの間: 'まぜまぜのま', 絶対神の間: 'ぜったいしんのま', 神の間: 'かみのま', 真: 'しん', 絶対神: 'ぜったいしん', 神: 'かみ', 峠: 'とうげ', 塔: 'とう', 里: 'さと', 森: 'もり',
     番人: 'ばんにん', 鬼: 'おに', 裏: 'うら', 相棒: 'あいぼう', 称号: 'しょうごう', 控え: 'ひかえ'
   };
   const HARD_WORDS = new RegExp(Object.keys(READINGS).sort((a, b) => b.length - a.length).join('|'), 'g');   // 長い語から当てる
@@ -1337,18 +1348,19 @@
   function tierSheet(tier, land, stage) {
     const locked = stage > STATE.tierOpen(state(), tier, land), mine = STATE.tierStage(state(), tier, land, stage);
     const rule = CORE.stageRule({ mode: tier, land, stage, level: summary().level });
-    const room = tierOf(tier).make ? KAMI.kamiStage(stage, tier).name : '';
+    const room = tierOf(tier).make ? KAMI.kamiStage(stage, tier).name : '', limits = room && rule.binds ? makeLines(rule.binds, (({ kinds }) => kinds.length > 1 && kinds.includes('fermat'))(KAMI.kamiStage(stage, tier))) : [];
     return openDialog(`adv-dialog--stage adv-dialog--${tier}`, (close, box) => {
       if (room) bookBack(box);
       if (rule.binds && !locked) moreBelow(box);
       const begin = e => { const from = centerOf(e.currentTarget); close(null); enterPlay({ mode: tier, land, stage }, from); };
+      const book = room ? h('button', { class: 'adv-btn adv-book-open', onclick: e => { sfx('tap'); openBook(box, tier, stage, e.currentTarget); } }, 'ひでんの書を よむ') : null;
       const line = h('p', { class: 'adv-sheet-line' }, room ? rt(tierLine(tier, land, stage, rule)) : tierLine(tier, land, stage, rule));
       return [
         h('h2', { id: 'adv-dialog-title' }, rt(`${TIERS[tier]} ${stageName(stage)}`)), ...(room ? [h('p', { class: 'adv-sheet-room' }, rt(room))] : []),
         ...(locked ? [line, h('p', {}, 'まえの マスを クリアすると ひらくよ。')] : [
-          starRow(mine.stars), h('p', { class: 'adv-sheet-rule' }, tierRule(tier, rule).map((t, i) => h(i ? 'span' : 'b', {}, t))), line,
+          starRow(mine.stars), limits.length ? book : null, h('p', { class: 'adv-sheet-rule' }, tierRule(tier, rule).concat(limits).map((t, i) => h(i ? 'span' : 'b', {}, t))), line,
           mine.stars === 3 ? h('p', { class: 'adv-note' }, '★3を 取った 後は、けいけんちは はんぶん') : null,
-          room ? h('button', { class: 'adv-btn adv-book-open', onclick: e => { sfx('tap'); openBook(box, tier, stage, e.currentTarget); } }, 'ひでんの書を よむ') : null].filter(Boolean)),
+          limits.length ? null : book].filter(Boolean)),   // 書を ここでしか読めない段は、下のボタンに かくれない上の方に置く
         h('div', { class: 'adv-dialog-acts' }, h('button', { class: 'adv-btn', onclick: () => close(null) }, 'とじる'),
           locked ? null : h('button', { class: 'adv-btn adv-btn--main', onclick: begin }, 'はじめる'))];
     });
@@ -2269,7 +2281,7 @@
 
   root.ADV_APP = {
     view, go, state, summary, hasKotowaza, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, onCover, covered,
-    nextStop, tiers: TIERS, tierOf, makeNames: MAKE_NAMES, bindLines, paceLine: PACE_LINE, endLine: END_LINE, bookPage, sumLine, showTier, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, quitFor, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, cloud, onAdopt, clock, demo, demoScene, demoState, motion, celebrate
+    nextStop, tiers: TIERS, tierOf, makeNames: MAKE_NAMES, bindLines, makeBlind: MAKE_BLIND, paceLine: PACE_LINE, endLine: END_LINE, bookPage, sumLine, showTier, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, quitFor, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, cloud, onAdopt, clock, demo, demoScene, demoState, motion, celebrate
   };
   // ほかの画面のファイルが全部読まれてから始める
   if (doc.readyState === 'complete') boot();

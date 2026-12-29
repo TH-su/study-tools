@@ -611,14 +611,14 @@ test('遊び方の決まり: いのちで戦うか（画面の表と core）・�
   const [, body] = source.match(/\n(  const TIER_TABLE = \{[\s\S]*?)\n  const tierOf = /) || [];
   assert.ok(body, 'adventure-app.js に TIER_TABLE が見つからない');
   const table = new Function('root', 'STATE', 'ART', 'LANDS', `${body}\nreturn TIER_TABLE;`)({ ADV_KAMI: KAMI }, STATE, {}, {});
-  assert.deepEqual(Object.keys(table), ['stage', 'ura', 'oni', 'kami', 'lap2']);
+  assert.deepEqual(Object.keys(table), ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2']);
   const s = runAll(fresh(), toKami());
   for (const [mode, { lives }] of Object.entries(table)) {
     for (const stage of STAGES) assert.equal(Boolean(CORE.stageRule({ mode, land: 'pf', stage }).lives), Boolean(lives), `いのち ${mode} ${stage}`);
     // 1問目を2回目で解いた回。core がまとめに入れる物と、state が記録に足す物を比べる
     const run = CORE.runNextQuestion(CORE.startRun({ mode, land: 'pf', stage: 1 }), CORE.makeRng(3), CTX);
     const { items } = CORE.runSummary(CORE.runAnswer({ ...run, play: { ...run.play, mistakes: 1 } }, { solvedBy: 'retry' }));
-    const after = runAll(s, [{ type: 'answer', eid: eid(), mode, land: 'pf', d: run.q.d, solvedBy: 'retry', q: mode === 'kami' ? run.q : CORE.questionRef(run.q), primes: run.q.factors || [2, 3], kira: false, marks: {} }]);
+    const after = runAll(s, [{ type: 'answer', eid: eid(), mode, land: 'pf', d: run.q.d, solvedBy: 'retry', q: run.q.kami ? run.q : CORE.questionRef(run.q), primes: run.q.factors || [2, 3], kira: false, marks: {} }]);
     const grew = k => JSON.stringify(after[k]) !== JSON.stringify(s[k]);
     assert.deepEqual([grew('primes'), grew('review')], [Object.keys(items.primes).length > 0, items.missed.length > 0], `図鑑・リベンジ ${mode}`);
   }
