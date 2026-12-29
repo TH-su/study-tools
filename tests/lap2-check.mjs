@@ -654,9 +654,9 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     const p = await open('', { ...PHONE, storage: saved() });
     const keys = await p.page.evaluate(() => Object.keys(window.ADV_APP.tiers));
     await p.close();
-    check('遊び方の並び', keys.join() === 'stage,ura,oni,kami,lap2', keys);
+    check('遊び方の並び', keys.join() === 'stage,ura,oni,kami,zkami,lap2', keys);
     for (const mode of keys) for (const stage of [1, CORE.RULES.BOSS_STAGE]) for (const cleared of [true, false]) {
-      const more = [...clears('stage', 'pf', 8), ...clears('ura', 'pf', 8), ...clears('oni', 'pf', 8), ...clears('kami', 'pf', 8)], b = await open('', { ...PHONE, storage: { ...saved({ lap: { pf: 7 }, more }), advcfg_kami_new: 'seen' } }), name = `表 ${mode} ${stage}面 ${cleared ? 'クリア' : '届かない'}`;
+      const more = [...clears('stage', 'pf', 8), ...clears('ura', 'pf', 8), ...clears('oni', 'pf', 8), ...clears('kami', 'pf', 8), ...clears('zkami', 'pf', 8)], b = await open('', { ...PHONE, storage: { ...saved({ lap: { pf: 7 }, more }), advcfg_kami_new: 'seen' } }), name = `表 ${mode} ${stage}面 ${cleared ? 'クリア' : '届かない'}`;
       await b.page.evaluate(params => window.ADV_APP.go('play', params), { mode, land: 'pf', stage });
       await waitPhase(b, 'ask');
       const label = await b.page.evaluate(m => window.ADV_APP.tiers[m], mode);
