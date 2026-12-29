@@ -281,7 +281,7 @@ test('クラウド: 途中でやめた1回分（いちばん長い 里の12問�
   assert.deepEqual([act(12), act(13)].map(r => r.act), ['adopt', 'conflict']);
 });
 
-test('森: まちがえた時の文は決まった2つだけで、残り・商・あまりの数を言わない', () => {
+test('森: 割れない数と、早すぎる「素数だ！」の時の文は、決まった2つだけで、残り・商・あまりの数を言わない', () => {
   const hints = new Set();
   for (const stage of [1, 2, 3, 4, 5, 6]) for (let seed = 1; seed <= 60; seed++) {
     const { q, play: st } = start('pf', stage, 1, seed);
