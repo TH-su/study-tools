@@ -148,7 +148,7 @@ export const SOLVERS = {
 };
 
 // 札を本物の口で置く。受けてもらえない札（多すぎる）なら null
-function placed(q, play, cards) {
+export function placed(q, play, cards) {
   let now = play;
   if (now.built.length) now = KAMI.kamiAct(q, now, { type: 'clear' }).play;
   for (const p of cards || []) {
@@ -165,11 +165,12 @@ function tryCards(q, play, cards) {
   const r = KAMI.kamiAct(q, now, { type: 'send' });
   return r.result === 'blocked' ? null : r;
 }
-export function kamiRate(stage, name, runs = RUNS) {
+// tier は段（絶対神の表は zkami-rates.mjs が、同じ解き手・同じ種で数える）
+export function kamiRate(stage, name, runs = RUNS, tier = 'kami') {
   const rng = CORE.makeRng(stage * 100 + Object.keys(SOLVERS).indexOf(name)), { cards } = SOLVERS[name];
   let cleared = 0;
   for (let i = 0; i < runs; i++) {
-    let run = CORE.startRun({ mode: 'kami', land: 'pf', stage }), stuck = false;
+    let run = CORE.startRun({ mode: tier, land: 'pf', stage }), stuck = false;
     while (!stuck && !CORE.runSummary(run).done) {
       run = CORE.runNextQuestion(run, rng, {});
       const seen = [], { q } = run;
@@ -189,18 +190,18 @@ const isFree = (name, stage) => SOLVERS[name].free === true || SOLVERS[name].fre
 export const meets = (name, rate, stage) => (SOLVERS[name].right ? rate === 1 : rate < LINE || isFree(name, stage));
 
 // 間の fermat の問題の内わけ: 出うる問題の数・対称な組の数・答えが何番目に近い組か・1問を最初の1回で当てる率
-export function fermatFacts(stage, runs = RUNS) {
-  const rng = CORE.makeRng(stage), kinds = Object.keys(KAMI.KAMI_RULES[stage].forms), past = kinds.filter(k => k !== 'fermat').map(kind => ({ kind }));
+export function fermatFacts(stage, runs = RUNS, tier = 'kami') {
+  const rng = CORE.makeRng(stage), kinds = Object.keys(KAMI.MAKE_RULES[tier][stage].forms), past = kinds.filter(k => k !== 'fermat').map(kind => ({ kind }));
   const all = new Set(), ways = {}, near = {}, hit = { ヒントの両どなり: 0, いちばん近い: 0, '2番目に近い': 0, でたらめな対称の組: 0, 下の1けたが合う対称の組: 0 };
   const count = (box, k) => { box[k] = (box[k] || 0) + 1; }, none = { seen: [] };
   for (let recent = []; ;) {   // 出し切るまで
-    const key = KAMI.kamiKey(KAMI.kamiQuestion(stage, rng, { recent, past }));
+    const key = KAMI.kamiKey(KAMI.kamiQuestion(stage, rng, { recent, past, tier }));
     if (all.has(key)) break;
     all.add(key);
     recent = recent.concat(key);
   }
   for (let i = 0; i < runs; i++) {
-    const q = KAMI.kamiQuestion(stage, rng, { past }), list = mirrorPairs(q), ok = two => Boolean(two) && KAMI.kamiCheck(q, two).ok;
+    const q = KAMI.kamiQuestion(stage, rng, { past, tier }), list = mirrorPairs(q), ok = two => Boolean(two) && KAMI.kamiCheck(q, two).ok;
     count(ways, list.length);
     count(near, list.findIndex(ok) + 1);
     [besideHint(q), mirrorFrom(0)(q, rng, none), mirrorFrom(1)(q, rng, none), mirrorAny(q, rng, none), mirrorDigit(q, rng, none)].forEach((two, no) => { if (ok(two)) hit[Object.keys(hit)[no]] += 1 / runs; });

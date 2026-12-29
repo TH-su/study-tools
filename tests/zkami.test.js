@@ -220,3 +220,146 @@ test('クラウド: 前の版が進めた記録（shape 4）を聞かずに取�
     assert.deepEqual([a.kind(), c.shapes.length - n, c.state().tiers.zkami], ['ok', shape === 4 ? 1 : 0, shape === 4 ? viaJson(mine.tiers.zkami) : undefined]);
   }
 });
+
+/* ---------- 中身 ---------- */
+const product = list => list.reduce((a, b) => a * b, 1), sorted = list => [...list].sort((a, b) => a - b);
+const start = (stage, seed = 7, mode = 'zkami') => CORE.runNextQuestion(CORE.startRun({ mode, land: 'pf', stage }), CORE.makeRng(seed), {});
+const place = (q, cards, play = KAMI.kamiStart(q)) => cards.reduce((r, p) => KAMI.kamiAct(q, r.play, put(p)), { play });
+// どの種類・形の問題も1つずつ（全部の間から）
+function oneOfEach(mode = 'zkami') {
+  const out = new Map();
+  for (const stage of STAGES) for (let seed = 1; seed <= 30; seed++) {
+    let run = start(stage, seed, mode);
+    for (const rng = CORE.makeRng(seed); run.q; run = CORE.runNextQuestion(CORE.runAnswer(run, { solvedBy: 'first' }), rng, {})) { const at = `${run.q.kind} ${run.q.form}`; if (!out.has(at)) out.set(at, run.q); }
+  }
+  return out;
+}
+test('表: 8つの間の問題数・いのち・種類。どの間も、神より問題が多いか いのちが少ない。二乗の差はヒント無し・和の問題に「どの組でも」は無い', () => {
+  const rows = STAGES.map(stage => KAMI.kamiStage(stage, 'zkami'));
+  assert.deepEqual(rows.map(r => [r.questions, r.lives]), [[7, 2], [7, 2], [7, 2], [7, 1], [8, 1], [8, 1], [8, 1], [9, 1]]);
+  rows.forEach((r, i) => { const was = KAMI.kamiStage(i + 1); assert.ok(r.questions >= was.questions && r.lives <= was.lives && (r.questions > was.questions || r.lives < was.lives) && r.name !== was.name, r.name); });
+  assert.deepEqual([rows[6].kinds, rows[7].kinds], [KAMI.KAMI_KINDS, KAMI.KAMI_KINDS]);
+  assert.deepEqual([...oneOfEach().keys()].sort(), ['divisors set', 'fermat plain', 'gcd three', 'lcm three', 'pair max', 'pair min', 'pair triple', 'square cube', 'square square']);
+  assert.deepEqual([KAMI.kamiStage(9, 'zkami'), KAMI.kamiStage(1, 'zettai'), CORE.stageRule({ mode: 'zkami', land: 'mul', stage: 1 })], [null, null, null]);
+  assert.deepEqual([CORE.longestRun(), CORE.longestRun(mode => STATE.keeps(mode, 'record'))], [12, 10], '同期が聞かずに取り込む線（1回の いちばん多い問題数）は、絶対神を足しても変わらない');
+});
+test('問題: 作れる全部の問題で、答えは総当たりと同じ・札は12枚まで・キーは15個・印が付く・JSON を往復して同じ。作れる数は、1回に出うる回数の10倍以上', async () => {
+  const { think } = await import('./kami-rates.mjs'), { supply } = await import('./zkami-rates.mjs');
+  for (const stage of STAGES) for (const { kind, form, all, most } of supply('zkami', stage)) {
+    const at = `${stage} ${kind} ${form}`;
+    assert.ok(all.length >= most * 10, `${at} ${all.length}／${most}`);
+    for (const q of all) {
+      assert.deepEqual([q.kami, q.blind, q.nobook, q.help, q.hints, q.keys.length, new Set(q.keys).size], [true, true, true, null, false, 15, 15], at);
+      const answer = think(q);
+      assert.ok(answer.length <= KAMI.KAMI_MAX_CARDS && answer.every(p => q.keys.includes(p)) && (q.op === 'add' || product(answer) <= KAMI.KAMI_MAX_VALUE), at);
+      if (q.answer) assert.deepEqual(sorted(answer), q.answer, `${at} ${KAMI.kamiKey(q)}`);
+      assert.ok(KAMI.kamiCheck(q, answer).ok, `${at} ${KAMI.kamiKey(q)}`);
+    }
+    assert.deepEqual(viaJson(all[0]), all[0]);
+  }
+});
+test('問題: 絶対神を先に出しても、神の問題の列は変わらない（問題の控えが混ざらない）', () => {
+  const file = require.resolve('../adventure-kami.js'), was = require.cache[file];
+  const load = () => { delete require.cache[file]; return require(file); };   // まだ何も出していない部品
+  try {
+    for (const stage of STAGES) {
+      const alone = roomOf(load(), stage, CORE.makeRng(stage)), part = load(), mine = { tier: 'zkami', binds: { blind: true } };
+      roomOf(part, stage, CORE.makeRng(1), mine);
+      assert.deepEqual(roomOf(part, stage, CORE.makeRng(stage)), alone);
+      assert.notDeepEqual(roomOf(part, stage, CORE.makeRng(stage), mine), alone);
+      assert.ok(alone.every(q => !('blind' in q) && !('nobook' in q)));
+    }
+  } finally { require.cache[file] = was; }
+});
+
+/* ---------- 見せない ---------- */
+test('見せない: どの種類でも、「できた！」の前は 値も 読み上げの行も「？」。まちがえた後は同じ札の間だけ見え、札を替えると消える。保存して読み直しても同じ', () => {
+  for (const [at, q] of oneOfEach()) {
+    const hidden = play => { assert.equal(KAMI.kamiShown(q, play), null, at); assert.match(KAMI.kamiShownLine(q, play), /^\d+( [×＋] \d+)* ＝ ？$/, at); };
+    const answer = q.answer || KAMI.kamiSolution(q)[0].match(/\d+/g).slice(0, q.need).map(Number);
+    let play = KAMI.kamiStart(q);
+    for (const p of answer) { play = viaJson(KAMI.kamiAct(q, play, put(p)).play); hidden(play); }   // 答えの札でも見せない
+    const wrong = answer.slice(1).concat(q.keys.find(k => k !== answer[0] && !answer.includes(k)));
+    play = place(q, wrong).play; hidden(play);
+    const r = KAMI.kamiAct(q, play, SEND), value = KAMI.kamiValue(q, wrong);
+    assert.deepEqual([r.result, KAMI.kamiShown(q, r.play), KAMI.kamiShown(q, viaJson(r.play))], ['miss', value, value], at);
+    const back = KAMI.kamiAct(q, r.play, BACK).play;
+    if (back.built.length) hidden(back);
+    const solved = KAMI.kamiAct(q, place(q, answer).play, SEND);
+    assert.deepEqual([solved.result, KAMI.kamiShown(q, solved.play)], ['solved', KAMI.kamiValue(q, answer)], at);
+  }
+});
+test('見せない: まちがいの一言は、おしい時も ちがう時も 同じ1文。神は、今までどおり言い分ける', () => {
+  for (const mode of ['zkami', 'kami']) {
+    const said = new Map();
+    for (const [at, q] of oneOfEach(mode)) {
+      if (q.op === 'add' || q.kind === 'fermat') continue;
+      // 条件には合うが いちばん ではない札（おしい）と、合わない札
+      const near = { lcm: () => q.answer.concat(2), gcd: () => q.answer.slice(1), square: () => q.answer.concat(new Array(q.power).fill(2)), divisors: () => { const list = q.answer.slice(), a = Math.min(...list), b = Math.max(...list); return list.map(p => (p === a ? b : p === b ? a : p)); } }[q.kind]();
+      const far = [q.keys.find(k => !q.answer.includes(k) && !(q.nums || [q.n || 1]).some(n => n % k === 0))];
+      for (const cards of [near, far]) {
+        const { ok, fits } = KAMI.kamiCheck(q, cards), r = KAMI.kamiAct(q, place(q, cards).play, SEND);
+        if (ok || r.result !== 'miss') continue;
+        const key = String(fits); said.set(key, (said.get(key) || new Set()).add(r.text));
+      }
+      assert.ok(said.size, at);
+    }
+    assert.deepEqual([...said.keys()].sort(), ['false', 'true'], `${mode}: おしい札と ちがう札の両方を試した`);
+    const all = new Set([...said.values()].flatMap(s => [...s]));
+    if (mode === 'zkami') assert.deepEqual([...all], ['ちがうよ。もういちど かんがえよう']);
+    else assert.ok(![...said.get('true')].some(t => said.get('false').has(t)), 'おしい時の文は別');
+  }
+});
+test('見せない: 印を足す前の版が保存した神の やりかけを読み直しても、今までと同じ（二乗の差は見えず、ほかは見える）', { skip }, () => {
+  const OLD = before('kami'), seen = new Set();
+  for (const stage of STAGES) for (const q of roomOf(OLD, stage, CORE.makeRng(stage + 20)).map(viaJson)) {
+    const cards = q.keys.slice(-(q.need || 2)), { play } = place(q, cards), shown = KAMI.kamiShown(q, viaJson(play));
+    assert.equal(shown, q.kind === 'fermat' ? null : KAMI.kamiValue(q, cards));
+    assert.equal(KAMI.kamiShownLine(q, play).endsWith('？'), q.kind === 'fermat');
+    seen.add(q.kind);
+  }
+  assert.equal(seen.size, 6);
+});
+
+/* ---------- 回の進み・経験値・難しさ ---------- */
+// misses は、問題ごとの おてつきの数。いのちが尽きたら終わる
+function playRun(stage, misses, params = {}) {
+  const rng = CORE.makeRng(stage);
+  let run = CORE.startRun({ mode: 'zkami', land: 'pf', stage, ...params });
+  for (const n of misses) {
+    run = CORE.runNextQuestion(run, rng, {});
+    if (!run.q) break;
+    run = { ...run, play: { ...run.play, mistakes: Math.min(n, CORE.missLimit(run)) } };
+    run = CORE.runAnswer(run, { solvedBy: CORE.solvedByOf(run) });
+  }
+  return CORE.runSummary(run);
+}
+const full = stage => CORE.stageRule({ mode: 'zkami', land: 'pf', stage }).total, clean = stage => new Array(full(stage)).fill(0);
+test('回: おてつき0でクリアすると★3・いのちが残ればクリアで★2・尽きたら その場で終わってクリアにならない。図鑑・リベンジへ残す物は無い', () => {
+  for (const stage of STAGES) {
+    const { lives } = KAMI.kamiStage(stage, 'zkami'), perfect = playRun(stage, clean(stage)), out = playRun(stage, [0, lives, ...clean(stage)]);
+    assert.deepEqual([perfect.cleared, perfect.stars, perfect.answered, perfect.livesLeft], [true, 3, full(stage), lives]);
+    assert.deepEqual([out.done, out.cleared, out.stars, out.answered, out.livesLeft, out.xp.total], [true, false, 0, 2, 0, 0]);
+    if (lives > 1) assert.deepEqual((s => [s.cleared, s.stars, s.livesLeft])(playRun(stage, [1, ...clean(stage).slice(1)])), [true, 2, 1]);
+    for (const { items } of [perfect, out]) assert.deepEqual(items, { primes: {}, kiraPrimes: [], cards: [], missed: [] });
+  }
+});
+test('経験値: おまけは鬼の1.5倍・★3の後は半分・いちばん多い回（レベル99・全部いっぱつ・ボス）でも1回の上限に届かず、記録に入る数と同じ', () => {
+  const oni = stage => CORE.stageRule({ mode: 'oni', land: 'pf', stage }) && (() => { let run = CORE.startRun({ mode: 'oni', land: 'pf', stage }); const rng = CORE.makeRng(1); while (!CORE.runSummary(run).done) run = CORE.runAnswer(CORE.runNextQuestion(run, rng, {}), { solvedBy: 'first' }); return CORE.runSummary(run).xp.bonus; })();
+  let s = runAll(fresh(), [...toZkami(), ...upTo('zkami', 7)]);
+  for (const stage of STAGES) {
+    const { xp } = playRun(stage, clean(stage)), top = playRun(stage, clean(stage), { level: 99 }).xp;
+    assert.deepEqual([xp.bonus, playRun(stage, clean(stage), { replayHalf: true }).xp.bonus], [oni(stage) * 1.5, oni(stage) * 0.75]);
+    assert.ok(top.total < 2000, `${stage}面 ${top.total}`);
+    const r = apply(s, end({ stage, xp: top }));
+    assert.equal(r.state.xp - s.xp, top.total, '結果の画面の合計と、記録に入る数が同じ');
+    s = r.state;
+  }
+});
+test('難しさ: 考えない解き手は 2% 未満・正しい解き手は 100%・どの解き手でも神より上がらない。置きまちがえる解き手では、どの間も神より低く、8面は神の半分以下', async () => {
+  const { SOLVERS, kamiRate, meets } = await import('./kami-rates.mjs'), { slipRate, SLIPS } = await import('./zkami-rates.mjs');
+  for (const stage of STAGES) {
+    for (const name of Object.keys(SOLVERS)) { const v = kamiRate(stage, name, 300, 'zkami'), was = kamiRate(stage, name, 300); assert.ok(meets(name, v, stage) && v <= was, `${stage} ${name} ${v}／${was}`); }
+    for (const e of SLIPS) { const v = slipRate('zkami', stage, e, { runs: 400 }), was = slipRate('kami', stage, e, { runs: 400 }); assert.ok(v < was && (stage < 8 || v <= was / 2), `${stage} ${e} ${v}／${was}`); }
+  }
+});
