@@ -195,6 +195,34 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await b.close();
   }
 
+  /* 決まりの無いやりかけ（後の版がほかの国に作った物など）: 0問の結果へ進まず、消して「見つからなかった」と言う。記録は変わらない */
+  {
+    const a = await place(3), store = await a.page.evaluate(() => ({ ...localStorage }));
+    await a.close();
+    for (const [name, over, ended] of [['峠の絶対神', { land: 'mul' }], ['峠の絶対神（終わった回）', { land: 'mul' }, true], ['峠の鬼', { mode: 'oni', land: 'mul' }], ['9面のハード', { mode: 'ura', stage: 9 }], ['9面のふつう', { mode: 'stage', stage: 9 }]]) {
+      const kept = JSON.parse(store.adv_session_v1), { data } = kept;
+      Object.assign(data.run, over);
+      for (const k of ['land', 'stage']) if (k in over) data.params[k] = over[k];
+      if (over.mode) data.mode = data.params.mode = over.mode;
+      if (ended) data.tally.ended = true;
+      const p = await open('', { ...PHONE, reduced: true, storage: { ...store, adv_session_v1: JSON.stringify(kept) } });
+      await p.page.locator('.adv-view').waitFor({ timeout: 8000 });
+      const words = flat(await p.page.locator('#adv-main').innerText()), at = `決まりの無いやりかけ ${name}`;
+      check(`${at}: 知らせだけが出る`, words.includes('このぼうけんは見つからなかったよ') && await p.page.locator('.adv-view[data-phase]').count() === 0, words.slice(0, 120));
+      check(`${at}: やりかけが消え、記録は変わらない`, await session(p) === null && await p.page.evaluate(() => localStorage.getItem('adv_state_v1')) === store.adv_state_v1);
+      if (await p.page.locator('.adv-trouble').count()) await press(p, 'ホームへ');
+      check(`${at}: ホームへ戻れる`, await p.page.locator('.adv-view[data-view="home"]').count() === 1);
+      noError(p, at);
+      await p.close();
+    }
+    // 決まりのあるやりかけは、今までどおり続きから
+    const p = await open('', { ...PHONE, reduced: true, storage: store });
+    await waitPhase(p, 'ask');
+    check('決まりのあるやりかけは、続きから', (await session(p)).runId === JSON.parse(store.adv_session_v1).data.runId);
+    noError(p, '決まりのあるやりかけ');
+    await p.close();
+  }
+
   /* 始める前の窓: 違いが分かり、書はここで読める */
   {
     const p = await open('', { ...PHONE, reduced: true, storage: { ...saved({ zkami: 7 }), advcfg_tier: 'zkami' } });

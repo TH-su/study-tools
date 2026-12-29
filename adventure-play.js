@@ -117,6 +117,8 @@
     const same = ['land', 'stage', 'floor'].every(k => box.params[k] === params[k]) && Boolean(box.params.assist) === Boolean(params.assist);
     return params.resume || same ? box : null;
   }
+  // 国の地図の面のやりかけで、その遊び方・国・面の決まりが、この版に無い（後の版が作った物など）。続けると0問で終わってしまう
+  const noRule = ({ mode, run }) => (mode === 'stage' || isTier(mode)) && !C.stageRule(run);
   // 続きに ことわざのデータが要るか（もう全部答えた物は、結果を見せるだけなので要らない）
   const needsKotowaza = ({ mode, params, run }) => !C.runSummary(run).done &&
     (params.land === 'kj' || (mode === 'review' && run.questions.slice(run.results.length).some(q => q.land === 'kj')));
@@ -1575,6 +1577,7 @@
     enter(root, params) {
       if (params.mode === 'trial' || A.tierOf(params.mode)) A.showTier(params.mode);   // 「ちずへ」「やめる」で、遊んでいた むずかしさの地図へ戻る
       let saved = resumable(params);
+      if (saved && noRule(saved)) { A.session.clear(); saved = null; }   // 下の whyClosed が、新しく始める時と同じ知らせを出す
       if (params.resume && !saved) A.session.clear();   // 開けないやりかけは残さない（残すと、同じ行き先が開かないままになる）
       if (saved && !MODES.includes(saved.mode)) { notice(root, MODE_CLOSED(A.makeNames[saved.mode] || 'この あそび方').closed); return; }   // 神ハードの部品が読めない回など。やりかけは残し、読めた時に続きから
       if (saved && !hasKotowaza() && needsKotowaza(saved)) {
