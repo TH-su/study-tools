@@ -117,9 +117,8 @@ test('記録: 神のステージ2のクリアで開き、知らせが1回だけ�
   assert.deepEqual([zkami.pf.open, zkami.pf.plays, zkami.pf.cleared, zkami.pf.stars, zkami.pf.starsMax], [2, 2, 1, 3, 24]);
   assert.deepEqual(STATE.validateState(viaJson(s), D).state || STATE.validateState(viaJson(s), D), STATE.validateState(s, D).state || STATE.validateState(s, D));
 });
-test('国: 記録の置き場は4つ、遊べるのは森だけ。ほかの国では、鬼と同じに閉じていて、終わりも答えも断る。まとめと、画面の表の国も森だけ', () => {
-  const row = STATE.TIER_EXTRAS.find(x => x.key === 'zkami');
-  assert.deepEqual([row.lands, row.open], [CORE.LANDS, ['pf']]);
+test('国: 記録の置き場は4つ、遊べるのは森だけ。ほかの国では、鬼と同じに閉じていて、終わりも答えも断る。まとめの国も森だけ', () => {
+  assert.deepEqual([STATE.TIER_EXTRAS.find(x => x.key === 'zkami').lands, CORE.MODE_TABLE.zkami.lands], [CORE.LANDS, ['pf']]);
   for (const s of [fresh(), runAll(fresh(), toZkami()), runAll(fresh(), [...toZkami(), ...upTo('zkami', 8)])]) {
     for (const land of ['mul', 'dl', 'kj']) for (const mode of ['zkami', 'oni']) {
       assert.deepEqual([STATE.tierOpen(s, mode, land), STATE.tierStage(s, mode, land, 1)], [0, { stars: 0, clears: 0, plays: 0 }], `${mode} ${land}`);
@@ -133,8 +132,6 @@ test('国: 記録の置き場は4つ、遊べるのは森だけ。ほかの国�
     const { zkami, oni } = STATE.summary(s, at(T0), D).tiers;
     assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [['pf'], ['pf']]);
   }
-  const app = fs.readFileSync(path.join(__dirname, '..', 'adventure-app.js'), 'utf8').match(/\n(  const TIER_TABLE = \{[\s\S]*?)\n  const tierOf = /)[1];
-  assert.deepEqual(new Function('root', 'STATE', 'ART', 'LANDS', `${app}\nreturn TIER_TABLE;`)({ ADV_KAMI: KAMI }, STATE, {}, {}).zkami.lands, row.open, '地図のボタンを出す国と、遊べる国がそろう');
 });
 test('国: 後の版がほかの国に書いた絶対神の記録を、消さずに持ち続ける（保存・控え・クラウドの読み直し）。森だけの記録も読める', () => {
   const s = viaJson(runAll(fresh(), [...toZkami(), end()]));
@@ -168,8 +165,8 @@ test('記録: 絶対神の答えは日の問題数だけに入る。段の成績
   }
   assert.deepEqual([STATE.keeps('zkami', 'record'), STATE.keeps('zkami', 'zukan')], [false, false]);
 });
-// state の表 PARTLY に無い遊び方は、記録にも図鑑にも入る。「つくる」問題は 段の成績や素数の図鑑で数えられないので、鍵を足した時に書き忘れると、記録がまざる
-test('記録: 「つくる」形の遊び方（core の表 MAKE_TIERS の鍵）は、どれも成績・図鑑に入れない遊び方として state の表にある', () => {
+// 遊び方の表（core の MODE_TABLE）に無い遊び方は、記録にも図鑑にも入る。「つくる」問題は 段の成績や素数の図鑑で数えられないので、鍵を足した時に書き忘れると、記録がまざる
+test('記録: 「つくる」形の遊び方（core の表 MAKE_TIERS の鍵）は、どれも成績・図鑑に入れない遊び方として、遊び方の表にある', () => {
   const table = fs.readFileSync(path.join(__dirname, '..', 'adventure-core.js'), 'utf8').match(/\n  const MAKE_TIERS = (\{[\s\S]*?\n  \});/)[1], modes = Object.keys(new Function(`return ${table};`)());
   assert.ok(['kami', 'zkami'].every(mode => modes.includes(mode)), modes.join());
   assert.deepEqual(modes.filter(mode => STATE.keeps(mode, 'record') || STATE.keeps(mode, 'zukan')), []);

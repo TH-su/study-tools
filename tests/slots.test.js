@@ -88,6 +88,29 @@ test('前と同じ: 6つの遊び方の 遊べる国の8つの面で、始める
   }
 });
 
+/* ---------- 遊び方の表 ---------- */
+test('表: 遊べる国には必ず記録の置き場がある（ふつうは tiers の外）。裏は元の遊び方と同じ戦い方で、成績にも図鑑にも入らない。表は書きかえられない', () => {
+  const table = CORE.MODE_TABLE, names = Object.keys(table);
+  assert.deepEqual(names.slice(0, 6), ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2'], '地図のボタンの順');
+  for (const mode of names) {
+    const row = table[mode];
+    assert.ok(row.lands.every(land => CORE.LANDS.includes(land)), mode);
+    if (mode !== 'stage') assert.deepEqual(row.lands.filter(land => STATE.slotOf(mode, land) === null), [], `${mode} の置き場`);
+    assert.equal(row.lap, row.base !== null, mode);
+    if (!row.lap) continue;
+    const base = table[row.base];
+    assert.ok(base && !base.lap, mode);
+    assert.deepEqual([row.lives, row.make, row.needsKami, row.record, row.zukan], [base.lives, base.make, base.needsKami, false, false], mode);
+  }
+  assert.ok(Object.isFrozen(table) && Object.values(table).every(row => Object.isFrozen(row) && Object.isFrozen(row.lands)));
+  assert.ok(!Object.isFrozen(CORE.LANDS), '国の並び（CORE.LANDS）は、前と同じ物のまま');
+  assert.deepEqual([STATE.slotOf('stage', 'pf'), STATE.slotOf('oni', 'pf'), STATE.slotOf('ura', 'kj'), STATE.slotOf('zkami', 'dl'), STATE.slotOf('kami', 'pf')], [null, 'oni', 'ura', 'zkami', 'kami']);
+});
+test('表: 表に無い遊び方（塔・リベンジ・知らない名前）は、成績にも図鑑にも入れる側のまま', () => {
+  for (const mode of ['trial', 'tower', 'review', 'chest', ...ODD]) assert.deepEqual([STATE.keeps(mode, 'record'), STATE.keeps(mode, 'zukan')], [true, true], String(mode));
+  assert.deepEqual(['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2'].map(mode => [STATE.keeps(mode, 'record'), STATE.keeps(mode, 'zukan')]), [[true, true], [true, true], [false, true], [false, false], [false, false], [false, false]]);
+});
+
 /* ---------- 神の部品（adventure-kami.js）が読めない時 ---------- */
 // Node の require では いつも部品があるので、window だけの場所で、部品を読ませずに見る
 const page = (...files) => { const box = vm.createContext({ window: {} }); for (const f of files) vm.runInContext(read(f), box); return box.window; };
