@@ -64,7 +64,7 @@
 //     lapPlain・lapOni・lapKami・lapZkami は、記録の置き場だけがあって、まだ遊べない（lands が空。stageRule は null、startRun は投げる）
 //   makeName(mode) → 神の部品（adventure-kami.js の kamiStage・MAKE_RULES など）へ渡す遊び方の名前。裏は元の遊び方の名前、ほかは そのまま。画面もこれを通す
 //   遊び方ごとの決まり（問題の数・クリアの線・段・いのち・まもり・おまけ・★）は、中の表 PLANS に1つにまとめてある。鬼の数の種類と いのちは ONI_RULES
-//     裏（MODE_TABLE に base がある遊び方）は PLANS に無い。元の遊び方の決まりに、表 LAP_RULES の裏の決まりを重ねて作る（lapPlan）。今 LAP_RULES にあるのは、元がハードの裏（lap2）だけ
+//     裏（MODE_TABLE に base がある遊び方）は PLANS に無い。元の遊び方の決まりに、表 LAP_RULES の裏の決まりを重ねて作る（lapPlan。元の遊び方の しばりは残して、裏の しばりを足す）。今 LAP_RULES にあるのは、元がハードの裏（lap2）だけ
 //   mode 'ura' はハード（4つの国・stage 1〜8）、'oni' は鬼ハード（land は 'pf' だけ・stage 1〜8）。ふつうの 'stage' とは別の遊び方で、記録も別（state の tiers）
 //     ハード: 段は 5〜11・ボスは 10〜12。要る いっぱつは 森8・峠5・分配5・里9・ボス9 で、解き方を見たら届かない。ボスの まもりは 相棒のちからの数−2。
 //       ヒントを先に出さない・続けてまちがえても やさしくしない・assist は効かない
@@ -981,15 +981,16 @@
     review: ({ questions }) => ({ total: questions.length, needFirst: questions.length })
   };
   // 裏の決まり。元の遊び方の決まりは planOf から取り（遊べる国・相棒のちからも、元の遊び方と同じに効く）、そこへ重ねる
-  //   元のまま boss・lives・easier・toGo・plainArt ／ 表から total・needFirst・maxShown・shields（line）、ds、binds、stars ／ bonus は、重ねた段で計算し直す
+  //   元のまま boss・lives・easier・toGo・plainArt ／ 表から total・needFirst・maxShown・shields（line）、ds、stars ／ binds は、元の しばりに表の しばりを足す ／ bonus は、重ねた段で計算し直す
+  //   面の番号の外は、元の遊び方が決まりを返しても（'stage' は返す）、ここで止める
   //   review・zukan は、外側の planOf が裏の行（MODE_TABLE）の値にする
   function lapPlan(run) {
     const { land, stage } = run, { base } = modeOf(run.mode), rule = LAP_RULES[base], from = rule ? planOf({ ...run, mode: base }) : PLAN;
-    if (!from.total) return {};
+    if (!isStageNo(stage) || !from.total) return {};
     const limits = rule.binds(land)[stage], ds = (rule.ds(land) || [])[stage] || from.ds;
     return {
       ...from, ...rule.line(land, stage, { ...from, once: limits.once }), ds, bonus: clearBonus({ d: Math.max(...ds), boss: from.boss }),
-      binds: Object.fromEntries(Object.keys(limits).map(name => [name, true])), stars: rule.stars
+      binds: { ...from.binds, ...Object.fromEntries(Object.keys(limits).map(name => [name, true])) }, stars: rule.stars
     };
   }
   // 遊べない国は、ここで閉じる（中の表も神の部品も呼ばない）。'stage' だけは、前から国を見ていないので そのまま
