@@ -51,8 +51,8 @@
 //   open はこの控えと bak・day から、externalChange と commit はこの控えとこの窓が持つ分から戻す（state の keepTiers。同じ saveId の続きにだけ。
 //   本体へは次の commit で入る）。控えが壊れていて戻せなかった時は、open の fixed に 'tiers' が入る。
 //   壊れた控えは、その時に adv_tiers_v1_corrupt_<時刻> へ退避して片づけるので、知らせるのは1回だけ（退避できない端末では片づけず、次に開いた時も知らせる）
-//   tiers の中の「ある時だけの項目」（state の TIER_EXTRAS。神ハードの kami・対戦の speedKami と speedZettai・裏モードの lap2・絶対神ハードの zkami）は、その項目を知らない版の窓が、本体と adv_tiers_v1 の両方から消す。
-//   そのため、項目のある時は、同じ形の控えを、項目ごとに決めた鍵（kami は adv_tiers_v2、speedKami・speedZettai は adv_tiers_v3、lap2 は adv_tiers_v4、zkami は adv_tiers_v5）にも置き（その項目を知らない版は、この鍵を書き換えない）、
+//   tiers の中の「ある時だけの項目」（state の TIER_EXTRAS。神ハードの kami・対戦の speedKami と speedZettai・裏モードの lap2・絶対神ハードの zkami と、まだ遊べない遊び方の置き場6つ）は、その項目を知らない版の窓が、本体と adv_tiers_v1 の両方から消す。
+//   そのため、項目のある時は、同じ形の控えを、項目ごとに決めた鍵（kami は adv_tiers_v2、speedKami・speedZettai は adv_tiers_v3、lap2 は adv_tiers_v4、zkami は adv_tiers_v5、置き場6つは adv_tiers_v6）にも置き（その項目を知らない版は、この鍵を書き換えない）、
 //   tiers が残って項目だけが無い記録には、上と同じ物から、無い項目だけを戻す（state の restoreTiers）。その鍵の項目が1つでもあれば控えを書き、読む時も1つでもあれば使える
 //   書けない時・壊れていた時の扱いは adv_tiers_v1 と同じ（退避先は <鍵>_corrupt_<時刻>。知らせは同じ 'tiers'）
 // PREV_KEEP → 置き換える前の版（prev）を残す数。いま 8
@@ -288,7 +288,11 @@
     // 前の版の窓が保存すると、本体から tiers（ハード・鬼の記録）が消える。残っている物（専用の控え・この窓の分 mine・控えの文字 texts）のうち、いちばん進んだ物から戻す
     // 少し前の版の窓が保存した時は、tiers は残って、その版が知らない「ある時だけの項目」だけが消える。その時も同じ物から、無い項目だけを戻す
     function withTiers(s, mine, texts) {
-      if (s.tiers && stateOf(deps).TIER_EXTRAS.every(x => s.tiers[x.key])) return s;
+      const gone = s.tiers ? stateOf(deps).TIER_EXTRAS.map(x => x.key).filter(key => !s.tiers[key]) : null;
+      if (gone && !gone.length) return s;
+      // 無い項目の名前が、戻す元のどこにも無ければ、控えを読み解かずに終える（保存のたびに通る。まだ遊べない遊び方の項目は、いつも無い）
+      const kept = [...copyKeys(deps).map(key => read(key).text), ...(texts || [])].filter(Boolean);
+      if (gone && !gone.some(key => (mine && mine.tiers && mine.tiers[key]) || kept.some(text => text.includes(`"${key}"`)))) return s;
       const others = (texts || []).map(parse).filter(c => c.kind === 'ok').map(c => c.state);
       return stateOf(deps).restoreTiers(s, [...copyKeys(deps).map(key => tiersCopy(s, key).state), mine, ...others]);
     }

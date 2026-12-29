@@ -605,7 +605,7 @@ test('前の版が、神の やりかけのある端末を開いても、落ち�
 });
 
 /* ---------- 2か所にある決まり ---------- */
-test('遊び方の決まり: いのちで戦うか（画面の表と core）・図鑑とリベンジに入れるか（core と state）が、2か所でそろっている', () => {
+test('遊び方の決まり: いのちで戦うか（core の表と、面の決まり）・図鑑とリベンジに入れるか（core と state）が、2か所でそろっている', () => {
   // 画面の表は DOM の要る部品の中にあるので、表の所だけを切り出して読む
   const source = fs.readFileSync(path.join(__dirname, '..', 'adventure-app.js'), 'utf8');
   const [, body] = source.match(/\n(  const TIER_TABLE = \{[\s\S]*?)\n  const tierOf = /) || [];
@@ -613,7 +613,8 @@ test('遊び方の決まり: いのちで戦うか（画面の表と core）・�
   const table = new Function('root', 'STATE', 'ART', 'LANDS', `${body}\nreturn TIER_TABLE;`)({ ADV_KAMI: KAMI }, STATE, {}, {});
   assert.deepEqual(Object.keys(table), ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2']);
   const s = runAll(fresh(), toKami());
-  for (const [mode, { lives }] of Object.entries(table)) {
+  for (const mode of Object.keys(table)) {
+    const { lives } = CORE.MODE_TABLE[mode];
     for (const stage of STAGES) assert.equal(Boolean(CORE.stageRule({ mode, land: 'pf', stage }).lives), Boolean(lives), `いのち ${mode} ${stage}`);
     // 1問目を2回目で解いた回。core がまとめに入れる物と、state が記録に足す物を比べる
     const run = CORE.runNextQuestion(CORE.startRun({ mode, land: 'pf', stage: 1 }), CORE.makeRng(3), CTX);
@@ -671,17 +672,17 @@ function device(c, { old = false, storage = STORE.memoryStorage() } = {}) {
 }
 
 test('クラウド: 神の記録がもう1台へ届く。前の版の窓は「新しい版」で止まり、クラウドの kami を消せない', { skip }, async () => {
-  assert.equal(SYNC.SHAPE, 5);
+  assert.equal(SYNC.SHAPE, 6);
   const c = makeCloud(), a = await device(c).boot();
   a.put(...toKami(), end({ stars: 3 })); await c.pass(5000);
-  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers.kami], ['ok', 5, a.kami()]);
+  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers.kami], ['ok', 6, a.kami()]);
   const b = await device(c).boot();
   assert.deepEqual([b.kind(), b.kami(), b.store.get().xp], ['ok', a.kami(), a.store.get().xp]);
   assert.deepEqual(saved(b.storage, V2).tiers.kami, a.kami());
   const want = viaJson(a.kami()), old = await a.again({ old: true }).boot();
   assert.equal(old.kind(), 'newer');
   old.put(end({ mode: 'oni', stage: 3 })); await c.pass(5000); old.sync.flush(); await c.pass(5000);
-  assert.deepEqual([c.cur.shape, c.state().tiers.kami], [5, want]);
+  assert.deepEqual([c.cur.shape, c.state().tiers.kami], [6, want]);
   // もう一度、今の版で開くと、前の版で遊んだ分と kami の両方がそろう
   const back = await a.again().boot(); await c.pass(5000);
   assert.deepEqual([back.kind(), back.kami(), c.state().tiers.kami, c.state().tiers.oni.pf.stages[3].clears], ['ok', want, want, 1]);
@@ -707,14 +708,14 @@ async function carried(more = [gain()]) {
   return { c, a: old.again(), kami: kami.kami };
 }
 
-test('クラウド: まだ shape 1 の時に聞かずに取り込んでも、手元の kami は残り、そのまま今の番号（shape 5）で送られる', { skip }, async () => {
+test('クラウド: まだ shape 1 の時に聞かずに取り込んでも、手元の kami は残り、そのまま今の番号（shape 6）で送られる', { skip }, async () => {
   const { c, a, kami } = await carried(), before2 = c.shapes.length;
   assert.deepEqual([a.kami(), 'kami' in c.state().tiers], [kami, false]);
   await a.boot();
   assert.deepEqual([a.adopts, a.kami(), a.store.get().xp], [['boot'], kami, c.state().xp]);
   assert.equal(a.kind(), 'wait', '載せた分は、まだ送っていない');
   await c.pass(5000);
-  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers.kami, c.shapes.length - before2], ['ok', 5, kami, 1]);
+  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers.kami, c.shapes.length - before2], ['ok', 6, kami, 1]);
   await c.pass(60000); await a.sync.syncNow();
   assert.deepEqual([a.kind(), c.shapes.length - before2, saved(a.storage, V2).tiers.kami], ['ok', 1, kami], '送るのは1回だけ');
 });
