@@ -1250,7 +1250,7 @@
       const most = Math.max(...Array.from({ length: 12 }, (_, i) => CORE.genOniQuestion(stage, CORE.makeRng(100 * stage + i), { recent: [] }).n));
       return `れい  ${most}。${NO_HINT_ART}`;
     }
-    if (tierOf(tier).make) return KAMI.kamiStage(stage, tier).line;
+    if (tierOf(tier).make) return KAMI.kamiStage(stage, CORE.makeName(tier)).line;
     return `${stageLine(land, Math.max(...ds))}${land === 'pf' ? `。${NO_HINT_ART}` : ''}`;
   }
   function tierRule(tier, { total, needFirst, maxShown, shields, lives, binds }) {
@@ -1307,8 +1307,8 @@
   const keepSum = text => text.replace(/ ＝ /g, '\u00a0＝\u00a0');   // 「12 ＝ 2×2×3」を、＝ の前後で折らない
   // 式の1行。「(2＋1)」と1つの数は途中で折らず、かっこに続く × の前で折れるようにする
   const sumLine = text => keepSum(text).split(/(\([^()]*\)|\d+)/).map((t, i, list) => (i % 2 ? h('span', { class: 'adv-keep' }, t) : t ? [i && t[0] === '×' && list[i - 1][0] === '(' ? h('wbr') : null, rt(t)] : null));
-  const cubeIn = (tier, stage) => Boolean((KAMI.MAKE_RULES[tier][stage].forms.square || {}).cube);   // 立方数も出る間か
-  const nearIn = (tier, stage) => Object.values(KAMI.MAKE_RULES[tier][stage].forms.fermat || {}).some(range => range.near);   // 二乗の差が、いちばん近い平方数では当たらない事もある間か
+  const cubeIn = (tier, stage) => Boolean((KAMI.MAKE_RULES[CORE.makeName(tier)][stage].forms.square || {}).cube);   // 立方数も出る間か
+  const nearIn = (tier, stage) => Object.values(KAMI.MAKE_RULES[CORE.makeName(tier)][stage].forms.fermat || {}).some(range => range.near);   // 二乗の差が、いちばん近い平方数では当たらない事もある間か
   // 書の1枚。文は部品の kamiBook の物。more は下に足す行（手の説明など）
   function bookPage(kind, cube, more, near) {
     return h('div', { class: 'adv-book' },
@@ -1317,7 +1317,7 @@
   }
   // 始める前の窓の中身を、書と入れ替える。閉じると（「もどる」・Esc・窓の外）、元の中身に戻る
   function openBook(box, tier, stage, opener) {
-    const { kinds } = KAMI.kamiStage(stage, tier), sheet = [...box.childNodes];
+    const { kinds } = KAMI.kamiStage(stage, CORE.makeName(tier)), sheet = [...box.childNodes];
     const show = (title, ...nodes) => {
       const head = h('h2', { id: 'adv-dialog-title', tabindex: -1 }, rt(title));
       box.replaceChildren(head, ...nodes);
@@ -1359,7 +1359,7 @@
   function tierSheet(tier, land, stage) {
     const locked = stage > STATE.tierOpen(state(), tier, land), mine = STATE.tierStage(state(), tier, land, stage);
     const rule = CORE.stageRule({ mode: tier, land, stage, level: summary().level });
-    const room = tierOf(tier).make ? KAMI.kamiStage(stage, tier).name : '', limits = room && rule.binds ? makeLines(rule.binds, (({ kinds }) => kinds.length > 1 && kinds.includes('fermat'))(KAMI.kamiStage(stage, tier))) : [];
+    const room = tierOf(tier).make ? KAMI.kamiStage(stage, CORE.makeName(tier)).name : '', limits = room && rule.binds ? makeLines(rule.binds, (({ kinds }) => kinds.length > 1 && kinds.includes('fermat'))(KAMI.kamiStage(stage, CORE.makeName(tier)))) : [];
     return openDialog(`adv-dialog--stage adv-dialog--${tier}`, (close, box) => {
       if (room) bookBack(box);
       if (rule.binds && !locked) moreBelow(box);

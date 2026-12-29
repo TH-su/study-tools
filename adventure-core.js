@@ -62,6 +62,7 @@
 //   towerStartFloor(r) → ちからに合う階（r は4つの国のちからの平均）。state が、塔が開いた時と回が終わるたびに、ここまで引き上げる
 //   MODE_TABLE → 国の地図の遊び方の表 {遊び方: {base, lands, lives, make, needsKami, lap, record, zukan}}（凍結。意味は表の上）。遊べる国・いのちで戦うか・記録に入れるか などの持ち主は、ここだけ（state と画面も読む）
 //     lapPlain・lapOni・lapKami・lapZkami は、記録の置き場だけがあって、まだ遊べない（lands が空。stageRule は null、startRun は投げる）
+//   makeName(mode) → 神の部品（adventure-kami.js の kamiStage・MAKE_RULES など）へ渡す遊び方の名前。裏は元の遊び方の名前、ほかは そのまま。画面もこれを通す
 //   遊び方ごとの決まり（問題の数・クリアの線・段・いのち・まもり・おまけ・★）は、中の表 PLANS に1つにまとめてある。鬼の数の種類と いのちは ONI_RULES
 //     裏（MODE_TABLE に base がある遊び方）は PLANS に無い。元の遊び方の決まりに、表 LAP_RULES の裏の決まりを重ねて作る（lapPlan）。今 LAP_RULES にあるのは、元がハードの裏（lap2）だけ
 //   mode 'ura' はハード（4つの国・stage 1〜8）、'oni' は鬼ハード（land は 'pf' だけ・stage 1〜8）。ふつうの 'stage' とは別の遊び方で、記録も別（state の tiers）
@@ -867,6 +868,8 @@
   });
   const STAGE_MODES = Object.keys(MODE_TABLE);
   const modeOf = mode => (Object.prototype.hasOwnProperty.call(MODE_TABLE, mode) ? MODE_TABLE[mode] : null);   // 表に無い遊び方は null
+  // 「つくる」問題の表（MAKE_TIERS と adventure-kami.js）を引く時の名前。裏は、元の遊び方の名前。表に無い遊び方は そのまま。遊び方の名前を、じかに渡さない
+  const makeName = mode => (modeOf(mode) || {}).base || mode;
 
   // ハード（mode は 'ura'）。問題の数は、ふつうと同じ
   const URA_DS = [null, [5], [6], [7], [8], [9], [10], [11], [10, 11, 12]];
@@ -942,7 +945,7 @@
   const isStageNo = stage => Number.isInteger(stage) && stage >= 1 && stage <= STAGES;
   // 「つくる」問題の遊び方の決まり。段のちがいは MAKE_TIERS と、adventure-kami.js の表だけ
   function makePlan({ mode, stage }) {
-    const { questions, lives } = (isStageNo(stage) && kamiPart().kamiStage(stage, mode)) || {}, boss = stage === BOSS_STAGE, { bonusMul, binds } = MAKE_TIERS[mode];
+    const { questions, lives } = (isStageNo(stage) && kamiPart().kamiStage(stage, makeName(mode))) || {}, boss = stage === BOSS_STAGE, { bonusMul, binds } = MAKE_TIERS[makeName(mode)];
     return !questions ? {} : {
       total: questions, maxShown: 0, ds: [MAX_D], boss, lives, bonus: clearBonus({ d: MAX_D, boss }) * ONI_BONUS_MUL * bonusMul,
       stars: lifeStars, plainArt: true, binds
@@ -1071,7 +1074,7 @@
     const recent = ((ctx && ctx.recent) || []).concat(run.results.map(r => questionKey(r.q)));
     const more = Object.assign({}, ctx, { recent });
     if (run.mode === 'oni') return genOniQuestion(run.stage, rng, more);
-    if (isMake(run.mode)) return kamiPart().kamiQuestion(run.stage, rng, { recent, past: run.results.map(r => r.q), tier: run.mode, binds: planOf(run).binds });
+    if (isMake(run.mode)) return kamiPart().kamiQuestion(run.stage, rng, { recent, past: run.results.map(r => r.q), tier: makeName(run.mode), binds: planOf(run).binds });
     const [land, d] = nextLandAndD(run, rng, ctx), { plainArt, binds } = planOf(run);
     return Object.assign({}, binds.blind ? genRepeatQuestion(modeOf(run.mode).base, run.stage, d, rng, more) : genQuestion(land, d, rng, more), land === 'pf' && plainArt ? { hints: false } : null, binds);
   }
@@ -1160,7 +1163,7 @@
   }
 
   const api = {
-    LANDS, PRIMES, NUMBER_RULES, MISS_LIMIT, TITLES, COMPANION_LEVELS, PERKS, UNLOCK_LEVEL, RATING_START, CHEST_BONUS, RULES, LAND_NAMES, MODE_TABLE,
+    LANDS, PRIMES, NUMBER_RULES, MISS_LIMIT, TITLES, COMPANION_LEVELS, PERKS, UNLOCK_LEVEL, RATING_START, CHEST_BONUS, RULES, LAND_NAMES, MODE_TABLE, makeName,
     makeRng, isPrime, smallestFactor, pfKeysFor,
     genQuestion, genOniQuestion, questionKey, questionRef, questionFromRef,
     pfStart, pfAct, LAST_PRIME_HINT, pfSolution, checkNumber, dlWeight, firstMeet,

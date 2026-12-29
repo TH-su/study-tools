@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const CORE = require('../adventure-core.js');
+const KAMI = require('../adventure-kami.js');
 const KOTOWAZA = require('../kotowaza-data.js');
 const { before, skip } = require('./before-overlay.js');
 
@@ -80,4 +81,29 @@ test('つなぎ: 遊び方ごとの決まりの表（core の PLANS）に、裏�
   const names = [...plans[1].matchAll(/(?:^ {4}|, )(\w+)(?:\(|:)/gm)].map(m => m[1]);
   assert.ok(['stage', 'ura', 'oni', 'kami', 'zkami'].every(mode => names.includes(mode)), names.join());
   assert.deepEqual(LAPS.filter(mode => new RegExp(`\\b${mode}\\b`).test(plans[1])), []);
+});
+test('つなぎ: 神の部品へ渡す名前（makeName）は、裏なら元の遊び方。「つくる」問題の遊び方の全部で、部品の表に行がある', () => {
+  assert.deepEqual(MODES.map(CORE.makeName), ['stage', 'ura', 'oni', 'kami', 'zkami', 'ura', 'stage', 'oni', 'kami', 'zkami']);
+  for (const mode of ['tower', 'review', 'constructor', '__proto__', '', undefined]) assert.equal(CORE.makeName(mode), mode);
+  const tiers = read('adventure-core.js').match(/const MAKE_TIERS = (\{[\s\S]*?\n  \});/);
+  assert.ok(tiers, 'adventure-core.js の MAKE_TIERS の書き方が変わった');
+  const rows = Object.keys(new Function(`return ${tiers[1]};`)()), making = MODES.filter(mode => CORE.MODE_TABLE[mode].needsKami);
+  assert.deepEqual(making, ['kami', 'zkami', 'lapKami', 'lapZkami']);
+  for (const mode of making) {
+    const name = CORE.makeName(mode);
+    assert.ok(rows.includes(name) && Object.keys(KAMI.MAKE_RULES).includes(name), mode);
+    for (const stage of STAGES) assert.ok(KAMI.kamiStage(stage, name).questions > 0, `${mode} ${stage}面`);
+  }
+});
+// 「つくる」形の裏は、まだ遊べないので画面では通せない。じかに渡す所が1つでも増えたら、ここで落ちる
+test('つなぎ: 神の部品と MAKE_TIERS へ、遊び方の名前をじかに渡している所が無い（全部 makeName を通す）', () => {
+  const USES = [/kamiStage\([\w.]+, ([\w.(]+)/g, /MAKE_RULES\[([^\]]*)/g, /MAKE_TIERS\[([^\]]*)/g, /kamiQuestion\([^;]*?\btier: ([^,}]*)/g];
+  const found = ['core', 'app', 'play', 'extra', 'state', 'speed-ui'].flatMap(name => {
+    const code = read(`adventure-${name}.js`).split('\n').filter(line => !/^\s*\/\//.test(line)).join('\n');
+    // 遊び方の名前を渡していない呼び方（段を省いた kamiStage・tier の無い kamiQuestion）も、神の表に固まるので数える
+    const bare = [...code.matchAll(/kamiStage\([\w.]+\)|kamiQuestion\((?![^;]*\btier:)[^;]*/g)].map(m => [name, m[0]]);
+    return [...USES.flatMap(re => [...code.matchAll(re)].map(m => [name, m[1]])), ...bare];
+  });
+  assert.deepEqual(found.filter(([, given]) => !/^(CORE\.|C\.)?makeName\(/.test(given)), []);
+  assert.deepEqual(['core', 'app', 'play'].map(name => found.filter(([at]) => at === name).length), [3, 6, 2], '数え方が、呼ぶ所の全部に当たっている');
 });
