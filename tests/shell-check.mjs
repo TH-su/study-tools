@@ -1116,7 +1116,13 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     check('切り替え: 開く条件の1行', (await wordsOf(p, '.adv-tiers-lock')).includes(`ステージ${STATE.URA_OPEN_AT - 1}を クリアすると ハードが ひらくよ`), await wordsOf(p, '.adv-tiers-lock'));
     await pick(p, '鬼ハード');
     check('切り替え: 閉じている物は押しても変わらず、条件を言う', await tierOf(p) === 'stage' && (await wordsOf(p, '.adv-toast')).includes(`ハードの ステージ${STATE.ONI_OPEN_AT}`), await wordsOf(p, '.adv-toast'));
+    const tapped = async name => { await pick(p, name); return (await p.page.locator('.adv-toast').last().innerText()).trim(); };
+    const said = [await tapped('鬼ハード')];
+    await p.page.locator('.adv-tier[data-tier="ura"]').click({ force: true });
+    said.push((await p.page.locator('.adv-toast').last().innerText()).trim());
     await openMap(p, 'mul');
+    said.push(await tapped('ハード'));
+    check('切り替え: 鍵を押した時の文は、どの国の話かまで言う', said.join() === '鬼ハードは ハードの ステージ2を クリアすると ひらくよ,ハードは 素因数の森の ステージ2を クリアすると ひらくよ,ハードは かけ算の峠の ステージ2を クリアすると ひらくよ', said);
     check('切り替え: 森のほかの国は3つ', await p.page.locator('.adv-tier').count() === 3);
     await p.page.evaluate(() => window.ADV_APP.go('home'));
     check('ホーム: 開いていない時は ハードの★を出さない', await p.page.locator('.adv-land-tiers').count() === 0);
@@ -1201,16 +1207,17 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     const p = await open('#demo=home-rich', { reduced: true });
     const said = await p.page.evaluate(async () => {
       const list = [{ what: 'ura', land: 'dl' }, { what: 'uraStage', land: 'pf', stage: 8 }, { what: 'oni', land: 'pf' }, { what: 'oniStage', land: 'pf', stage: 3 }, { what: 'speedOni', rival: 2 }, { what: 'speedKami', rival: 2 }, { what: 'speedZettai', rival: 2 }].map(r => ({ type: 'unlock', ...r }));
-      const out = [];
+      const out = [], big = [];
       for (const r of list) {
         const end = window.ADV_APP.celebrate([r]);
         await new Promise(f => setTimeout(f, 200));
+        big.push(document.querySelectorAll('.adv-cel--big').length);
         out.push([...document.querySelectorAll('.adv-cel')].map(x => x.getAttribute('aria-label')).join());
         window.ADV_APP.go('home');
         await end;
       }
-      return out;
-    });
+      return { out, big };
+    }).then(r => { check('ハードの知らせ: 大きい札は、鬼ハードと 対戦の神・絶対神', r.big.join() === '0,0,1,0,0,1,1', r.big); return r.out; });
     const want = ['分配の塔の ハードが ひらいたよ', 'ハード ボスが ひらいたよ', '鬼ハード', '鬼ハード ステージ3が ひらいたよ', '「鬼」が ひらいたよ', '「神」」が ひらいたよ', '「絶対神」」が ひらいたよ'];
     check('ハードの知らせ: 7つとも出る', want.every((w, i) => said[i].includes(w)) && !/undefined/.test(said.join()), said);
     check('ハードの知らせ: エラー0', p.log.errors.length === 0, p.log.errors);
