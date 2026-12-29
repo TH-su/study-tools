@@ -122,6 +122,11 @@ test('表: ちからだめしで ステージ3へ飛びこえた国でも、ク�
 });
 
 /* ---------- 神の部品（adventure-kami.js）が読めない時 ---------- */
+test('神の部品が要る遊び方のうち、いま遊べる物の全部に、部品が読めない回の知らせに使う名前がある（画面の MAKE_NAMES）', () => {
+  const names = read('adventure-app.js').match(/MAKE_NAMES = Object\.freeze\((\{[^}]*\})\)/);
+  assert.ok(names, 'adventure-app.js の MAKE_NAMES の書き方が変わった');
+  assert.deepEqual(Object.keys(new Function(`return ${names[1]};`)()), Object.keys(CORE.MODE_TABLE).filter(mode => CORE.MODE_TABLE[mode].needsKami && CORE.MODE_TABLE[mode].lands.length));
+});
 // Node の require では いつも部品があるので、window だけの場所で、部品を読ませずに見る
 const page = (...files) => { const box = vm.createContext({ window: {} }); for (const f of files) vm.runInContext(read(f), box); return box.window; };
 test('神の部品が無い時: 1回の いちばん多い問題数は、落ちずに今と同じ 12 と 10。森の神は部品の名前つきで始められず、ほかの遊び方は始まる', () => {

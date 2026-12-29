@@ -35,6 +35,8 @@
   const MODES = [...Object.keys(A.tiers), 'trial', 'tower', 'review', 'chest'];   // 神ハードの部品が読めない回は、A.tiers に神ハードが無い
   const isTier = mode => mode !== 'stage' && Boolean(A.tierOf(mode));   // ハード・鬼ハード・神ハード・裏モード。名前は A.tiers、遊び方ごとの違いは A.tierOf
   const isMake = mode => isTier(mode) && Boolean(A.tierOf(mode).make);   // 「つくる」問題の遊び方（神ハード）
+  // 登場と結果の見せ方: 'make'（つくる）・'lives'（いのちで戦う）・'hard'（いっぱつの数で決まる、ふつうの ほか）。地図の遊び方でない物と ふつうは、mode のまま
+  const styleOf = mode => (!isTier(mode) ? mode : isMake(mode) ? 'make' : A.tierOf(mode).lives ? 'lives' : 'hard');
   const { BOSS_STAGE, REVIEW_QUESTIONS } = C.RULES, { stageName } = A;
   const DIGITS_MAX = 7;
   const PF_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'q', 'w', 'e', 'r', 't'];
@@ -1130,8 +1132,8 @@
     function entranceWords() {
       const { total, needFirst, shields, lives } = C.runSummary(run), stage = stageName(params.stage);
       if (guard) return { kicker: `むげんの塔 ${params.floor}階`, name: '塔の 番人', line: `${total}問中 ${needFirst}問 いっぱつで とおれる` };
-      if (mode === 'oni') return { kicker: `鬼ハード ${stage}`, name: '鬼', line: `いのちは ${lives}こ。${total}問 ぜんぶ ときぬけ！` };
       if (isMake(mode)) return { kicker: `${A.tiers[mode]} ${stage}`, name: K.kamiStage(params.stage, mode).name, line: `いのちは ${lives}こ。${total}問 ぜんぶ つくりきれ！` };
+      if (styleOf(mode) === 'lives') return { kicker: `${A.tiers[mode]} ${stage}`, name: A.tierOf(mode).who, line: `いのちは ${lives}こ。${total}問 ぜんぶ ときぬけ！` };
       const boss = `まもりは ${shields}まい。${total}問中 ${needFirst}問 いっぱつで かてる`;
       if (isTier(mode)) return { kicker: `${landName(run.land)} ${A.tiers[mode]}`, name: isBoss(run) ? chiefName() : stage, line: isBoss(run) ? boss : `${total}問中 ${needFirst}問 いっぱつで クリア`, bind: newBind() };
       return { kicker: `${landName(run.land)}の ボス`, name: chiefName(), line: boss };
@@ -1173,7 +1175,7 @@
         burstAt(comer, 'shards', { count: 30, power: 1.6 });
         move(box2, QUAKE, { duration: 420, fill: 'none' });
       });
-      if (mode === 'oni') roar(box2, comer, rule, () => over);
+      if (styleOf(mode) === 'lives') roar(box2, comer, rule, () => over);
       if (isMake(mode)) halo(box2, comer, () => over);
       if (isTier(mode) && !withLives) A.after(1450, () => { if (!over) { A.sfx('kira'); burstAt(band, 'star', { count: 26, power: 1.5 }); } });
       A.after(bind ? 5200 : 3400, finish);   // しばりの1行を読む分、長く見せる
@@ -1240,10 +1242,10 @@
         if (binds && binds.once) return ['もうすこし！', `${sum.maxShown ? `まちがえて いいのは ${sum.maxShown}問まで` : '1問も まちがえなければ クリア'}。もういちど いこう！`];
         return ['もうすこし！', first > 0 ? `あと いっぱつ ${first}こで クリア！${shown ? ' とき方を 見ずに いこう' : ''}` : 'いっぱつは たりたよ！ とき方を 見ずに とけたら クリア'];
       },
-      oni: () => {
-        const left = sum.toGo.questions;
-        if (sum.cleared) return [boss ? '鬼に かった！！' : `鬼ハード ${name} クリア！`, sum.stars === 3 ? 'おてつき 0！ 鬼も びっくり！' : `いのちを ${sum.livesLeft}こ のこして ときぬいた！ すごい！`];
-        return [`あと ${left}問だった！`, left === sum.total ? 'ここからが しょうぶ。もういちど いこう！' : `${sum.total}問中 ${sum.total - left}問 ときぬいたよ。鬼も ドキドキしていたよ`];
+      lives: () => {
+        const left = sum.toGo.questions, { who } = A.tierOf(mode);
+        if (sum.cleared) return [boss ? `${who}に かった！！` : `${A.tiers[mode]} ${name} クリア！`, sum.stars === 3 ? `おてつき 0！ ${who}も びっくり！` : `いのちを ${sum.livesLeft}こ のこして ときぬいた！ すごい！`];
+        return [`あと ${left}問だった！`, left === sum.total ? 'ここからが しょうぶ。もういちど いこう！' : `${sum.total}問中 ${sum.total - left}問 ときぬいたよ。${who}も ドキドキしていたよ`];
       },
       make: () => {
         const left = sum.toGo.questions, { who } = A.tierOf(mode);
@@ -1262,7 +1264,7 @@
         sum.cleared ? `${sum.total === 1 ? 'まよった 問題を' : `${sum.total}問とも`} いっぱつで といたね` : sum.answered > sum.shownCount ? `まよった 問題を ${sum.answered - sum.shownCount}問、自分の 力で といたね` : 'とき方を もういちど 見たね。つぎは きっと できるよ'],
       chest: () => (sum.cleared ? ['たからばこが ひらいた！', 'むずかしい 問題を よく といたね'] : ['むずかしい 問題に ちょうせんしたね', 'とき方が 1つ わかったよ'])
     };
-    return words[isMake(mode) ? 'make' : isTier(mode) && !A.tierOf(mode).lives ? 'hard' : mode]();
+    return words[styleOf(mode)]();
   }
   // 行き先。先頭が主ボタン
   function exits(mode, params, sum) {
@@ -1561,7 +1563,7 @@
       end = 1700;
     } else if (sum.cleared && !stairs) {
       at(end + 80, () => burstAt(hero, 'confetti', { count: sum.stars === 3 ? 110 : 60 }));
-      if (crown) end = crown.play(end + 200); else if (tier) end = bigParty(root, beaten, end, mode === 'oni');
+      if (crown) end = crown.play(end + 200); else if (tier) end = bigParty(root, beaten, end, styleOf(mode) === 'lives');
     }
     at(end + (xp ? xp.start(end) : 0), celebrate);
   }

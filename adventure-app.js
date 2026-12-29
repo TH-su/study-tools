@@ -158,6 +158,7 @@
   const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
   // 遊べる国・いのちで戦うか・「つくる」問題かを、core の表から写す。足すのは今ある行だけ（表にあっても、まだ遊べない遊び方や部品の無い遊び方の行は作らない）
   if (CORE) for (const mode of Object.keys(TIER_TABLE)) { const { lands, lives, make } = CORE.MODE_TABLE[mode]; Object.assign(TIER_TABLE[mode], { lands, lives, make }); }
+  const modeOf = mode => (own(CORE.MODE_TABLE, mode) ? CORE.MODE_TABLE[mode] : {});   // core の表の行（無ければ空）。画面の行と違い、部品が読めない回でも同じ
   const TIERS = Object.freeze(Object.fromEntries(Object.entries(TIER_TABLE).map(([mode, t]) => [mode, t.name])));
   // しばり（core の binds。問題 q の印も同じ名前）を、子どもの言葉で。無い物は出さない
   // brief は、始める前の窓の短い形（下のボタンに かくれる行をへらす）
@@ -2007,7 +2008,8 @@
         r.ticketUsed ? `お休み券を ${r.ticketUsed}まい つかったよ` : '', r.ticketGained ? 'お休み券を 1まい もらったよ' : ''].filter(Boolean).join('・')
     })
   };
-  const isBig = r => ['levelup', 'evolve'].includes(r.type) || (r.type === 'unlock' && ['speed', 'trial', 'tower', 'solo', 'oni', ...Object.keys(MAKE_NAMES), 'speedKami', 'speedZettai'].includes(r.what));
+  // いのちで戦う遊び方（鬼・神・絶対神）が開いた知らせは、大きい札
+  const isBig = r => ['levelup', 'evolve'].includes(r.type) || (r.type === 'unlock' && (['speed', 'trial', 'tower', 'solo', 'speedKami', 'speedZettai'].includes(r.what) || Boolean(modeOf(r.what).lives)));
   const MOST_CARDS = 3;
 
   // 札を1枚見せて、「つぎへ」か「とばす」まで待つ
@@ -2106,7 +2108,7 @@
       if (await present(BIG[cards[i].type](cards[i]), i < cards.length - 1) === 'skip') return;
     }
   }
-  const makeTold = what => Object.keys(MAKE_NAMES).find(tier => what === tier || what === `${tier}Stage`);   // 「つくる」問題の遊び方の知らせなら、その遊び方
+  const makeTold = what => Object.keys(CORE.MODE_TABLE).find(tier => modeOf(tier).needsKami && (what === tier || what === `${tier}Stage`));   // 神ハードの部品が要る遊び方の知らせなら、その遊び方
   // 神ハードの部品が読めない回は、地図にボタンが無いので「ひらいたよ」も出さない（次に読めた時は、ボタンの「あたらしい」で分かる）
   const canShow = r => r.type !== 'unlock' || !makeTold(r.what) || Boolean(tierOf(makeTold(r.what)));
   function celebrate(rewards) {
