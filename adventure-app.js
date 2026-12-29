@@ -173,7 +173,7 @@
   // 「つくる」問題の しばり（絶対神ハード）を、始める前の窓の言葉で。無い物は出さない。hinted は、二乗の差が ほかの種類に まざる面（二乗の差だけの面は、面の一言が言う）
   const MAKE_BLIND = 'つくった 数は、「できた！」を おすまで 見えないよ';
   const makeLines = ({ blind, nobook }, hinted) => [
-    blind ? MAKE_BLIND : null, blind ? `まちがえても、おしいかどうかは ひみつ${hinted ? '。ヒントも 出ないよ' : ''}` : null, nobook ? 'ひでんの書は、いまだけ よめるよ' : null
+    blind ? MAKE_BLIND : null, blind ? `まちがえても、おしいかどうかは ひみつ${hinted ? '。ヒントも 出ないよ' : ''}` : null, nobook ? 'ひでんの書は、はじめる まえだけ よめるよ' : null
   ].filter(Boolean);
   // 裏の森は、同じ素数の2度目を 0.3秒の間 受け取らない（音も出ない）。それを先に言う（BRIEF は、始める前の窓の短い形。下のボタンに かくれる行をへらす）
   const PACE_LINE = 'おなじ 素数を つづけて おすときは、すこし まを あけてね', PACE_BRIEF = 'おなじ 素数は まを あけて おそう';

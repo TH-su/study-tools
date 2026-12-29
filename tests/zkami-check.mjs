@@ -203,7 +203,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
       const rule = KAMI.kamiStage(stage, 'zkami'), name = `窓${stage}`;
       await p.page.locator(`.adv-square[data-stage="${stage}"] button`).click();
       const words = flat(await p.page.locator('dialog').evaluate(e => { const c = e.cloneNode(true); c.querySelectorAll('rt').forEach(r => r.remove()); return c.textContent; }));
-      check(`${name}: 間の名前・問題数・いのち・見えない・おしい・書`, [rule.name, rule.line, `${rule.questions}問`, `いのちは${rule.lives}こ`, '「できた！」をおすまで見えないよ', 'おしいかどうかはひみつ', 'ひでんの書は、いまだけよめるよ'].every(t => words.includes(flat(t))), words);
+      check(`${name}: 間の名前・問題数・いのち・見えない・おしい・書`, [rule.name, rule.line, `${rule.questions}問`, `いのちは${rule.lives}こ`, '「できた！」をおすまで見えないよ', 'おしいかどうかはひみつ', 'ひでんの書は、はじめるまえだけよめるよ'].every(t => words.includes(flat(t))), words);
       await checkPage(p, name);
       await press(p, 'ひでんの書を よむ');
       const list = p.page.locator('.adv-book-list button');
