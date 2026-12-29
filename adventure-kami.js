@@ -33,7 +33,7 @@
 // kamiAnswer(q, built?) → 文字          答えの行。答えが1つでない物は、built が正解ならそれ、でなければ例の1つ。結果の1問（run.results）は built（小さい順）を持つ
 // kamiSolution(q) → [行…]               解き方の行（q.explain）
 // kamiKey(q) → 文字列                   同じ問題かどうかの印（core の questionKey も、これを返す）
-// kamiBook(kind, cube?) → { kind, title, lines:[行…], examples:[問題の印…] }   ひでんの書の1枚。examples は、行に載せた例の印（出題しない問題）。cube が true なら、立方数の行も入れる。問題からは kamiBook(q.kind, q.form === 'cube')
+// kamiBook(kind, cube?, near?) → { kind, title, lines:[行…], examples:[問題の印…] }   ひでんの書の1枚。examples は、行に載せた例の印（出題しない問題）。cube が true なら、立方数の行も入れる。near が true なら、1回目の平方数で当たらない時の行も入れる（表の fermat に near がある間）。問題からは kamiBook(q.kind, q.form === 'cube')
 // KAMI_MAX_CARDS ／ KAMI_MAX_VALUE      札の数とかけ算の値の上限 ／ KAMI_HOW 手の説明の1行
 (function (root) {
   'use strict';
@@ -445,11 +445,14 @@
         '分け方を ぜんぶ ためして くらべる。2 と 3 で 約数が 16こ なら、8×2 は 2 が 7こ、3 が 1こ で 384。4×4 は 2 が 3こ、3 が 3こ で 216。小さいのは 216']
     },
     pair: { title: 'ふたつの素数の ひでん', examples: [], lines: ['2 より 大きい ぐう数は、2つの素数の たし算で 書けると いわれている（ゴールドバッハの よそう）', '280年いじょう、まだ だれも しょうめい できていない', 'かけた数を 大きく したい時は、まん中に 近い 2つ。小さく したい時は、はなれた 2つ'] },
-    fermat: { title: '二乗の差の ひでん', examples: [{ n: 8633 }], lines: ['(a＋b)×(a−b) ＝ a×a − b×b', '8633 を 見たら、少し 大きい 平方数を さがす。93×93 ＝ 8649', '8649 − 8633 ＝ 16 ＝ 4×4', 'だから 8633 ＝ (93−4)×(93＋4) ＝ 89×97'] }
+    fermat: {
+      title: '二乗の差の ひでん', examples: [{ n: 8633 }], lines: ['(a＋b)×(a−b) ＝ a×a − b×b', '8633 を 見たら、少し 大きい 平方数を さがす。93×93 ＝ 8649', '8649 − 8633 ＝ 16 ＝ 4×4', 'だから 8633 ＝ (93−4)×(93＋4) ＝ 89×97'],
+      near: ['ひいた 答えが 平方数に ならない時は、つぎの 数の 平方数で もういちど ためす']
+    }
   };
-  function kamiBook(kind, cube) {
+  function kamiBook(kind, cube, near) {
     const book = own(BOOKS, kind);
-    return book ? { kind, title: book.title, lines: book.lines.concat((cube && book.cube) || []), examples: examplesOf(kind) } : null;
+    return book ? { kind, title: book.title, lines: book.lines.concat((cube && book.cube) || [], (near && book.near) || []), examples: examplesOf(kind) } : null;
   }
 
   const api = {

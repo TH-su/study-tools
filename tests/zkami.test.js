@@ -304,6 +304,15 @@ test('問題: 3つの素数の たし算は、どれも「3つとも同じ」で
   const onlySame = sums.filter(({ n, keys }) => !keys.some(a => keys.some(b => a !== b && keys.includes(n - a - b))));
   assert.deepEqual(onlySame.map(q => q.n), []);
 });
+test('書: 二乗の差は、いちばん近い平方数で当たらない問題が出る段だけ、「つぎの 数で もういちど」の行が足される。ほかの書は変わらない', () => {
+  const more = 'ひいた 答えが 平方数に ならない時は、つぎの 数の 平方数で もういちど ためす', isSquare = n => Number.isInteger(Math.sqrt(n));
+  assert.deepEqual([isSquare(74 * 74 - 5429), isSquare(75 * 75 - 5429)], [false, true], 'この行が要る問題の例');
+  assert.deepEqual(KAMI.kamiBook('fermat', false, true).lines, [...KAMI.kamiBook('fermat').lines, more]);
+  for (const kind of KAMI.KAMI_KINDS) {
+    assert.ok(!KAMI.kamiBook(kind, true).lines.includes(more), kind);
+    if (kind !== 'fermat') assert.deepEqual(KAMI.kamiBook(kind, true, true), KAMI.kamiBook(kind, true));
+  }
+});
 test('問題: 絶対神を先に出しても、神の問題の列は変わらない（問題の控えが混ざらない）', () => {
   const file = require.resolve('../adventure-kami.js'), was = require.cache[file];
   const load = () => { delete require.cache[file]; return require(file); };   // まだ何も出していない部品

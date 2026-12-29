@@ -38,7 +38,7 @@
 // paceLine                                     裏の森で、同じ素数を続けて押す時の間の事（文） ／ endLine 裏の森の終わり方（文）
 // bindLines(しばり, 1問も落とせないか, 短い形か) → 文の配列   しばり（core の stageRule の binds・問題 q の印）を子どもの言葉で言う
 // tierOf(mode) → 遊び方の決まり か null       その遊び方の空・相手の絵・いのちで戦うか など（TIER_TABLE の1行）。mode が国の地図の遊び方でない時は null
-// bookPage(kind, cube, more) → 要素         神ハードの「ひでんの書」の1枚。more は下に足す行の配列（無くてよい）。sumLine(文字) → 式の1行の中身（＝ の前後と、かっこの中・数の途中では折らない）
+// bookPage(kind, cube, more, near) → 要素         神ハードの「ひでんの書」の1枚。more は下に足す行の配列（無くてよい）。cube・near は kamiBook の物。sumLine(文字) → 式の1行の中身（＝ の前後と、かっこの中・数の途中では折らない）
 // showTier(mode)                               次に国の地図を開いた時に見せる遊び方。この端末にも覚える（tiers に無い名前は ふつう）
 // milestone(level) → 要素 か null              道しるべの1行（印と「つぎは レベルnで 〇〇」）。レベル99では null。言葉だけなら milestoneText(level)（無い時は ''）
 // leave(name, params) → Promise<bool>          「ホームへ」「やめる」のボタン用。guardLeave に聞いてから go する（離れなかった時は false）
@@ -1298,10 +1298,11 @@
   // 式の1行。「(2＋1)」と1つの数は途中で折らず、かっこに続く × の前で折れるようにする
   const sumLine = text => keepSum(text).split(/(\([^()]*\)|\d+)/).map((t, i, list) => (i % 2 ? h('span', { class: 'adv-keep' }, t) : t ? [i && t[0] === '×' && list[i - 1][0] === '(' ? h('wbr') : null, rt(t)] : null));
   const cubeIn = (tier, stage) => Boolean((KAMI.MAKE_RULES[tier][stage].forms.square || {}).cube);   // 立方数も出る間か
+  const nearIn = (tier, stage) => Object.values(KAMI.MAKE_RULES[tier][stage].forms.fermat || {}).some(range => range.near);   // 二乗の差が、いちばん近い平方数では当たらない事もある間か
   // 書の1枚。文は部品の kamiBook の物。more は下に足す行（手の説明など）
-  function bookPage(kind, cube, more) {
+  function bookPage(kind, cube, more, near) {
     return h('div', { class: 'adv-book' },
-      h('ol', { class: 'adv-book-lines' }, KAMI.kamiBook(kind, cube).lines.map(t => h('li', {}, sumLine(t)))),
+      h('ol', { class: 'adv-book-lines' }, KAMI.kamiBook(kind, cube, near).lines.map(t => h('li', {}, sumLine(t)))),
       more && more.length ? h('ul', { class: 'adv-book-more' }, more.map(t => h('li', {}, rt(t)))) : null);
   }
   // 始める前の窓の中身を、書と入れ替える。閉じると（「もどる」・Esc・窓の外）、元の中身に戻る
@@ -1326,7 +1327,7 @@
     };
     const page = (kind, leave) => {
       box.onBack = leave;
-      show(KAMI.kamiBook(kind).title, bookPage(kind, cubeIn(tier, stage)), acts('もどる', leave));
+      show(KAMI.kamiBook(kind).title, bookPage(kind, cubeIn(tier, stage), null, nearIn(tier, stage)), acts('もどる', leave));
     };
     if (kinds.length > 1) list(); else page(kinds[0], back);
   }

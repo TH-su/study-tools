@@ -215,6 +215,24 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await p.close();
   }
 
+  /* 二乗の差の書: 絶対神の窓からだけ、「つぎの 数で もういちど」の行が見える。神の窓からは、神の書のまま */
+  {
+    const p = await open('', { ...PHONE, reduced: true, storage: saved({ kami: 8, zkami: 8 }) }), { title } = KAMI.kamiBook('fermat');
+    for (const [tier, near] of [['kami', false], ['zkami', true]]) for (const stage of [6, 7, 8]) {
+      await p.page.evaluate(t => { window.ADV_APP.showTier(t); window.ADV_APP.go('map', { land: 'pf' }); }, tier);
+      await p.page.locator(`.adv-square[data-stage="${stage}"] button`).click();
+      await press(p, 'ひでんの書を よむ');
+      if (KAMI.kamiStage(stage, tier).kinds.length > 1) await press(p, title);
+      const lines = await p.page.locator('.adv-book-lines li').evaluateAll(list => list.map(e => { const c = e.cloneNode(true); c.querySelectorAll('rt').forEach(r => r.remove()); return c.textContent; }));
+      check(`二乗の差の書 ${tier} ${stage}`, lines.map(flat).join('|') === KAMI.kamiBook('fermat', false, near).lines.map(flat).join('|') && lines.length === (near ? 5 : 4), lines);
+      await checkPage(p, `二乗の差の書 ${tier} ${stage}`);
+      while (await p.page.getByRole('button', { name: 'もどる', exact: true }).count()) await press(p, 'もどる');
+      await press(p, 'とじる');
+    }
+    noError(p, '二乗の差の書');
+    await p.close();
+  }
+
   /* 見せない: どの間の どの種類でも。画面の文字・札の名前・読み上げ・文書のどこにも、つくった数が出ない */
   for (const [at, { stage, q }] of oneOfEach([1, 2, 3, 4, 5, 6, 7, 8])) {
     const p = await place(stage, q), sign = q.op === 'add' ? ' ＋ ' : ' × ', size = q.need || 4, answer = answerOf(q), name = `見せない ${at}`;
