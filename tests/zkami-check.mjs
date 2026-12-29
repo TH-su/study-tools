@@ -176,6 +176,8 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await p.page.reload();
     await toMap(p);
     check('読み直しても 絶対神の地図のまま', await p.page.locator('.adv-view[data-tier="zkami"]').count() === 1 && await p.page.locator('.adv-square button[data-state="open"]').count() === 1);
+    await p.page.evaluate(() => window.ADV_APP.startOver());
+    check('最初からにすると、印と覚えた遊び方が消える', await mark() === null && await p.page.evaluate(() => localStorage.getItem('advcfg_tier')) === null);
     noError(p, '開いた地図');
     await p.close();
   }
@@ -268,6 +270,8 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await press(p, 'はじめる');
     await waitPhase(p, 'ask');
     if (await p.page.locator('.adv-play-intro').count()) {
+      const cut = await p.page.locator('.adv-play-intro > p').evaluateAll(l => l.filter(e => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }).length);
+      check(`${name} 登場: 1行が画面の中`, cut === 0, cut);
       const intro = flat(await p.page.locator('.adv-play-intro').innerText());
       check(`${name} 登場: 題・間の名前・いのちと問題数`, intro.includes('ステージ1') && intro.includes('合体の間') && intro.includes(`いのちは${rule.lives}こ。${rule.questions}問ぜんぶつくりきれ！`), intro);
       await p.page.locator('.adv-play-intro').click({ force: true });
@@ -297,6 +301,24 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     check(`${name} ホーム: 国の行に★`, (await p.page.locator('.adv-land-tiers [data-tier="zkami"]').textContent()).endsWith('3'));
     await checkPage(p, `${name} ホーム`);
     noError(p, name);
+    await p.close();
+  }
+
+  /* 登場: どの間の名前も、狭い画面・大きい文字で、1行のまま画面の中に入る */
+  for (const [width, fontScale] of [[320, 1], [320, 2], [375, 2]]) {
+    const p = await open('', { width, height: 568, fontScale, storage: { ...saved({ zkami: 8 }), advcfg_tier: 'zkami' } });
+    for (let stage = 1; stage <= 8; stage++) {
+      await p.page.evaluate(n => { window.ADV_APP.session.clear(); window.ADV_APP.go('home'); window.ADV_APP.go('play', { mode: 'zkami', land: 'pf', stage: n }); }, stage);
+      await p.page.locator('.adv-play-intro').waitFor({ timeout: 8000 });
+      await p.page.waitForTimeout(1700);   // 帯が横から入り、1行が上がり終わるまで
+      const r = await p.page.locator('.adv-play-intro-band > *, .adv-play-intro > p').evaluateAll(l => l.map(e => {   // 包みの箱でなく、字そのものの位置
+        const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), all = [], base = [];
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) { const g = document.createRange(); g.selectNodeContents(n); const list = [...g.getClientRects()]; all.push(...list); if (!n.parentElement.closest('rt')) base.push(...list); }
+        return { left: Math.round(Math.min(...all.map(b => b.left))), right: Math.round(Math.max(...all.map(b => b.right))), spread: Math.round(Math.max(...base.map(b => b.top)) - Math.min(...base.map(b => b.top))) };
+      }));
+      check(`登場 ${stage}面 幅${width} 文字${fontScale}倍: 名前と1行が切れない`, r.length === 3 && r.every(x => x.left >= 0 && x.right <= width) && r[1].spread < 12, r);
+    }
+    noError(p, `登場 幅${width} 文字${fontScale}倍`);
     await p.close();
   }
 

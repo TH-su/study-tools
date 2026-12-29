@@ -229,9 +229,9 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-play-intro[data-tier="kami"] { background: radial-gradient(circle at 50% 40%, #fffbe6, #ffd95e 46%, #0b6b80 100%); color: #1b2440; }
 .adv-play-intro:is([data-tier="kami"], [data-tier="zkami"])::before, .adv-kami-rays { content: ""; position: absolute; z-index: -1; left: 50%; top: 42%; width: 220vmax; height: 220vmax; margin: -110vmax 0 0 -110vmax; border-radius: 50%; background: repeating-conic-gradient(rgba(255, 255, 255, .55) 0 9deg, transparent 9deg 20deg); animation: adv-kami-turn 60s linear infinite; }
 @keyframes adv-kami-turn { to { rotate: 1turn; } }
-/* 絶対神は、夜の空に うすい金の光 */
+/* 絶対神は、夜の空に うすい紫の光 */
 .adv-play-intro[data-tier="zkami"] { background: radial-gradient(circle at 50% 40%, #6a5fa8, #2b2f77 46%, #101830 100%); }
-.adv-play-intro[data-tier="zkami"]::before, [data-tier="zkami"] .adv-kami-rays { background: repeating-conic-gradient(rgba(255, 201, 60, .16) 0 9deg, transparent 9deg 20deg); }
+.adv-play-intro[data-tier="zkami"]::before, [data-tier="zkami"] .adv-kami-rays { background: repeating-conic-gradient(rgba(150, 138, 224, .3) 0 9deg, transparent 9deg 20deg); }
 /* 神の間を クリアした終わり方。輪の中に神、下の右に相棒 */
 .adv-play-finish .adv-play-scene[data-finale] { min-height: clamp(420px, 60vh, 640px); padding-top: 64px; }
 .adv-kami-finale { position: relative; z-index: 0; flex: none; display: grid; place-items: center; width: min(82vw, 40vh, 420px); aspect-ratio: 1; }
@@ -301,8 +301,10 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-play-intro[data-tier="oni"] { background: radial-gradient(circle at 50% 42%, #c1272d, #4a0f1c 62%, #1a0710); }
 .adv-play-intro[data-tier="lap2"] { background: linear-gradient(#1b2030, #3b445b 70%, #7c879f); }
 /* 裏は1行多いので、低い画面・大きい文字でも下が切れない大きさに止める */
-.adv-play-intro[data-tier="lap2"] > p { max-width: calc(100vw - 16px); font-size: min(100%, 6.4vw); }
+.adv-play-intro:is([data-tier="lap2"], [data-tier="zkami"]) > p { max-width: calc(100vw - 16px); font-size: min(100%, 6.4vw); }
 /* 帯の頭は、長い国の名前（ことわざの里 裏モード）が大きい文字でも入る大きさに止める。「森」と「裏」の ふりがなが つながらないよう、間をあける */
+.adv-play-intro[data-tier="zkami"] .adv-play-intro-band > span { font-size: min(1em, 6vw); }
+.adv-play-intro[data-tier="zkami"] .adv-play-intro-band > b { font-size: min(min(3.5rem, 13vw), 7.9vw); }   /* いちばん長い「真・ふたつの素数の間」が1行に入る大きさ */
 .adv-play-intro[data-tier="lap2"] .adv-play-intro-band > span { font-size: min(1em, 6.4vw); word-spacing: .5em; }
 .adv-play-intro[data-tier="lap2"] > .adv-play-intro-boss { width: min(78vw, 36vh, 460px); }
 .adv-play-intro[data-tier="lap2"] > .adv-play-intro-bind { width: fit-content; max-width: min(100vw - 32px, 32em); padding: 6px 16px 8px; border-radius: var(--adv-r); background: #1b2030; color: #ffffff; font-weight: 700; }
