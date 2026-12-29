@@ -75,7 +75,7 @@ test('記録: 形。足りない所は黙って埋め、合わない値は既定
   assert.equal('lap2' in s.tiers, false, 'ハードを遊んだだけでは、裏の項目はできない');
 });
 
-test('記録: 裏を遊んでいない間は、前の版と1文字も同じ記録・知らせ・指紋。神の記録の形も同じ。summary で増えるのは tiers.lap2 だけ', { skip }, () => {
+test('記録: 裏を遊んでいない間は、前の版と1文字も同じ記録・知らせ・指紋。神の記録の形も同じ。summary で増えるのは tiers.lap2（と、その後の版の tiers.zkami）だけ', { skip }, () => {
   const OLD = before('state'), deps = oldDeps(), rng = CORE.makeRng(20261229), pick = list => list[Math.floor(rng() * list.length)];
   const landOf = mode => (['oni', 'kami'].includes(mode) ? 'pf' : pick(LANDS));
   const make = [
@@ -87,11 +87,14 @@ test('記録: 裏を遊んでいない間は、前の版と1文字も同じ記�
   let a = OLD.newState(at(T0), 'x', deps), b = fresh();
   for (let i = 0; i < 500; i++) {
     const ev = pick(make)(), now = at(T0) + Math.floor(i / 40) * 86400000, x = OLD.applyEvent(a, ev, now, deps), y = STATE.applyEvent(b, ev, now, D);
-    assert.equal(JSON.stringify(y), JSON.stringify(x), JSON.stringify(ev));
+    // 後の版で増えた知らせは1つだけ: 神のクリアで「絶対神が ひらいた」。比べる時にだけ除き、出るべき時に出ている事をここで確かめる
+    const isNew = r => r.type === 'unlock' && r.what === 'zkami', opened = ev.mode === 'kami' && !STATE.tierOpen(b, 'zkami', 'pf') && STATE.tierOpen(y.state, 'zkami', 'pf') > 0;
+    assert.deepEqual(y.rewards.filter(isNew), opened ? [{ type: 'unlock', what: 'zkami', land: 'pf' }] : []);
+    assert.equal(JSON.stringify({ ...y, rewards: y.rewards.filter(r => !isNew(r)) }), JSON.stringify(x), JSON.stringify(ev));
     a = x.state; b = y.state;
     if (i % 25) continue;
     assert.equal(SYNC.fingerprint(b), before('sync').fingerprint(a, deps));
-    const now2 = STATE.summary(b, now, D), { lap2, ...tiers } = now2.tiers;
+    const now2 = STATE.summary(b, now, D), { lap2, zkami, ...tiers } = now2.tiers;
     assert.deepEqual({ ...now2, tiers }, OLD.summary(a, now, deps));
     assert.equal(JSON.stringify(STATE.validateState(viaJson(b), D)), JSON.stringify(OLD.validateState(viaJson(a), deps)));
   }
@@ -172,7 +175,7 @@ async function device(c, { old = false, storage = STORE.memoryStorage() } = {}) 
 test('クラウド: 裏の記録がもう1台へ届く。前の版（shape 3）の端末は書けず、記録を消せない', { skip }, async () => {
   const c = makeCloud(), a = await device(c);
   await a.put(...everyLand());
-  assert.deepEqual([SYNC.SHAPE, a.kind(), c.cur.shape, c.state().tiers], [4, 'ok', 4, a.tiers()]);
+  assert.deepEqual([SYNC.SHAPE, a.kind(), c.cur.shape, c.state().tiers], [5, 'ok', 5, a.tiers()]);
   const b = await device(c);
   assert.deepEqual([b.kind(), b.tiers()], ['ok', viaJson(a.tiers())]);
   const old = await a.again({ old: true }), text = c.cur.text;

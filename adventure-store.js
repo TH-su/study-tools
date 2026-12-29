@@ -51,8 +51,8 @@
 //   open はこの控えと bak・day から、externalChange と commit はこの控えとこの窓が持つ分から戻す（state の keepTiers。同じ saveId の続きにだけ。
 //   本体へは次の commit で入る）。控えが壊れていて戻せなかった時は、open の fixed に 'tiers' が入る。
 //   壊れた控えは、その時に adv_tiers_v1_corrupt_<時刻> へ退避して片づけるので、知らせるのは1回だけ（退避できない端末では片づけず、次に開いた時も知らせる）
-//   tiers の中の「ある時だけの項目」（state の TIER_EXTRAS。神ハードの kami・対戦の speedKami と speedZettai・裏モードの lap2）は、その項目を知らない版の窓が、本体と adv_tiers_v1 の両方から消す。
-//   そのため、項目のある時は、同じ形の控えを、項目ごとに決めた鍵（kami は adv_tiers_v2、speedKami・speedZettai は adv_tiers_v3、lap2 は adv_tiers_v4）にも置き（その項目を知らない版は、この鍵を書き換えない）、
+//   tiers の中の「ある時だけの項目」（state の TIER_EXTRAS。神ハードの kami・対戦の speedKami と speedZettai・裏モードの lap2・絶対神ハードの zkami）は、その項目を知らない版の窓が、本体と adv_tiers_v1 の両方から消す。
+//   そのため、項目のある時は、同じ形の控えを、項目ごとに決めた鍵（kami は adv_tiers_v2、speedKami・speedZettai は adv_tiers_v3、lap2 は adv_tiers_v4、zkami は adv_tiers_v5）にも置き（その項目を知らない版は、この鍵を書き換えない）、
 //   tiers が残って項目だけが無い記録には、上と同じ物から、無い項目だけを戻す（state の restoreTiers）。その鍵の項目が1つでもあれば控えを書き、読む時も1つでもあれば使える
 //   書けない時・壊れていた時の扱いは adv_tiers_v1 と同じ（退避先は <鍵>_corrupt_<時刻>。知らせは同じ 'tiers'）
 // PREV_KEEP → 置き換える前の版（prev）を残す数。いま 8

@@ -142,7 +142,7 @@
   };
   // 神ハード。問題の部品（adventure-kami.js）が読めない時は、行ごと無い（ほかの遊び方は そのまま遊べる）
   // MAKE_NAMES は、その部品を使う遊び方（「つくる」問題）の全部の名前。部品が読めない回の知らせも、ここから読む
-  const KAMI = root.ADV_KAMI, MAKE_NAMES = Object.freeze({ kami: '神ハード' });
+  const KAMI = root.ADV_KAMI, MAKE_NAMES = Object.freeze({ kami: '神ハード', zkami: '絶対神ハード' });
   if (KAMI) {
     const lock = () => `神ハードは 鬼ハードの ステージ${STATE.KAMI_OPEN_AT}を クリアすると ひらくよ`;
     TIER_TABLE.kami = {
@@ -1768,6 +1768,7 @@
     ura: r => ({ name: `${LANDS[r.land].name}の ハード`, line: '地図の「ハード」から いけるよ', picture: ART.boss(r.land, 'idle') }),
     oni: () => ({ name: '鬼ハード', line: 'いのちが なくなったら おしまい。きみに ときぬけるかな？', picture: ART.oni({ mood: 'happy' }) }),
     kami: () => ({ name: '神ハード', line: '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
+    zkami: () => ({ name: MAKE_NAMES.zkami, line: '数を つくっても、できあがるまで 見えないよ。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     speedOni: r => ({ name: `${ART.RIVALS[r.rival].name}の「鬼」`, line: 'ほんきの はやさで きょうそう できるよ', picture: ART.oniMark() }),
     speedKami: r => ({ name: `${ART.RIVALS[r.rival].name}の 「神」`, line: '数が 式で 出る きょうそうだよ', picture: ART.kami({ mood: 'happy' }) }),
     speedZettai: r => ({ name: `${ART.RIVALS[r.rival].name}の 「絶対神」`, line: 'のこりの 数が さいごまで 見えない きょうそうだよ', picture: ART.kami({ mood: 'happy' }) })

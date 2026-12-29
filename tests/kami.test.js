@@ -671,17 +671,17 @@ function device(c, { old = false, storage = STORE.memoryStorage() } = {}) {
 }
 
 test('クラウド: 神の記録がもう1台へ届く。前の版の窓は「新しい版」で止まり、クラウドの kami を消せない', { skip }, async () => {
-  assert.equal(SYNC.SHAPE, 4);
+  assert.equal(SYNC.SHAPE, 5);
   const c = makeCloud(), a = await device(c).boot();
   a.put(...toKami(), end({ stars: 3 })); await c.pass(5000);
-  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers.kami], ['ok', 4, a.kami()]);
+  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers.kami], ['ok', 5, a.kami()]);
   const b = await device(c).boot();
   assert.deepEqual([b.kind(), b.kami(), b.store.get().xp], ['ok', a.kami(), a.store.get().xp]);
   assert.deepEqual(saved(b.storage, V2).tiers.kami, a.kami());
   const want = viaJson(a.kami()), old = await a.again({ old: true }).boot();
   assert.equal(old.kind(), 'newer');
   old.put(end({ mode: 'oni', stage: 3 })); await c.pass(5000); old.sync.flush(); await c.pass(5000);
-  assert.deepEqual([c.cur.shape, c.state().tiers.kami], [4, want]);
+  assert.deepEqual([c.cur.shape, c.state().tiers.kami], [5, want]);
   // もう一度、今の版で開くと、前の版で遊んだ分と kami の両方がそろう
   const back = await a.again().boot(); await c.pass(5000);
   assert.deepEqual([back.kind(), back.kami(), c.state().tiers.kami, c.state().tiers.oni.pf.stages[3].clears], ['ok', want, want, 1]);
@@ -707,14 +707,14 @@ async function carried(more = [gain()]) {
   return { c, a: old.again(), kami: kami.kami };
 }
 
-test('クラウド: まだ shape 1 の時に聞かずに取り込んでも、手元の kami は残り、そのまま今の番号（shape 4）で送られる', { skip }, async () => {
+test('クラウド: まだ shape 1 の時に聞かずに取り込んでも、手元の kami は残り、そのまま今の番号（shape 5）で送られる', { skip }, async () => {
   const { c, a, kami } = await carried(), before2 = c.shapes.length;
   assert.deepEqual([a.kami(), 'kami' in c.state().tiers], [kami, false]);
   await a.boot();
   assert.deepEqual([a.adopts, a.kami(), a.store.get().xp], [['boot'], kami, c.state().xp]);
   assert.equal(a.kind(), 'wait', '載せた分は、まだ送っていない');
   await c.pass(5000);
-  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers.kami, c.shapes.length - before2], ['ok', 4, kami, 1]);
+  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers.kami, c.shapes.length - before2], ['ok', 5, kami, 1]);
   await c.pass(60000); await a.sync.syncNow();
   assert.deepEqual([a.kind(), c.shapes.length - before2, saved(a.storage, V2).tiers.kami], ['ok', 1, kami], '送るのは1回だけ');
 });

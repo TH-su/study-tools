@@ -2,11 +2,17 @@
 // 絶対神ハード（mode 'zkami'）の試験。神の表・見せない印・記録・控え・クラウド保存と、今までの遊び方が前の版と同じ事を見る。
 // 答えの検算と解き手は kami-rates.mjs の物を借りる。
 // 前の版（ed8857f）は before-zkami.js が git から読む。前の版の core も、「つくる」問題は今の版の adventure-kami.js を読むので（before.js の頭）、問題と手は before('kami') とじかに比べる。
+// クラウドの受け口は、本物の gas/adventure-sync.js の判定（judge_）を使う偽物で、外へは通信しない。
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const CORE = require('../adventure-core.js');
 const KAMI = require('../adventure-kami.js');
 const STATE = require('../adventure-state.js');
+const STORE = require('../adventure-store.js');
+const SYNC = require('../adventure-sync.js');
 const KOTOWAZA = require('../kotowaza-data.js');
 const { before, skip } = require('./before-zkami.js');
 
@@ -82,9 +88,135 @@ test('記録: 絶対神を遊んでいない間は、前の版と同じ記録・
       const mode = pick(['stage', 'stage', 'ura', 'ura', 'oni', 'kami', 'lap2']), land = ['oni', 'kami'].includes(mode) ? 'pf' : pick(['pf', 'pf', 'mul', 'dl', 'kj']);
       const ev = end({ mode, land, stage: 1 + Math.floor(rng() * 4), cleared: rng() < 0.8, stars: 1 + Math.floor(rng() * 3) });
       const x = OLD.applyEvent(a, ev, at(T0) + i * 1000, deps), y = STATE.applyEvent(b, ev, at(T0) + i * 1000, D);
-      const told = y.rewards.filter(r => !/^zkami/.test(r.what || ''));   // 神のステージ2のクリアで、絶対神が開いた知らせだけは増える
-      assert.deepEqual([y.applied, told, y.state], [x.applied, x.rewards, x.state], JSON.stringify(ev));
+      const opened = ev.mode === 'kami' && !STATE.tierOpen(b, 'zkami', 'pf') && STATE.tierOpen(y.state, 'zkami', 'pf') > 0;   // 増える知らせは、神のステージ2（から先）の初めてのクリアで絶対神が開いた時の1つだけ
+      assert.deepEqual([y.applied, y.rewards.filter(r => r.what === 'zkami'), y.rewards.filter(r => r.what !== 'zkami'), y.state], [x.applied, opened ? [{ type: 'unlock', what: 'zkami', land: 'pf' }] : [], x.rewards, x.state], JSON.stringify(ev));
       a = x.state; b = y.state;
     }
+  }
+});
+
+/* ---------- 記録 ---------- */
+const MAIN = 'adv_state_v1', V1 = 'adv_tiers_v1', V5 = 'adv_tiers_v5';
+const toOni = () => [...upTo('stage', 2), ...upTo('ura', 2)], toKami = () => [...toOni(), ...upTo('oni', 2)], toZkami = () => [...toKami(), ...upTo('kami', 2)];
+const newDays = () => end({ mode: 'tower', land: undefined, stage: undefined, floor: 1 });
+const unlocks = r => r.rewards.filter(x => x.type === 'unlock' && /kami/.test(x.what)).map(({ what, land, stage }) => [what, land, stage].filter(x => x !== undefined).join(' '));
+test('記録: 神のステージ2のクリアで開き、知らせが1回だけ出る。項目は最初の絶対神の終わりまで無い。クリアすると次の面が開き、神の記録は動かない', () => {
+  let s = runAll(fresh(), toKami());
+  const step = ev => { const r = apply(s, ev); assert.ok(r.applied); s = r.state; return r; }, open = () => STATE.tierOpen(s, 'zkami', 'pf');
+  assert.deepEqual([STATE.ZKAMI_OPEN_AT, open(), STATE.tierOpen(fresh(), 'zkami', 'pf')], [2, 0, 0]);
+  assert.deepEqual([unlocks(step(end({ mode: 'kami', stage: 1 }))), open()], [['kamiStage pf 2'], 0]);
+  assert.deepEqual([unlocks(step(end({ mode: 'kami', stage: 2, cleared: false, stars: 0 }))), open()], [[], 0]);
+  assert.deepEqual([unlocks(step(end({ mode: 'kami', stage: 2 }))), open()], [['kamiStage pf 3', 'zkami pf'], 1]);
+  assert.deepEqual([unlocks(step(end({ mode: 'kami', stage: 2 }))), 'zkami' in s.tiers, STATE.tierOpen(s, 'zkami', 'mul')], [[], false, 0]);
+  const kami = JSON.stringify(s.tiers.kami);
+  assert.deepEqual([unlocks(step(end({ cleared: false, stars: 0 }))), open(), STATE.tierStage(s, 'zkami', 'pf', 1)], [[], 1, { stars: 0, clears: 0, plays: 1 }]);
+  assert.deepEqual([unlocks(step(end({ stars: 3 }))), open(), STATE.tierStage(s, 'zkami', 'pf', 1)], [['zkamiStage pf 2'], 2, { stars: 3, clears: 1, plays: 2 }]);
+  assert.equal(JSON.stringify(s.tiers.kami), kami);
+  assert.deepEqual(Object.keys(s.tiers.zkami), ['pf']);
+  const { zkami } = STATE.summary(s, at(T0), D).tiers;
+  assert.deepEqual([zkami.pf.open, zkami.pf.plays, zkami.pf.cleared, zkami.pf.stars, zkami.pf.starsMax], [2, 2, 1, 3, 24]);
+  assert.deepEqual(STATE.validateState(viaJson(s), D).state || STATE.validateState(viaJson(s), D), STATE.validateState(s, D).state || STATE.validateState(s, D));
+  assert.throws(() => assert.equal(apply(s, end({ land: 'mul' })).applied, true), '森のほかには無い');
+});
+test('記録: 絶対神の答えは日の問題数だけに入る。段の成績・ちから・リベンジ・図鑑・印には入らない', () => {
+  const s = runAll(fresh(), toZkami()), q = { land: 'pf', d: 12, n: 60, factors: [2, 2, 3, 5] };
+  for (const solvedBy of ['first', 'retry', 'shown']) {
+    const { applied, state } = apply(s, { type: 'answer', eid: 'a' + solvedBy, mode: 'zkami', land: 'pf', d: 12, solvedBy, q, primes: [2, 2, 3, 5], kira: true, marks: { horn: true } });
+    assert.ok(applied);
+    for (const k of ['stats', 'rating', 'review', 'primes', 'cards', 'marks', 'tiers', 'lands', 'xp']) assert.deepEqual(state[k], s[k], `${solvedBy} ${k}`);
+    assert.equal(state.days[T0].solved - (s.days[T0].solved || 0), 1);
+  }
+  assert.deepEqual([STATE.keeps('zkami', 'record'), STATE.keeps('zkami', 'zukan')], [false, false]);
+});
+
+/* ---------- 端末の控え・クラウド保存 ---------- */
+const oldDeps = () => ({ tz: 540, state: before('state'), core: before('core'), speed: before('speed') });
+const good = r => { assert.deepEqual([r.ok, r.problem, r.applied], [true, null, true]); return r; };
+const saved = (st, key = MAIN) => JSON.parse(st.getItem(key));
+const tab = (st, deps, store = STORE) => { const s = store.create(deps || { ...D, newId: () => 'save-' + (++ids) }); s.first = s.open({ storage: st, now: at(T0) }); return s; };
+test('控え: 絶対神を遊ぶまでは新しい控えを作らない。前の版の窓が保存して消しても、全部戻る', { skip }, () => {
+  for (const times of [1, 3]) for (const reopened of [true, false]) {
+    const st = STORE.memoryStorage(), a = tab(st);
+    for (const ev of toZkami()) good(a.commit(ev, at(T0)));
+    assert.equal(st.getItem(V5), null);
+    for (const ev of [end({ stars: 3 }), end({ stage: 2, cleared: false, stars: 0 })]) good(a.commit(ev, at(T0)));
+    const want = viaJson(a.get().tiers.zkami);
+    assert.deepEqual(saved(st, V5), { saveId: a.get().saveId, xp: a.get().xp, tiers: a.get().tiers });
+    const old = tab(st, oldDeps(), before('store'));
+    assert.equal(old.first.status, 'ok');
+    for (let i = 0; i < times; i++) good(old.commit(end({ mode: 'kami', stage: 1 + i }), at(T0)));
+    assert.deepEqual([MAIN, V1].map(k => 'zkami' in saved(st, k).tiers), [false, false], '前の版は、本体からも前の控えからも消す');
+    const now = reopened ? tab(st) : a;
+    good(now.commit(newDays(), at(T0)));
+    assert.deepEqual([saved(st).tiers.zkami, saved(st).tiers.kami.pf.stages[times].clears], [want, times === 3 ? 1 : 2], '前の版で遊んだ神の分も残る');
+  }
+});
+const G = vm.createContext({});
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', 'adventure-sync.js'), 'utf8'), G);
+const TOKEN = 'kakuu-no-aikotoba-0123456789', PLACE = 'https://script.google.com/macros/s/KAKUU_noBasho-1/exec';
+const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(setImmediate); };
+// 偽の受け口と、手で進める時計。答えは本物の judge_ が決める
+function makeCloud() {
+  const c = { cur: G.blank_(), now: at(T0), timers: [], shapes: [] };
+  c.state = () => JSON.parse(c.cur.text);
+  c.fetch = async (url, init) => {
+    const body = JSON.parse(init.body), r = G.judge_(c.cur, body, TOKEN);
+    if (r.next) { c.cur = r.next; c.shapes.push(body.shape); }
+    const text = JSON.stringify(r.out);
+    return { json: async () => JSON.parse(text) };
+  };
+  c.pass = async ms => {
+    const until = c.now + ms;
+    for (await settle(); ; await settle()) {
+      const due = c.timers.filter(t => t.at <= until).sort((x, y) => x.at - y.at)[0];
+      if (!due) break;
+      c.now = Math.max(c.now, due.at);
+      c.timers = c.timers.filter(t => t !== due);
+      due.f();
+    }
+    c.now = until;
+  };
+  return c;
+}
+async function device(c, { old = false, storage = STORE.memoryStorage() } = {}) {
+  const d = { storage, adopts: [] }, deps = old ? oldDeps() : D;
+  storage.setItem('advcfg_sync', JSON.stringify({ u: PLACE, t: TOKEN }));
+  d.store = (old ? before('store') : STORE).create({ ...deps, newId: () => 'save-' + (++ids) });
+  d.store.open({ storage, now: c.now });
+  d.sync = (old ? before('sync') : SYNC).create({
+    store: d.store, state: old ? before('state') : STATE, core: old ? before('core') : CORE, storage, now: () => c.now, fetch: c.fetch, random: () => ((++ids * 7919) % 1000) / 1000,
+    setTimeout: (f, ms) => { const t = { f, at: c.now + ms }; c.timers.push(t); return t; }, clearTimeout: t => { c.timers = c.timers.filter(x => x !== t); }, onAdopt: kind => d.adopts.push(kind)
+  });
+  d.put = async (...events) => { for (const ev of events) good(d.store.commit(ev, c.now)); d.sync.touch(); await c.pass(5000); return d; };
+  d.kind = () => d.sync.status().kind;
+  d.tiers = () => d.store.get().tiers;
+  d.again = o => device(c, { ...o, storage });
+  d.sync.boot(); await settle();
+  return d;
+}
+test('クラウド: 絶対神の記録がもう1台へ届く。前の版（shape 4）の端末は書けず、記録を消せない', { skip }, async () => {
+  const c = makeCloud(), a = await device(c);
+  await a.put(...toZkami(), end({ stars: 3 }));
+  assert.deepEqual([SYNC.SHAPE, a.kind(), c.cur.shape, c.state().tiers], [5, 'ok', 5, a.tiers()]);
+  const b = await device(c);
+  assert.deepEqual([b.kind(), b.tiers()], ['ok', viaJson(a.tiers())]);
+  const old = await a.again({ old: true }), text = c.cur.text;
+  assert.equal(old.kind(), 'newer');
+  await old.put(end({ mode: 'kami' })); old.sync.flush(); await c.pass(5000);
+  assert.equal(c.cur.text, text);
+});
+test('クラウド: 前の版が進めた記録（shape 4）を聞かずに取り込んでも、絶対神の記録が残り、1回だけ送る。shape 5 の記録には載せない', { skip }, async () => {
+  for (const shape of [4, 5]) {
+    const c = makeCloud(), old = await device(c, { old: true });
+    await old.put(...toZkami());
+    assert.deepEqual([old.kind(), c.cur.shape], ['ok', 4]);
+    const mine = runAll(old.store.get(), [end({ xp: { total: 0 }, stars: 3 })]);
+    old.storage.setItem(V5, JSON.stringify({ saveId: mine.saveId, xp: old.store.get().xp, tiers: mine.tiers }));
+    const other = await device(c, { old: true }); await other.put(newDays());
+    c.cur = { ...c.cur, shape };
+    const n = c.shapes.length, a = await old.again();
+    assert.deepEqual([a.adopts, a.tiers().zkami], [['boot'], shape === 4 ? mine.tiers.zkami : undefined]);
+    await c.pass(65000);
+    assert.deepEqual([a.kind(), c.shapes.length - n, c.state().tiers.zkami], ['ok', shape === 4 ? 1 : 0, shape === 4 ? viaJson(mine.tiers.zkami) : undefined]);
   }
 });

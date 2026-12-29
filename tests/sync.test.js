@@ -313,7 +313,7 @@ test('decide: seen・端末の経験値・クラウドの経験値・指紋・�
 test('記録の形の番号: newState の項目が変わったら、adventure-sync.js の SHAPE を1つ上げてから、この一覧を直す', () => {
   const names = (o, at) => Object.entries(o).flatMap(([k, v]) => [at + k, ...(v && typeof v === 'object' && !Array.isArray(v) ? names(v, at + k + '.') : [])]);
   const s = S.newState(0, 'x');
-  assert.deepEqual([SYNC.SHAPE, Object.keys(s).join(' ')], [4,
+  assert.deepEqual([SYNC.SHAPE, Object.keys(s).join(' ')], [5,
     'v saveId createdAt name onboarded xp lands last tower rating primes cards marks review days streak speed stats settings applied']);
   assert.equal(names({ pf: s.lands.pf }, '').slice(0, 9).join(' '), 'pf pf.open pf.fails pf.bossFails pf.practiced pf.stages pf.stages.1 pf.stages.1.stars pf.stages.1.clears');
   assert.deepEqual(Object.keys(s.lands.pf.stages[1]), ['stars', 'clears', 'chest']);
