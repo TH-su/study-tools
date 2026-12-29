@@ -66,7 +66,7 @@ test('記録: 今までの遊び方の出来事を何百も続けても、前の
     if (y.applied) seen.add([ev.type, ev.mode, ev.strength].join());
     if (i % 25 === 0) {
       assert.equal(SYNC.fingerprint(b), before('sync').fingerprint(a, deps));
-      const { speedKami, speedZettai, ...tiers } = STATE.summary(b, now, D).tiers, was = OLD.summary(a, now, deps);
+      const { speedKami, speedZettai, lap2, ...tiers } = STATE.summary(b, now, D).tiers, was = OLD.summary(a, now, deps);
       assert.deepEqual({ ...STATE.summary(b, now, D), tiers }, was);
       assert.deepEqual([speedKami.length, speedZettai.length], [8, 8]);
       assert.equal(JSON.stringify(STATE.validateState(viaJson(b), D)), JSON.stringify(OLD.validateState(viaJson(a), deps)));
@@ -115,7 +115,7 @@ test('記録: 自分に勝ち・負けの記録がある神・絶対神は、1�
 
 test('表: 対戦の上の強さの記録の場所は、全部 tiers の並びにある。「ある時だけの項目」は、今の形の番号までに知った物だけ', () => {
   const places = ['ura', 'oni', 'speedOni', ...STATE.TIER_EXTRAS.map(x => x.key)], names = Object.keys(STATE.SPEED_TIERS);
-  assert.deepEqual(places, ORDER);
+  assert.deepEqual(places, [...ORDER, 'lap2']);
   Object.values(STATE.SPEED_TIERS).forEach(({ key, after }, i) => {
     assert.ok(places.includes(key), key);
     assert.ok(after === null || names.indexOf(after) < i && names.includes(after), String(after));
@@ -357,11 +357,11 @@ async function device(c, { old = false, storage = STORE.memoryStorage() } = {}) 
   return d;
 }
 
-test('クラウド: 神・絶対神の記録がもう1台へ届く。前の版の端末は shape 3 のクラウドへ書けず、記録を消せない', { skip }, async () => {
-  assert.equal(SYNC.SHAPE, 3);
+test('クラウド: 神・絶対神の記録がもう1台へ届く。前の版の端末は shape 4 のクラウドへ書けず、記録を消せない', { skip }, async () => {
+  assert.equal(SYNC.SHAPE, 4);
   const c = makeCloud(), a = await device(c);
   await a.put(duel('normal'), duel('oni'), duel('kami'), lose('zettai'));
-  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers], ['ok', 3, a.tiers()]);
+  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers], ['ok', 4, a.tiers()]);
   const b = await device(c), want = viaJson(a.tiers());
   assert.deepEqual([b.kind(), b.tiers(), saved(b.storage, V3).tiers], ['ok', want, want]);
   const old = await a.again({ old: true }), text = c.cur.text;
@@ -393,7 +393,7 @@ test('クラウド: shape 2 の記録を聞かずに取り込む時、その版�
   assert.deepEqual([a.adopts, a.tiers(), a.store.get().xp], [['boot'], want, c.state().xp]);
   assert.equal('kami' in a.tiers(), false);
   await c.pass(5000);
-  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers, c.shapes.length - n], ['ok', 3, want, 1]);
+  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers, c.shapes.length - n], ['ok', 4, want, 1]);
   await c.pass(60000); await a.sync.syncNow();
   assert.deepEqual([a.kind(), c.shapes.length - n], ['ok', 1]);
 });

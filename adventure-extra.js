@@ -149,25 +149,36 @@
   }
   const speedLines = ({ tiers, rivalsOpen }) => Object.entries(root.ADV_STATE.SPEED_TIERS).filter(([strength, { key }]) => tiers[key] && (strength === 'oni' || tiers[key].some(r => r.open || r.wins + r.losses))).map(([strength, { key }]) => h('p', {}, speedLine(strength, tiers[key].map((r, i) => ({ ...r, open: r.open && rivalsOpen[i] })))));
 
-  // ハード・鬼ハード・対戦の上の強さの記録。終えた回数は、届かなかった回も数える
+  // ハード・鬼ハード・裏モード・対戦の上の強さの記録。終えた回数は、届かなかった回も数える。裏モードは、遊んだ国だけ
   function hardStats({ tiers, rivalsOpen }) {
     const row = (name, l, t) => [[name + ' ', h('span', { class: 'adv-chunk' }, landName(l))], ...(t.open || t.plays ? [`${t.plays}回`, `${t.cleared}/${root.ADV_CORE.RULES.STAGES}`, `${t.stars}/${t.starsMax}`] : ['—', '—', '—'])];
+    const lap = LANDS.filter(l => tiers.lap2[l].plays), names = lap.length ? 'ハード・鬼ハード・裏モード' : 'ハードと鬼ハード';
     return h('section', {},
-      h('h2', {}, 'ハードと鬼ハードの記録'),
-      table('ハードと鬼ハードの、終えた回数・クリアしたステージ・★', ['遊び方', '終えた回数', 'クリア', '★'],
-        [...LANDS.map(l => row('ハード', l, tiers.ura[l])), row('鬼ハード', 'pf', tiers.oni.pf), row('神ハード', 'pf', tiers.kami.pf)], 'adv-tbl--hard'),
+      h('h2', {}, `${names}の記録`),
+      table(`${names}の、終えた回数・クリアしたステージ・★`, ['遊び方', '終えた回数', 'クリア', '★'],
+        [...LANDS.map(l => row('ハード', l, tiers.ura[l])), row('鬼ハード', 'pf', tiers.oni.pf), row('神ハード', 'pf', tiers.kami.pf), ...lap.map(l => row('裏モード', l, tiers.lap2[l]))], 'adv-tbl--hard'),
       h('p', { class: 'adv-note' }, '「—」は、まだ開いていない遊び方です。'),
       speedLines({ tiers, rivalsOpen }));
   }
   function hardRules() {
     const { stageRule, RULES } = root.ADV_CORE, { URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT } = root.ADV_STATE;
     const rule = (mode, land, stage) => stageRule({ mode, land, stage, level: 1 }), last = RULES.BOSS_STAGE, need = r => `${r.total}問中${r.needFirst}問`;
+    const firstBind = name => Array.from({ length: last }, (_, i) => i + 1).find(stage => rule('lap2', 'pf', stage).binds[name]), once = firstBind('once');
+    const lapLands = is => LANDS.filter(l => is(l)).map(landName).join('・'), noSpare = lapLands(l => rule('lap2', l, once).maxShown === 0);
+    // 森のほかの国の、クリアの線（どの国も同じ形なので、1つの国から読む）
+    const others = LANDS.filter(l => l !== 'pf').map(landName).join('・'), firstRule = rule('lap2', 'mul', 1), more = firstRule.total - rule('ura', 'mul', 1).total;
+    const allFrom = Array.from({ length: last }, (_, i) => i + 1).find(stage => (r => r.needFirst === r.total)(rule('lap2', 'mul', stage)));
+    const wide = Array.from({ length: last - 1 }, (_, i) => i + 1).filter(stage => root.ADV_CORE.lap2Width(stage, rule('lap2', 'pf', stage).ds[0]).wide);   // 森の、裏だけ数の幅が広い面（ボスも広い）
     const livesOf = mode => [...new Set(Array.from({ length: last }, (_, i) => rule(mode, 'pf', i + 1).lives))].join('・'), lives = livesOf('oni');
     return [
       h('p', {}, `慣れた子のための、任意の遊び方です。「ハード」は、その国のステージ${URA_OPEN_AT - 1}をクリアすると開きます。問題が難しくなり、クリアに要る「いっぱつ」も増え、ステージでは解き方を見るとクリアになりません。`),
       h('p', {}, `要る「いっぱつ」は、${LANDS.map(l => `${landName(l)}が${need(rule('ura', l, 1))}`).join('、')}です。ボスは、どの国も${need(rule('ura', 'pf', last))}です。`),
       h('p', {}, `「鬼ハード」は${landName('pf')}だけで、ハードのステージ${ONI_OPEN_AT}をクリアすると開きます。全部の問題を解ききるとクリアです。1回まちがえるごとに「いのち」（ステージの番号が進むほど少なく、${lives}こ）が1つ減り、無くなると終わります。なかなかクリアできない難しさにしてあります。`),
       root.ADV_KAMI ? h('p', {}, `「神ハード」も${landName('pf')}だけで、鬼ハードのステージ${KAMI_OPEN_AT}をクリアすると開きます。素数の札を置いて、条件に合う数を「つくる」遊び方で、最小公倍数・最大公約数・平方数・約数の個数などの考え方を使います。考え方は、始める前に「ひでんの書」で読めます。いのち（${livesOf('kami')}こ）とクリアの決まりは、鬼ハードと同じです。`) : null,
+      h('p', {}, `「裏モード」は、4つの国をもう1周する遊び方で、はじめから選べます。${landName('pf')}では、割った後の数を画面に出さないので、暗算して覚えておく必要があります（ステージ${firstBind('nolist')}からは、選んだ素数も見えません）。最後に残った素数は、押しても割れません。「素数だ！」で答えます。ステージ${wide.join('・')}とボスは、ハードより大きい数も出ます。ほかのステージは、ハードと同じ大きさです。`),
+      h('p', {}, `${others}では、ハードより2つ上のステージの大きさの問題が出ます（ステージ${once}とボスは、いちばん難しい問題）。ステージ${allFrom - 1}まではハードより問題が${more}問多く、まちがえてよいのは${firstRule.total - firstRule.needFirst}問までです。ステージ${allFrom}からは、全問いっぱつでクリアです。まちがえてもヒントは出ません。`),
+      h('p', {}, `ステージ${once}とボスは、1問につき答えられるのは1回だけです。${noSpare}のステージ${once}とボスは、1問でもまちがえると、そこで終わります。`),
+      h('p', {}, `まちがえた問題は、苦手なところ・リベンジには入りません。正解した問題も、図鑑・札には入りません。`),
       h('p', {}, '届かなくても、ふつうのステージの記録やすすめ方は変わりません。')];
   }
 
@@ -221,22 +232,29 @@
     return `${s.name || '名前なし'}・レベル${root.ADV_CORE.levelFromXp(s.xp).level}・経験値${s.xp}・${last ? `最後に遊んだ日 ${last.slice(0, 4)}年${dayText(last)}` : 'まだ遊んでいない記録'}`;
   }
 
-  // 食い違いの2つの記録を見くらべる時だけ、神ハードの分を1行ずつ足す（選ばなかった方の神ハードの記録は、全部の端末から消えるため）。
-  // どちらにも神ハードの記録が無い時は [null, null]
-  const kamiPlayed = s => Array.from({ length: root.ADV_CORE.RULES.STAGES }, (_, i) => root.ADV_STATE.tierStage(s, 'kami', 'pf', i + 1)).filter(t => t.plays > 0);
-  function kamiDigests(...records) {
-    const played = records.map(kamiPlayed);
-    return played.map(list => (played.some(l => l.length) ? h('span', { class: 'adv-swap-kami' }, `神ハード ${list.length ? `クリア ${list.filter(t => t.clears > 0).length}` : 'まだ'}`) : null));
-  }
-  // 対戦の神・絶対神の勝ちも、同じ理由で1行。勝った相手の数で見せる。どちらにも対戦の記録が無い時は [null, null]
+  // 食い違いの2つの記録を見くらべる時だけ、前の版が知らない遊び方の分を1行ずつ足す（選ばなかった方の記録は、全部の端末から消えるため）
+  const tierPlayed = (s, tier) => LANDS.flatMap(land => Array.from({ length: root.ADV_CORE.RULES.STAGES }, (_, i) => root.ADV_STATE.tierStage(s, tier, land, i + 1))).filter(t => t.plays > 0);
+  const tierSide = (name, tier) => ({ name, lost: name, none: 'まだ', played: s => tierPlayed(s, tier).length > 0, line: s => `クリア ${tierPlayed(s, tier).filter(t => t.clears > 0).length}` });
+  // 対戦の神・絶対神は、勝った相手の数で見せる
   const NEW_SPEED = ['kami', 'zettai'];
   // 相手の人数は、絵の部品から取る（対戦の部品だけ読めなかった時も、どちらの記録で続けるかを選べるように）
   const speedRows = (s, strength) => root.ADV_ART.RIVALS.map((_, i) => root.ADV_STATE.speedTierOf(s, strength, i));
-  const speedPlayed = s => NEW_SPEED.some(strength => speedRows(s, strength).some(r => r.wins + r.losses > 0));
-  function speedDigests(...records) {
-    const played = records.map(speedPlayed);
-    return records.map((s, i) => (played.some(Boolean) ? h('span', { class: 'adv-swap-kami' }, `素数スピード ${played[i] ? NEW_SPEED.map(strength => `${SPEED_NAMES[strength]} ${speedRows(s, strength).filter(r => r.wins > 0).length}人に勝ち`).join('・') : '神・絶対神 まだ'}`) : null));
+  // name 行の頭 ／ lost 無い方を残す時の注意で言う名前 ／ none 記録が無い方の文 ／ played(s) 遊んだか ／ line(s) 要点
+  const SIDES = [
+    tierSide('神ハード', 'kami'),
+    {
+      name: '素数スピード', lost: '素数スピードの神・絶対神', none: '神・絶対神 まだ', played: s => NEW_SPEED.some(strength => speedRows(s, strength).some(r => r.wins + r.losses > 0)),
+      line: s => NEW_SPEED.map(strength => `${SPEED_NAMES[strength]} ${speedRows(s, strength).filter(r => r.wins > 0).length}人に勝ち`).join('・')
+    },
+    tierSide('裏モード', 'lap2')
+  ];
+  // 記録ごとの行の配列。どちらの記録にも無い遊び方は出さない
+  function sideLines(...records) {
+    const shown = SIDES.filter(x => records.some(x.played));
+    return records.map(s => shown.map(x => h('span', { class: 'adv-swap-kami' }, `${x.name} ${x.played(s) ? x.line(s) : x.none}`)));
   }
+  // stays を残して goes を控えに回すと、記録が無くなる遊び方の注意
+  const lostNotes = (stays, goes) => SIDES.filter(x => x.played(goes) && !x.played(stays)).map(x => h('span', {}, `${x.lost}の記録が無い方を残します。`));
 
   // 残っている控えの見出しと要点。どれも同じレベルに見える時があるので、いつ・何の時の控えかを添える
   const copyKind = source => ({ bak: '最後に保存する、1つ前の記録', day: 'その日に遊び始める前の記録' }[source] || '入れかえる前の記録');
@@ -335,16 +353,14 @@
       const { conflict } = cloud.status(), own = A.state();
       if (!conflict) return;
       const rest = which === 'device' ? 'cloud' : 'device', records = { device: own, cloud: conflict.cloud }, less = records[rest].xp - records[which].xp;
-      const [stays, goes] = kamiDigests(records[which], records[rest]), lost = Boolean(goes) && !kamiPlayed(records[which]).length;
-      const [staysSpeed, goesSpeed] = speedDigests(records[which], records[rest]), lostSpeed = Boolean(goesSpeed) && !speedPlayed(records[which]);
+      const [stays, goes] = sideLines(records[which], records[rest]);
       if (!await A.ask({
         title: 'この記録で続けますか？', ok: '続ける', cancel: 'やめる', danger: true,
         body: h('span', { class: 'adv-swap' },
-          h('span', {}, h('b', {}, `残る記録（${CLOUD_SIDES[which]}）`), digest(records[which]), stays, staysSpeed),
-          h('span', {}, h('b', {}, `控えに回る記録（${CLOUD_SIDES[rest]}）`), digest(records[rest]), goes, goesSpeed),
+          h('span', {}, h('b', {}, `残る記録（${CLOUD_SIDES[which]}）`), digest(records[which]), stays),
+          h('span', {}, h('b', {}, `控えに回る記録（${CLOUD_SIDES[rest]}）`), digest(records[rest]), goes),
           less > 0 ? h('span', {}, `経験値が ${less} 少ない方を残します。`) : null,
-          lost ? h('span', {}, '神ハードの記録が無い方を残します。') : null,
-          lostSpeed ? h('span', {}, '素数スピードの神・絶対神の記録が無い方を残します。') : null)
+          lostNotes(records[which], records[rest]))
       }) || !box.isConnected) return;
       // 窓を見ている間にクラウドが変わっていたら、見せていない記録を選んだ事にしない
       const latest = cloud.status().conflict;
@@ -396,8 +412,8 @@
       now.hidden = Boolean(s.conflict) || !CLOUD_ACTS.save.includes(s.kind);
       apart.hidden = notice.hidden = !on || !s.conflict;
       if (!s.conflict) return;
-      const both = [A.state(), s.conflict.cloud], kami = kamiDigests(...both), speed = speedDigests(...both);
-      [mine, other].forEach((box, i) => box.replaceChildren(...[digest(both[i]), kami[i], speed[i]].filter(Boolean)));
+      const both = [A.state(), s.conflict.cloud], lines = sideLines(...both);
+      [mine, other].forEach((box, i) => box.replaceChildren(digest(both[i]), ...lines[i]));
       gap.textContent = xpGap(A.state(), s.conflict.cloud);
     }
     cloud.watch(draw);
@@ -600,7 +616,7 @@
           h('p', {}, '問題の段（難しさ）が上がるほど、1問の経験値も多くなります。')]),
         rule('クリアの決まり', clearRules()),
         rule('続けて届かない時', stuckRules()),
-        rule('ハードと鬼ハード', hardRules()),
+        rule('ハード・鬼ハード・裏モード', hardRules()),
         rule('むげんの塔', towerRules()),
         SPEED ? rule('素数スピード', speedRules(SPEED)) : null,   // 対戦の部品だけ読めなかった時も、ここは開ける
         rule('リベンジ', h('p', {}, `まちがえた問題を、1回に${again}問まで解き直します。${again}問とも「いっぱつ」の時だけ経験値が入り、1日${RULES.REVIEW_XP_RUNS_PER_DAY}回までです。その後も練習はできます。`)),
@@ -882,6 +898,13 @@
             met || isNext ? h('span', { class: 'adv-note' }, rt(p.text)) : null));
       })));
   }
+  // 裏モードの歩み。4つの国の合計（1回も遊んでいない時は出さない）
+  function lapList({ lap2 }) {
+    const rows = LANDS.map(land => lap2[land]), sum = key => rows.reduce((n, r) => n + r[key], 0);
+    return !sum('plays') ? null : h('section', { class: 'adv-walk' },
+      h('h2', {}, rt('裏モード'), h('span', {}, `${sum('cleared')}/${rows.length * root.ADV_CORE.RULES.STAGES}`)),
+      h('p', {}, 'あつめた ', art(root.ADV_ART.star(true, 'ほし'), 'adv-inline'), ` ${sum('stars')}/${sum('starsMax')}`));
+  }
   const FORM_ID = 100;   // 称号の番号と重ならないように、相棒の姿は 100 番台で覚える
   function drawWalk(panel, fresh) {
     const s = A.state(), sum = A.summary(), ART = root.ADV_ART, { TITLES } = root.ADV_CORE;
@@ -900,7 +923,7 @@
             art(ART.companion(f.form, f.form === sum.form ? 'happy' : 'idle')), met ? isNew(fresh, FORM_ID + f.form) : null,
             h('span', {}, met ? f.name : `Lv${f.level}で`));
         }))),
-      perkList(sum.level),
+      perkList(sum.level), ...[lapList(sum.tiers)].filter(Boolean),
       h('section', { class: 'adv-walk' },
         h('h2', {}, rt('称号'), h('span', {}, `${sum.title.no}/${TITLES.length}`)),
         h('ol', { class: 'adv-titles' }, TITLES.map(t => {

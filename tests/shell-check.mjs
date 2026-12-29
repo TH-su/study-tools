@@ -1112,12 +1112,12 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   {
     const p = await open('', { storage: { adv_state_v1: hardRecord() }, reduced: true });
     await openMap(p, 'pf');
-    check('切り替え: 森は3つ・開いていない2つは鍵', await p.page.locator('.adv-tier').count() === 3 && await p.page.locator('.adv-tier[aria-disabled="true"]').count() === 2);
+    check('切り替え: 森は4つ・開いていない2つは鍵', await p.page.locator('.adv-tier').count() === 4 && await p.page.locator('.adv-tier[aria-disabled="true"]').count() === 2);
     check('切り替え: 開く条件の1行', (await wordsOf(p, '.adv-tiers-lock')).includes(`ステージ${STATE.URA_OPEN_AT - 1}を クリアすると ハードが ひらくよ`), await wordsOf(p, '.adv-tiers-lock'));
     await pick(p, '鬼ハード');
     check('切り替え: 閉じている物は押しても変わらず、条件を言う', await tierOf(p) === 'stage' && (await wordsOf(p, '.adv-toast')).includes(`ハードの ステージ${STATE.ONI_OPEN_AT}`), await wordsOf(p, '.adv-toast'));
     await openMap(p, 'mul');
-    check('切り替え: 森のほかの国は2つ', await p.page.locator('.adv-tier').count() === 2);
+    check('切り替え: 森のほかの国は3つ', await p.page.locator('.adv-tier').count() === 3);
     await p.page.evaluate(() => window.ADV_APP.go('home'));
     check('ホーム: 開いていない時は ハードの★を出さない', await p.page.locator('.adv-land-tiers').count() === 0);
     check('切り替え（閉）: エラー0', p.log.errors.length === 0, p.log.errors);

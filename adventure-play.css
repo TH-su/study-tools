@@ -76,6 +76,7 @@ html[data-theme="night"] [data-land="guard"] { --adv-land-ink: #cabff5; --adv-gr
 .adv-play-trophy[data-size="mid"] { font-size: var(--adv-fs-xl); }
 .adv-play-trophy[data-size="mid"] .adv-play-shard { width: clamp(34px, 10vw, 48px); }
 .adv-play-trophy[data-size="long"] { font-size: var(--adv-fs-l); }
+.adv-play-trophy[data-size="words"] { font-size: min(var(--adv-fs-xl), 7vw); }   /* ことわざ。折り返すので、大きい文字でも景色からはみ出さない大きさに止める */
 .adv-play-trophy[data-size="long"] .adv-play-shard { width: clamp(28px, 8.4vw, 40px); }
 .adv-play-medal { width: min(30vw, 15vh, 150px); }
 .adv-play-times { position: absolute; z-index: 5; inset: 0; margin: auto; width: max-content; height: max-content; font-size: 6rem; line-height: 1; color: var(--adv-gold); -webkit-text-stroke: 10px var(--adv-edge); paint-order: stroke fill; }
@@ -142,6 +143,10 @@ html[data-theme="night"] [data-land="guard"] { --adv-land-ink: #cabff5; --adv-gr
 .adv-play-key { flex-direction: column; gap: 3px; min-width: 0; min-height: 62px; padding: 4px; border-width: 3px; border-radius: 18px; }
 .adv-play-key .adv-art { width: min(100%, 50px); }
 .adv-play-key:hover .adv-art { transform: rotate(-6deg) scale(1.06); }
+/* 裏の森のキー: 指で押した後に「上に乗せた時」の見え方が残ると、選んだ素数が分かるので、変えない。連打よけで捨てた手は薄く見せる */
+[data-tier="lap2"][data-land="pf"] .adv-play-key:hover { border-color: var(--adv-sub); }
+[data-tier="lap2"][data-land="pf"] .adv-play-key:hover .adv-art { transform: none; }
+[data-tier="lap2"] .adv-play-panel button[data-dropped] { opacity: .4; }
 .adv-play-key::after { content: attr(data-key); display: none; min-width: 21px; padding: 0 4px; border: 1px solid var(--adv-sub); border-radius: 5px; background: var(--adv-face); color: var(--adv-sub); font: 400 var(--adv-fs-s)/1.35 var(--adv-font); text-align: center; }
 .adv-play-declare { width: 100%; min-height: 58px; border-radius: 18px; font-size: var(--adv-fs-xl); }
 /* キーの割り当ては、殻が「キーで遊べる端末」と決めた時だけ（指だけの端末では、数が2つ並んで迷う） */
@@ -290,6 +295,13 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-play-intro { position: fixed; inset: -14px; z-index: 46; display: grid; align-content: center; justify-items: center; gap: 8px; overflow: hidden; background: var(--adv-night); color: var(--adv-night-ink); text-align: center; }
 .adv-play-intro[data-tier="ura"] { background: linear-gradient(#2a1440, #6d2163 70%, #c65a6e); }
 .adv-play-intro[data-tier="oni"] { background: radial-gradient(circle at 50% 42%, #c1272d, #4a0f1c 62%, #1a0710); }
+.adv-play-intro[data-tier="lap2"] { background: linear-gradient(#1b2030, #3b445b 70%, #7c879f); }
+/* 裏は1行多いので、低い画面・大きい文字でも下が切れない大きさに止める */
+.adv-play-intro[data-tier="lap2"] > p { max-width: calc(100vw - 16px); font-size: min(100%, 6.4vw); }
+/* 帯の頭は、長い国の名前（ことわざの里 裏モード）が大きい文字でも入る大きさに止める。「森」と「裏」の ふりがなが つながらないよう、間をあける */
+.adv-play-intro[data-tier="lap2"] .adv-play-intro-band > span { font-size: min(1em, 6.4vw); word-spacing: .5em; }
+.adv-play-intro[data-tier="lap2"] > .adv-play-intro-boss { width: min(78vw, 36vh, 460px); }
+.adv-play-intro[data-tier="lap2"] > .adv-play-intro-bind { width: fit-content; max-width: min(100vw - 32px, 32em); padding: 6px 16px 8px; border-radius: var(--adv-r); background: #1b2030; color: #ffffff; font-weight: 700; }
 .adv-play-intro-boss { width: min(78vw, 46vh, 460px); transform-origin: 50% 96%; }
 .adv-play-intro-band { width: 110vw; padding: 10px 0 12px; border-block: 4px solid var(--adv-edge); background: var(--adv-land); color: var(--adv-on-land); transform: skewX(-8deg); }
 .adv-play-intro-band span { display: block; font-weight: 700; }
@@ -356,6 +368,12 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-play-cheer { position: relative; align-self: center; flex: 0 1 15em; padding: 12px 16px; border: 3px solid var(--adv-edge); border-radius: 20px; background: var(--adv-face); font-size: min(1rem, 6vw); font-weight: 700; line-height: 1.5; word-break: keep-all; transform-origin: 0 80%; }
 .adv-play-cheer::before { content: ""; position: absolute; left: -12px; bottom: 22px; border: 9px solid transparent; border-left: 0; border-right: 12px solid var(--adv-edge); }
 .adv-play-report .adv-play-need { display: flex; justify-content: center; gap: clamp(7px, 2.4vw, 14px); margin-top: 12px; }
+[data-tier="lap2"] .adv-play-report .adv-play-need { flex-wrap: wrap; }   /* 裏は丸が11こまである。せまい画面では、つぶさずに2段にする */
+/* 8〜10こは、2段の数がかたよらない はばに止める（8は4＋4、9・10は5こで折る） */
+@media (max-width: 520px) {
+  [data-tier="lap2"] .adv-play-report .adv-play-need:has(> i:nth-child(8)):not(:has(> i:nth-child(11))) { --adv-row: 4; max-width: calc(var(--adv-row) * clamp(30px, 10vw, 46px) + (var(--adv-row) - 1) * clamp(7px, 2.4vw, 14px) + 1px); margin-inline: auto; }
+  [data-tier="lap2"] .adv-play-report .adv-play-need:has(> i:nth-child(9)):not(:has(> i:nth-child(11))) { --adv-row: 5; }
+}
 .adv-play-report .adv-play-need i { display: grid; place-items: center; width: clamp(30px, 10vw, 46px); height: clamp(30px, 10vw, 46px); border-width: 4px; }
 .adv-play-report .adv-play-need i[data-is="on"]::after { content: ""; width: 44%; height: 24%; margin-top: -12%; border: solid var(--adv-gold-ink); border-width: 0 0 5px 5px; transform: rotate(-45deg); }
 .adv-play-report .adv-play-need i:not([data-is="on"]) { border-style: dashed; }
