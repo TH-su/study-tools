@@ -275,6 +275,21 @@ test('控え: 戻す元は、adv_tiers_v6 だけでなく、ほかの控えの�
   good(mine.a.commit(tower(), at(T0)));
   same(only(JSON.parse(mine.st.getItem(MAIN))), viaJson(only(full)), 'メモリから');
 });
+for (const [where, saves] of [['bak', 1], ['day', 2]]) test(`控え: 専用の控え（adv_tiers_*）が全部無く、置き場が ${where} だけに残っている時も、開くと戻る`, { skip }, () => {
+  const st = STORE.memoryStorage(), a = tab(st), key = `${MAIN}_${where}`, holds = k => (st.getItem(k) || '').includes('"lapPlain"');
+  assert.equal(a.replace(slotted(runAll(fresh(), played()), ['lapPlain']), at(T0), 'import').ok, true);
+  const want = viaJson(a.get().tiers.lapPlain), old = tab(st, oldDeps(), before('store'));
+  // 次の日に前の版が保存する。1回目は、置き場のある本体を bak と day に写してから消す。2回目で bak からも消える
+  for (let i = 0; i < saves; i++) good(old.commit(tower(), at('2026-12-30')));
+  const keys = () => Array.from({ length: st.length }, (_, i) => st.key(i));
+  for (const k of keys()) if (k.startsWith('adv_tiers_') || (k !== key && k !== MAIN && holds(k))) st.removeItem(k);
+  assert.deepEqual(keys().filter(holds), [key]);
+  const now = STORE.create({ ...D, newId: () => 'save-' + (++ids) });
+  assert.equal(now.open({ storage: st, now: at('2026-12-30') }).status, 'ok');
+  assert.deepEqual(now.get().tiers.lapPlain, want);
+  good(now.commit(tower(), at('2026-12-30')));
+  assert.deepEqual(JSON.parse(st.getItem(MAIN)).tiers.lapPlain, want, '次の保存で、本体にも戻る');
+});
 test('控え: 戻す物が無い時の保存は、控えを読み解かない（形の確かめは、前の版で5つの項目がそろった記録と同じ回数）', { skip }, () => {
   const count = (store, deps, ...more) => {
     let n = 0;
