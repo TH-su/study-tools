@@ -86,7 +86,7 @@
     { name: '真・約数の間', line: '3つの 素数で、約数の こ数が ぴったりの 数を つくる', questions: 7, lives: 1, forms: { divisors: { set: { size: 3, prime: 13, k: [12, 36], cap: 100000 } } } },
     { name: '真・ふたつの素数の間', line: 'たすと ぴったりに なる 素数を えらぶ', questions: 8, lives: 1,
       order: [['pair', 'triple'], ['pair', 'max'], ['pair', 'min'], ['pair', 'max'], ['pair', 'triple'], ['pair', 'min'], ['pair', 'max'], ['pair', 'triple']],
-      forms: { pair: { max: { from: 16, to: 94, ways: 2 }, min: { from: 16, to: 94, ways: 2 }, triple: { from: 61, to: 141, ways: 1 } } } },
+      forms: { pair: { max: { from: 16, to: 94, ways: 2 }, min: { from: 16, to: 94, ways: 2 }, triple: { from: 61, to: 137, ways: 1 } } } },   // 141 は 47＋47＋47 だけなので入れない（問いの文は「2回まで」）
     { name: '真・二乗の差の間', line: 'ヒントなしで、大きな数を 2つの 素数に わける', questions: 8, lives: 1, forms: { fermat: { plain: { to: 499, gap: 40, ways: 4, near: true } } } },
     { name: '真・まぜまぜの間', line: '6つの ひでんを ぜんぶ つかう', questions: 8, lives: 1,
       forms: {

@@ -298,6 +298,12 @@ test('問題: 作れる全部の問題で、答えは総当たりと同じ・札
     assert.deepEqual(viaJson(all[0]), all[0]);
   }
 });
+test('問題: 3つの素数の たし算は、どれも「3つとも同じ」ではない組で作れる（問いの文「同じ素数を 2回 つかっても いい」と食い違わない）', async () => {
+  const { supply } = await import('./zkami-rates.mjs'), sums = STAGES.flatMap(stage => supply('zkami', stage)).filter(x => x.form === 'triple').flatMap(x => x.all);
+  assert.ok(sums.length > 0);
+  const onlySame = sums.filter(({ n, keys }) => !keys.some(a => keys.some(b => a !== b && keys.includes(n - a - b))));
+  assert.deepEqual(onlySame.map(q => q.n), []);
+});
 test('問題: 絶対神を先に出しても、神の問題の列は変わらない（問題の控えが混ざらない）', () => {
   const file = require.resolve('../adventure-kami.js'), was = require.cache[file];
   const load = () => { delete require.cache[file]; return require(file); };   // まだ何も出していない部品
