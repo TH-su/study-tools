@@ -86,6 +86,7 @@
 // tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（表 SPEED_TIERS に無い強さは、開いていない・0勝0敗。speedOniOf(state, i) は鬼の分）
 // tierOpen(state, tier, land) → どのステージまで開いているか（0 は閉じている）。記録に持たず、そのつど決める: クリアした最大の番号＋1。まだ無ければ、
 //   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先を、絶対神は 神ハードの ZKAMI_OPEN_AT（2）から先をクリアしていれば 1。裏モードは、いつも 1。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く。神・絶対神は、自分の勝ち負けの記録があれば、それだけでも開いている
+// openRule(tier) → はじめて開く条件 {after 前の遊び方（null は はじめから開いている）, at そこの このステージをクリアしたら} か null（条件の無い遊び方＝閉じている）。画面の鍵の文が使う
 // keepTiers(incoming, mine) → 前の版の窓が tiers を捨てて保存した物（incoming）に、同じ記録で経験値が同じか多い時だけ mine の tiers を写して返す。tiers はあって「ある時だけの項目」が無い時は、同じ条件で、無い項目だけを写す。ほかは incoming のまま
 // restoreTiers(state, [記録か null…]) → 残っている物から、tiers ごと → 「ある時だけの項目」を1つずつ、の順で戻した物。戻す物が無ければ state のまま（store が使う）
 // carryTiers(state, mine, shape, deps?) → 形の番号 shape の版が書いたクラウドの記録に、その版が知らない「ある時だけの項目」だけを、この端末の mine から載せた物。載せる物が無ければ state のまま（sync が、聞かずに取り込む時だけ使う）
@@ -157,16 +158,15 @@
     { key: ZKAMI, since: 5, copy: 'adv_tiers_v5', shape: 'stages', lands: LANDS }
   ].map(Object.freeze));
   const TIER_ORDER = ['ura', 'oni', 'speedOni', ...TIER_EXTRAS.map(x => x.key)];   // tiers の鍵の並び
-  // 地図の遊び方が、はじめて開く条件。開いた後は、クリアした次のステージまで（tierOpen）
-  const TIER_FIRST = {
-    ura: (state, land) => state.lands[land].open >= URA_OPEN_AT,
-    [LAP2]: () => true
-  };
-  // 森の、前の段のクリアで開く遊び方。after 前の段 ／ at そこの、このステージをクリアしたら
-  const TIER_AFTER = {
+  // 地図の遊び方が、その国で はじめて開く条件（画面の鍵の文も、ここから作る）。開いた後は、クリアした次のステージまで（tierOpen）。行の無い遊び方は、閉じている
+  //   after 前の遊び方（null は はじめから開いている） ／ at そこの、このステージをクリアしたら
+  //   reach クリアでなく「その次の面が開いたか」で見る（ちからだめしで飛びこえた分も入る）
+  const OPEN_RULES = {
+    ura: { after: 'stage', at: URA_OPEN_AT - 1, reach: true },
     oni: { after: 'ura', at: ONI_OPEN_AT },
     [KAMI]: { after: 'oni', at: KAMI_OPEN_AT },
-    [ZKAMI]: { after: KAMI, at: ZKAMI_OPEN_AT }
+    [ZKAMI]: { after: KAMI, at: ZKAMI_OPEN_AT },
+    [LAP2]: { after: null }
   };
   // 対戦の上の強さ（記録の側。経験値の倍率・相手の速さ・見せ方は adventure-speed.js の UPPER）
   //   key 記録の場所 ／ after 開く条件の元（その強さで1回勝つと開く。null は、ふつうの記録 speed.rivals。null でない強さは、自分の勝ち負けの記録があれば、それだけでも開いている） ／ halfWins 経験値が半分になる、勝った回数
@@ -916,13 +916,13 @@
       giveXp(c, xpTotal(ev));
       if (!day.lands.includes(land)) day.lands.push(land);
       const stars = Math.max(1, amount(ev.stars, 3)), newThree = stars === 3 && st.stars < 3;
-      const open = tierOpen(s, tier, land), waiting = Object.keys(TIER_AFTER).filter(k => TIER_AFTER[k].after === tier && !tierOpen(s, k, 'pf'));
+      const open = tierOpen(s, tier, land), waiting = Object.keys(OPEN_RULES).filter(k => OPEN_RULES[k].after === tier && !tierOpen(s, k, land));
       st.clears += 1;
       st.stars = Math.max(st.stars, stars);
       rewards.push({ type: 'stars', tier, land, stage, stars, best: st.stars });
       const next = tierOpen(s, tier, land);
       if (next > open) rewards.push({ type: 'unlock', what: `${tier}Stage`, land, stage: next });
-      for (const what of waiting) if (tierOpen(s, what, 'pf')) rewards.push({ type: 'unlock', what, land: 'pf' });   // 名前は、画面の UNLOCKS にも要る
+      for (const what of waiting) if (tierOpen(s, what, land)) rewards.push({ type: 'unlock', what, land });   // 名前は、画面の UNLOCKS にも要る
       questAdd(c, 'stage2');
       if (newThree) questAdd(c, 'star3');
     }
@@ -967,8 +967,14 @@
     return Math.max(0, ...Object.keys(stages).filter(i => stages[i].clears > 0).map(Number));
   }
   function firstOpen(state, tier, land) {
-    const row = own(TIER_AFTER, tier);
-    return row ? tierTop(state, row.after, 'pf') >= row.at : TIER_FIRST[tier](state, land);
+    const rule = own(OPEN_RULES, tier);
+    if (!rule || rule.after === null) return Boolean(rule);
+    return rule.reach ? state.lands[land].open > rule.at : tierTop(state, rule.after, land) >= rule.at;
+  }
+  // 開く条件を、画面の文のために渡す
+  function openRule(tier) {
+    const rule = own(OPEN_RULES, tier);
+    return rule ? { after: rule.after, at: rule.at } : null;
   }
   // どのステージまで開いているか（0 は閉じている）。記録に持たず、いつもここで決める
   function tierOpen(state, tier, land) {
@@ -1149,7 +1155,7 @@
 
   const api = {
     newState, validateState, dayKey, addDays, dayDiff, applyEvent,
-    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, restoreTiers, carryTiers, slotOf, tierStage, tierOpen, speedTierOf, speedOniOf, TIER_EXTRAS, SPEED_TIERS, keeps, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ZKAMI_OPEN_AT, ONI_HALF_WINS
+    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, restoreTiers, carryTiers, slotOf, tierStage, tierOpen, openRule, speedTierOf, speedOniOf, TIER_EXTRAS, SPEED_TIERS, keeps, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ZKAMI_OPEN_AT, ONI_HALF_WINS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_STATE = api;

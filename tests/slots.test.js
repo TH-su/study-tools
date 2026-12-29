@@ -111,6 +111,16 @@ test('表: 表に無い遊び方（塔・リベンジ・知らない名前）は
   assert.deepEqual(['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2'].map(mode => [STATE.keeps(mode, 'record'), STATE.keeps(mode, 'zukan')]), [[true, true], [true, true], [false, true], [false, false], [false, false], [false, false]]);
 });
 
+test('表: 開く条件は、前の遊び方と面の数で渡る。条件の無い遊び方は null', () => {
+  assert.deepEqual(['ura', 'oni', 'kami', 'zkami'].map(STATE.openRule), [{ after: 'stage', at: 2 }, { after: 'ura', at: 2 }, { after: 'oni', at: 2 }, { after: 'kami', at: 2 }]);
+  assert.equal(STATE.openRule('lap2').after, null);
+  for (const mode of ['stage', 'tower', 'lapPlain', 'lapOni', 'lapKami', 'lapZkami', ...ODD]) assert.equal(STATE.openRule(mode), null, String(mode));
+});
+test('表: ちからだめしで ステージ3へ飛びこえた国でも、クリアが無くてもハードが開く', () => {
+  const s = STATE.applyEvent(STATE.newState(at(T0), 'x', D), end({ mode: 'trial', land: 'dl', stage: 3 }), at(T0), D).state;
+  assert.deepEqual([s.lands.dl.stages[2].clears, STATE.tierOpen(s, 'ura', 'dl'), STATE.tierOpen(s, 'ura', 'pf')], [0, 1, 0]);
+});
+
 /* ---------- 神の部品（adventure-kami.js）が読めない時 ---------- */
 // Node の require では いつも部品があるので、window だけの場所で、部品を読ませずに見る
 const page = (...files) => { const box = vm.createContext({ window: {} }); for (const f of files) vm.runInContext(read(f), box); return box.window; };

@@ -605,7 +605,7 @@ test('前の版が、神の やりかけのある端末を開いても、落ち�
 });
 
 /* ---------- 2か所にある決まり ---------- */
-test('遊び方の決まり: いのちで戦うか（画面の表と core）・図鑑とリベンジに入れるか（core と state）が、2か所でそろっている', () => {
+test('遊び方の決まり: いのちで戦うか（core の表と、面の決まり）・図鑑とリベンジに入れるか（core と state）が、2か所でそろっている', () => {
   // 画面の表は DOM の要る部品の中にあるので、表の所だけを切り出して読む
   const source = fs.readFileSync(path.join(__dirname, '..', 'adventure-app.js'), 'utf8');
   const [, body] = source.match(/\n(  const TIER_TABLE = \{[\s\S]*?)\n  const tierOf = /) || [];
@@ -613,7 +613,8 @@ test('遊び方の決まり: いのちで戦うか（画面の表と core）・�
   const table = new Function('root', 'STATE', 'ART', 'LANDS', `${body}\nreturn TIER_TABLE;`)({ ADV_KAMI: KAMI }, STATE, {}, {});
   assert.deepEqual(Object.keys(table), ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2']);
   const s = runAll(fresh(), toKami());
-  for (const [mode, { lives }] of Object.entries(table)) {
+  for (const mode of Object.keys(table)) {
+    const { lives } = CORE.MODE_TABLE[mode];
     for (const stage of STAGES) assert.equal(Boolean(CORE.stageRule({ mode, land: 'pf', stage }).lives), Boolean(lives), `いのち ${mode} ${stage}`);
     // 1問目を2回目で解いた回。core がまとめに入れる物と、state が記録に足す物を比べる
     const run = CORE.runNextQuestion(CORE.startRun({ mode, land: 'pf', stage: 1 }), CORE.makeRng(3), CTX);

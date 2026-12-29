@@ -127,38 +127,37 @@
     settings: 'せってい', parent: 'おうちの方へ', onboard: 'はじめての案内'
   };
   // 国の地図の遊び方。遊び方で変わる所は、全部この表から読む（戦いの画面も tierOf で読む）。並びは切り替えのボタンの順・鍵は play の mode と同じ
-  //   lands ある国（省くと全部） ／ after この遊び方が開くまで、ボタンも出さない ／ lives いのちで戦うか ／ make 「つくる」問題か（who は その相手の名前） ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
-  //   fresh 初めて開くまで「あたらしい」の印を出す物の、端末の鍵 ／ lock(国) 地図に出す開く条件 ／ lockTap(国) 閉じている物を押した時の文 ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
+  //   lands・lives・make（遊べる国・いのちで戦うか・「つくる」問題か）は、持ち主の core の MODE_TABLE から、下で足す ／ who いのちで戦う相手の名前
+  //   late 前の遊び方が開くまで、ボタンも出さない（前の遊び方と、開くステージは state の openRule。鍵の文も lockLine・lockTap がそこから作る） ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
+  //   fresh 初めて開くまで「あたらしい」の印を出す物の、端末の鍵 ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
   const TIER_TABLE = {
     stage: { name: 'ふつう' },
     ura: {
-      name: 'ハード', about: 'とき方を 見ずに、いっぱつで とこう', sky: 'yuu',
-      lock: () => `ステージ${STATE.URA_OPEN_AT - 1}を クリアすると ハードが ひらくよ`, lockTap: land => `ハードは ${LANDS[land].name}の ステージ${STATE.URA_OPEN_AT - 1}を クリアすると ひらくよ`
+      name: 'ハード', about: 'とき方を 見ずに、いっぱつで とこう', sky: 'yuu'
     },
     oni: {
-      name: '鬼ハード', lands: ['pf'], lives: true, about: 'いのちが なくなる前に ときぬこう', sky: 'oni', mark: () => ART.oniMark(), cry: 'boss', beast: mood => ART.oni({ mood }), beatenMood: 'sad',
-      lock: () => `ハードの ステージ${STATE.ONI_OPEN_AT}を クリアすると 鬼ハードが ひらくよ`, lockTap: () => `鬼ハードは ハードの ステージ${STATE.ONI_OPEN_AT}を クリアすると ひらくよ`
+      name: '鬼ハード', who: '鬼', about: 'いのちが なくなる前に ときぬこう', sky: 'oni', mark: () => ART.oniMark(), cry: 'boss', beast: mood => ART.oni({ mood }), beatenMood: 'sad'
     }
   };
   // 神ハード。問題の部品（adventure-kami.js）が読めない時は、行ごと無い（ほかの遊び方は そのまま遊べる）
   // MAKE_NAMES は、その部品を使う遊び方（「つくる」問題）の全部の名前。部品が読めない回の知らせも、ここから読む
   const KAMI = root.ADV_KAMI, MAKE_NAMES = Object.freeze({ kami: '神ハード', zkami: '絶対神ハード' });
   if (KAMI) {
-    const lock = () => `神ハードは 鬼ハードの ステージ${STATE.KAMI_OPEN_AT}を クリアすると ひらくよ`;
     TIER_TABLE.kami = {
-      name: MAKE_NAMES.kami, make: true, who: '神', lands: ['pf'], after: 'oni', lives: true, about: '素数を おいて、ぴったりの 数を つくろう', sky: 'kami', mark: () => ART.kamiMark(), cry: 'kira', beast: mood => ART.kami({ mood }), beatenMood: 'happy',
-      lock, lockTap: lock, fresh: 'advcfg_kami_new', lookTitle: 'さいごの 問題の つくり方'
+      name: MAKE_NAMES.kami, who: '神', late: true, about: '素数を おいて、ぴったりの 数を つくろう', sky: 'kami', mark: () => ART.kamiMark(), cry: 'kira', beast: mood => ART.kami({ mood }), beatenMood: 'happy',
+      fresh: 'advcfg_kami_new', lookTitle: 'さいごの 問題の つくり方'
     };
     // 絶対神ハード。神と同じ問題・同じ絵の、上の段。見分けは 夜の空と 金の輪（CSS の data-tier）
-    const lockTop = () => `${MAKE_NAMES.zkami}は ${MAKE_NAMES.kami}の ステージ${STATE.ZKAMI_OPEN_AT}を クリアすると ひらくよ`;
     TIER_TABLE.zkami = {
-      ...TIER_TABLE.kami, name: MAKE_NAMES.zkami, who: '絶対神', after: 'kami', about: 'できあがるまで、つくった 数は 見えないよ', sky: 'zkami',
-      lock: lockTop, lockTap: lockTop, fresh: 'advcfg_zkami_new'
+      ...TIER_TABLE.kami, name: MAKE_NAMES.zkami, who: '絶対神', about: 'できあがるまで、つくった 数は 見えないよ', sky: 'zkami',
+      fresh: 'advcfg_zkami_new'
     };
   }
-  // 裏モード（2周目）。はじめから開いているので lock は無い。しばりの文は bindLines
+  // 裏モード（2周目）。はじめから開いている（state の openRule）。しばりの文は bindLines
   TIER_TABLE.lap2 = { name: '裏モード', about: land => bindLines(CORE.stageRule({ mode: 'lap2', land, stage: 1 }).binds)[0], sky: 'lap2' };
   const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
+  // 遊べる国・いのちで戦うか・「つくる」問題かを、core の表から写す。足すのは今ある行だけ（表にあっても、まだ遊べない遊び方や部品の無い遊び方の行は作らない）
+  if (CORE) for (const mode of Object.keys(TIER_TABLE)) { const { lands, lives, make } = CORE.MODE_TABLE[mode]; Object.assign(TIER_TABLE[mode], { lands, lives, make }); }
   const TIERS = Object.freeze(Object.fromEntries(Object.entries(TIER_TABLE).map(([mode, t]) => [mode, t.name])));
   // しばり（core の binds。問題 q の印も同じ名前）を、子どもの言葉で。無い物は出さない
   // brief は、始める前の窓の短い形（下のボタンに かくれる行をへらす）
@@ -1198,17 +1197,27 @@
   }
   // 閉じている物・森に無い鬼ハードは、ふつうに戻して見せる（覚えた値は残すので、森へ戻れば また鬼ハード）
   const mapTier = land => { const tier = wantedTier(); return tier === 'stage' || STATE.tierOpen(state(), tier, land) > 0 ? tier : 'stage'; };
+  // 閉じている遊び方の、開く条件の文。lockTap は押した時（どの国の話かも言う）、lockLine は地図の1行
+  function lockTap(tier, land) {
+    const { after, at } = STATE.openRule(tier);
+    return `${TIERS[tier]}は ${after === 'stage' ? LANDS[land].name : TIERS[after]}の ステージ${at}を クリアすると ひらくよ`;
+  }
+  function lockLine(tier, land) {
+    if (tierOf(tier).late) return lockTap(tier, land);
+    const { after, at } = STATE.openRule(tier);
+    return `${after === 'stage' ? '' : `${TIERS[after]}の `}ステージ${at}を クリアすると ${TIERS[tier]}が ひらくよ`;
+  }
   function tierSwitch(land, now) {
     const locked = tier => tier !== 'stage' && STATE.tierOpen(state(), tier, land) === 0;
-    const list = Object.keys(TIERS).filter(tier => { const { lands, after } = tierOf(tier); return (!lands || lands.includes(land)) && (!after || !locked(after)); });   // 神ハードは、鬼ハードが開いてから見せる
+    const list = Object.keys(TIERS).filter(tier => { const { lands, late } = tierOf(tier); return lands.includes(land) && (!late || !locked(STATE.openRule(tier).after)); });   // 神ハードは、鬼ハードが開いてから見せる
     const first = list.find(locked);
     return h('div', { class: 'adv-tiers' },
-      first ? h('p', { class: 'adv-tiers-lock' }, rt(tierOf(first).lock(land))) : null,
+      first ? h('p', { class: 'adv-tiers-lock' }, rt(lockLine(first, land))) : null,
       h('div', { class: 'adv-tiers-row', role: 'group', 'aria-label': 'むずかしさ' }, list.map(tier => h('button', {
         class: 'adv-tier', 'data-tier': tier === 'stage' ? null : tier, 'data-land': tier === 'stage' ? land : null, 'aria-pressed': String(tier === now), 'aria-disabled': locked(tier) ? 'true' : null,
         onclick: () => {
           sfx('tap');
-          if (locked(tier)) { toast(tierOf(tier).lockTap(land)); return; }
+          if (locked(tier)) { toast(lockTap(tier, land)); return; }
           if (tier === now) return;
           showTier(tier);
           go('map', { land });
