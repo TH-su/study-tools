@@ -166,7 +166,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const p = await open('', { ...PHONE, reduced: true, storage: saved() });
     const mark = () => p.page.evaluate(() => localStorage.getItem('advcfg_kami_new'));
     await toMap(p);
-    check('開いた: 「あたらしい」の印', freshTiers(await tierState(p.page)).join() === 'kami' && await mark() === null);
+    check('開いた: 「あたらしい」の印', freshTiers(await tierState(p.page)).join() === 'mark,kami' && await mark() === null);
     check('開いた: 記録（state）には入れない', !/kami_new/.test(await p.page.evaluate(() => localStorage.getItem('adv_state_v1'))));
     await checkPage(p, '開いた地図');
     await switchTier(p.page, 'kami');
@@ -181,7 +181,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await p.close();
     const odd = await open('', { ...PHONE, reduced: true, storage: { ...saved(), advcfg_kami_new: '{"こわれた"' } });
     await toMap(odd);
-    check('知らない値は「まだ」と同じ', freshTiers(await tierState(odd.page)).join() === 'kami');
+    check('知らない値は「まだ」と同じ', freshTiers(await tierState(odd.page)).join() === 'mark,kami');
     await odd.close();
     const played = await open('', { ...PHONE, reduced: true, storage: saved({ kami: 1 }) });
     await toMap(played);
@@ -194,7 +194,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const p = await open('', { ...PHONE, reduced: true, storage: saved({ kami: 1 }), block: ['adventure-kami.js'] });
     await toMap(p);
     const rest = await tierState(p.page);
-    check('部品が無い: 窓に神・絶対神の行が無く、ほかの遊び方は残る', rest.list.map(x => x.mode).join() === 'stage,ura,oni' && rest.other !== null, rest);
+    check('部品が無い: 窓に神・絶対神の行が無く、ほかの遊び方は残る', rest.list.map(x => x.mode).join() === 'stage,ura,oni' && rest.other.name === 'うら', rest);
     await p.page.evaluate(() => window.ADV_APP.go('play', { mode: 'stage', land: 'pf', stage: 1 }));
     await waitPhase(p, 'ask');
     check('部品が無い: ふつうの戦いは始まる', await p.page.locator('.adv-play-key').count() > 0);

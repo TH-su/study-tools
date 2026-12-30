@@ -1252,9 +1252,15 @@
         const shut = isShut(tier, land);
         return h('button', {
           class: 'adv-tier adv-way-row', ...tierColor(tier, land), 'aria-current': tier === now ? 'true' : null, autofocus: tier === now, 'aria-disabled': shut ? 'true' : null,
-          onclick: () => {
+          onclick: e => {
             sfx('tap');
-            if (shut) { said.replaceChildren(rt(lockTap(tier, land), [TIERS[tier]])); return; }
+            if (shut) {
+              said.replaceChildren(rt(lockTap(tier, land), [TIERS[tier]]));
+              // 文が出ると下の段が高くなる。押した行がその下に かくれたら、見える所まで送る
+              box.style.scrollPaddingBottom = `${said.parentNode.offsetHeight + 24}px`;
+              e.currentTarget.scrollIntoView({ block: 'nearest' });
+              return;
+            }
             close(null);
             if (tier !== now) moveTier(tier, land, '.adv-way');
           }

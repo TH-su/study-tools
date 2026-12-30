@@ -42,7 +42,7 @@
 // ■ openPicker(page)   「あそびかた」のボタンを押して、えらぶ窓を開く
 // ■ tierState(page)    今の切り替えの様子（窓を開いて読み、閉じて戻る）{ now: 今の遊び方, side: 'おもて' か 'うら', line: 地図の1行（無ければ ''）, mark: 「あそびかた」のボタンの「あたらしい」の印, list: 窓の行, other: 反対の側のボタン }
 //       list の1つは { mode, name, locked: 鍵つきか, icon: 印か鍵の絵があるか, fresh: 「あたらしい」の印, current: 「いま」か, lock: 鍵の文, stars: ★の数 }。other は { name, locked, icon: 鍵の絵, fresh }
-// ■ freshTiers(state)  tierState の答えの中で「あたらしい」の印が付いている物の名前の配列（反対の側は 'other'）
+// ■ freshTiers(state)  tierState の答えの中で「あたらしい」の印が付いている物の名前の配列（「あそびかた」のボタンは 'mark'・反対の側は 'other'）
 // ■ switchTier(page, mode) → 文   その遊び方を選ぶ（側がちがえば、先に「おもて」「うら」を押す）。鍵つきの物は、押しても移らず、出た文を返す（開いていれば ''）
 // ■ TIER_PARTS         切り替えの部品の CSS の書き方の配列（inView に渡す）
 import fs from 'node:fs';
@@ -144,7 +144,7 @@ export async function tierState(page) {
   await page.keyboard.press('Escape');
   return { ...top, list };
 }
-export const freshTiers = ({ list, other }) => [...list.filter(x => x.fresh).map(x => x.mode), ...(other && other.fresh ? ['other'] : [])];
+export const freshTiers = ({ mark, list, other }) => [...(mark ? ['mark'] : []), ...list.filter(x => x.fresh).map(x => x.mode), ...(other && other.fresh ? ['other'] : [])];
 export async function switchTier(page, mode) {
   const back = isBack(mode), now = () => page.evaluate(() => document.querySelector('.adv-way').dataset.tier || 'stage');
   // 鍵つきの物は、押せない物として待たれてしまうので force で押す

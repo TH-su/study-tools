@@ -1273,18 +1273,31 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   }
   // 見本では、切り替えても端末に書かない・読まない
   {
-    const p = await open('#demo=map-ura&still=1', { storage: { pf_x: '1', advcfg_tier: 'oni' } });
-    await switchTier(p.page, 'stage');
-    await switchTier(p.page, 'oni');
-    check('見本: 切り替えても、端末の物は前のまま', await tierOf(p) === 'oni' && await p.page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort())) === '[["advcfg_tier","oni"],["pf_x","1"]]');
-    await p.close();
+    // 始めの値（鬼）と ちがう遊び方で終える。書いてしまうと、値が変わって分かる
+    for (const [scene, ...path] of [['map-ura', 'stage', 'oni', 'ura'], ['map-kami', 'stage', 'kami']]) {
+      const p = await open(`#demo=${scene}&still=1`, { storage: { pf_x: '1', advcfg_tier: 'oni' } }), end = path[path.length - 1], stored = () => p.page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
+      for (const mode of path) {
+        await switchTier(p.page, mode);
+        check(`見本 ${scene}: ${mode} へ切り替えても、端末の物は前のまま（「あたらしい」の印も書かない）`, await tierOf(p) === mode && await stored() === '[["advcfg_tier","oni"],["pf_x","1"]]', [end, await stored()]);
+      }
+      await p.close();
+    }
   }
   // 窓の大きさ。窓が画面に入り、「とじる」が見えて押せて、どの行も送れば「とじる」の上に出る
   for (const [record, list, mode] of [['何もしていない', [], 'stage'], ['全部開いた', [...TOP, ['kami', 'pf', 1], ['kami', 'pf', 2]], 'kami']]) for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 320, height: 480 }, { width: 390, height: 640, fontScale: 2 }, { width: 320, height: 480, fontScale: 2 }]) {
     const at = `窓の大きさ ${record} ${size.width}×${size.height}${size.fontScale ? ' 文字200%' : ''}`, p = await open('', { ...size, storage: { adv_state_v1: hardRecord(...list), advcfg_tier: mode }, reduced: true });
     await openMap(p, 'pf');
     await openPicker(p.page);
-    if (record === '何もしていない') await p.page.locator('.adv-way-row[aria-disabled]').first().click({ force: true });   // 文が出て、下の段がいちばん高い時
+    // 開いた時に、見出しと「いま」の行が見える
+    const seenAt = css => p.page.evaluate(sel => [...document.querySelectorAll(sel)].filter(e => { const r = e.getBoundingClientRect(); return ![r.top + 3, r.bottom - 3].every(y => { const hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 40), y); return hit && (e.contains(hit) || hit.contains(e)) && !hit.matches('dialog'); }); }).map(e => e.textContent), css);
+    const lost = await seenAt('dialog h2, .adv-way-row[aria-current]');
+    check(`${at}: 開いた時に、見出しと「いま」の行が見える`, lost.length === 0, lost);
+    // 閉じている行を押して文が出ても、押した行は下の段に かくれない。最後は、いちばん上の行を押して終える（文が出て、下の段がいちばん高い時）
+    if (record === '何もしていない') for (const mode of ['zkami', 'kami', 'oni', 'ura']) {
+      await p.page.locator(`.adv-way-row[data-tier="${mode}"]`).click({ force: true });
+      const gone = await seenAt(`.adv-way-row[data-tier="${mode}"] :is(.adv-way-name, .adv-way-lock)`);
+      check(`${at}: 閉じている ${mode} を押した後も、その行の名前と条件が見える`, gone.length === 0, gone);
+    }
     const seen = await p.page.evaluate(() => {
       const box = document.querySelector('dialog'), close = box.querySelector('.adv-dialog-acts .adv-btn'), b = box.getBoundingClientRect(), c = close.getBoundingClientRect(), hit = (x, y) => document.elementFromPoint(x, y);
       const top = hit(c.left + c.width / 2, c.top + c.height / 2), bad = [];
@@ -1323,16 +1336,36 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     check(`${at}: 窓の字が読める`, box.length === 0, box);
     await p.close();
   }
-  // とても低い画面: 次に押すマス（細い画面では7面、広い方ではボスも）が、送らずに見えて、「いまここ」が切り替えのボタンに重ならない
-  const upTo = (mode, top) => Array.from({ length: top }, (_, i) => [mode, 'pf', i + 1]);
-  for (const mode of ['stage', 'ura', 'kami', 'lap2']) for (const [next, size] of [[7, TINY], [8, TINY], [8, { width: 390, height: 500 }]]) {
-    const list = mode === 'stage' ? upTo('stage', next - 1) : [...upTo('stage', 8), ...upTo('ura', mode === 'ura' ? next - 1 : 8), ['oni', 'pf', 1], ['oni', 'pf', 2], ...(['kami', 'lap2'].includes(mode) ? upTo(mode, next - 1) : [])];
-    const at = `低い画面 ${mode} ${next}面 ${size.width}×${size.height}`, p = await open('', { ...size, storage: { adv_state_v1: hardRecord(...list), advcfg_tier: mode, advcfg_kami_new: 'seen' }, reduced: true });
-    await openMap(p, 'pf');
-    const out = await inView(p.page, [...TIER_PARTS, '.adv-here-text', ...(size === TINY && next === 8 ? [] : [`.adv-square[data-stage="${next}"] [data-next]`])]);
-    check(`${at}: 切り替えと 次のマスが1画面に入る`, out.length === 0, out);
+  // 低い画面: 次に押すマスが送らずに見えて、「いまここ」が切り替えのボタンに重ならず、国のひとこと（裏のしばり・ちからだめしの説明）も出ている
+  // 320×454 のボスの面は、前の版でも画面に入らない高さなので、マスは7面だけを見る
+  const upTo = (mode, land, top) => Array.from({ length: top }, (_, i) => [mode, land, i + 1]);
+  const LOW = [TINY, { width: 320, height: 501 }, { width: 320, height: 529 }, { width: 320, height: 547 }, { width: 360, height: 500 }, { width: 390, height: 500 }];
+  for (const size of LOW) for (const [land, mode, trial] of [['pf', 'stage'], ['mul', 'stage'], ['pf', 'stage', true], ['pf', 'ura'], ['pf', 'kami'], ['pf', 'lap2']]) for (const next of [7, 8]) {
+    const list = mode === 'stage' ? upTo('stage', land, next - 1) : [...upTo('stage', 'pf', 8), ...upTo('ura', 'pf', mode === 'ura' ? next - 1 : 8), ['oni', 'pf', 1], ['oni', 'pf', 2], ...(['kami', 'lap2'].includes(mode) ? upTo(mode, 'pf', next - 1) : [])];
+    const at = `低い画面 ${size.width}×${size.height} ${land} ${trial ? 'ちからだめし' : mode} ${next}面`, p = await open('', { ...size, storage: { adv_state_v1: hardRecord(...list), advcfg_tier: mode, advcfg_kami_new: 'seen' }, reduced: true });
+    await p.page.evaluate(([l, t]) => window.ADV_APP.go('map', { land: l, trial: t }), [land, Boolean(trial)]);
+    const top = await inView(p.page, [...TIER_PARTS, '.adv-here-text', '.adv-map-about']);
+    check(`${at}: 切り替え・「いまここ」・ひとことが1画面に入る`, top.length === 0, top);
+    if (size !== TINY || next === 7) {
+      const out = await inView(p.page, [`.adv-square[data-stage="${next}"] [data-next]`]);
+      check(`${at}: 次のマスが1画面に入る`, out.length === 0, out);
+    }
     const gap = await p.page.evaluate(() => Math.round(document.querySelector('.adv-here').getBoundingClientRect().top - Math.max(...[...document.querySelectorAll('.adv-way, .adv-side')].map(e => e.getBoundingClientRect().bottom))));
     check(`${at}: 「いまここ」が切り替えに重ならない`, gap >= 0, gap);
+    await p.close();
+  }
+  // 1だんに並ぶ いちばん細い幅で、いちばん長い名前と、鍵つきの「うら」。名前・矢印・札がボタンの中で重ならない。「あたらしい」は札にも鍵の1行の字にも重ならない
+  for (const width of [320, 360, 374, 375, 390]) for (const [mode, kami] of [['zkami', 2], ['stage', 0]]) {   // どちらも「あたらしい」が付く記録（絶対神を まだ1回も見ていない・神を まだ見ていない）
+    const at = `切り替えの中 幅${width} ${mode}`, list = [...upTo('stage', 'pf', 8), ...upTo('ura', 'pf', 7), ['oni', 'pf', 1], ['oni', 'pf', 2], ...upTo('kami', 'pf', kami)];
+    const p = await open('', { width, height: 700, storage: { adv_state_v1: hardRecord(...list), advcfg_tier: mode }, reduced: true });
+    await openMap(p, 'pf');
+    const seen = await p.page.evaluate(() => {
+      const box = css => { const e = document.querySelector(css); return e ? e.getBoundingClientRect() : null; }, way = box('.adv-way'), name = box('.adv-way-name'), more = box('.adv-way-more'), tag = box('.adv-way-tag'), mark = box('.adv-way .adv-tier-new');
+      const lock = document.createRange(); lock.selectNodeContents(document.querySelector('.adv-tiers-lock'));
+      return { inside: name.right <= more.left && more.right <= way.right - 6, mark: mark ? mark.left >= tag.right && mark.top >= lock.getBoundingClientRect().bottom - 1 : null, numbers: [name.right, more.left, more.right, way.right, tag.right, mark && mark.left].map(x => Math.round(x)) };
+    });
+    check(`${at}: 名前と矢印がボタンの中`, seen.inside, seen);
+    check(`${at}: 「あたらしい」が ほかの字に重ならない`, seen.mark === true, seen);
     await p.close();
   }
 

@@ -169,7 +169,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const p = await open('', { ...PHONE, reduced: true, storage: saved() }), mark = () => p.page.evaluate(() => localStorage.getItem('advcfg_zkami_new'));
     await toMap(p);
     const open6 = await tierState(p.page);
-    check('開いた: 神の次に並び、「あたらしい」の印', open6.list.map(x => x.mode).join() === 'stage,ura,oni,kami,zkami' && open6.other !== null && freshTiers(open6).join() === 'zkami' && await mark() === null, open6);
+    check('開いた: 神の次に並び、「あたらしい」の印', open6.list.map(x => x.mode).join() === 'stage,ura,oni,kami,zkami' && open6.other.name === 'うら' && freshTiers(open6).join() === 'mark,zkami' && await mark() === null, open6);
     await checkPage(p, '開いた地図');
     await switchTier(p.page, 'zkami');
     check('開くと 絶対神の地図・印が消える', await p.page.locator('.adv-view[data-tier="zkami"] .adv-vista[data-sky="zkami"]').count() === 1 && freshTiers(await tierState(p.page)).length === 0 && await mark() === 'seen');

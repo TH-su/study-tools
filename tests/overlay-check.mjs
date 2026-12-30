@@ -167,12 +167,13 @@ await runChecks(async ({ open, check }) => {
     '全部開いた': { steps: land => [['stage', 8], ['ura', 8], ...(land === 'pf' ? [['oni', 2], ['kami', 2], ['zkami', 3]] : []), ['lap2', 1]], open: ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2'], stars: { stage: 16, ura: 16, oni: 4, kami: 4, zkami: 6, lap2: 2 } },
     '裏だけ遊んだ': { steps: () => [], tried: 'lap2', open: ['stage', 'lap2'], stars: {} }
   };
+  const starsIn = text => { const m = text.match(/(\d+)\/24$/); return m ? Number(m[1]) : text; };   // 数の全部を取り出す（後ろだけ見ると、16 も 6 に見える）
   for (const land of CORE.LANDS) for (const [shape, { steps, tried, open: opened, stars }] of Object.entries(SHAPES)) {
     const at = `えらぶ窓 ${land} ${shape}`, p = await open('', { ...PHONE, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo(land, steps(land), tried) } });
     await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
     const rowsOk = (list, modes, now) => list.map(x => x.mode).join() === modes.join() && list.every(x => {
       const shut = !opened.includes(x.mode);
-      return x.name === NAMES[x.mode] && x.locked === shut && x.current === (x.mode === now) && x.lock === (shut ? LOCKS[x.mode].line : '') && (shut ? x.stars === '' && x.icon : x.stars.endsWith(`${stars[x.mode] || 0}/24`));
+      return x.name === NAMES[x.mode] && x.locked === shut && x.current === (x.mode === now) && x.lock === (shut ? LOCKS[x.mode].line : '') && (shut ? x.stars === '' && x.icon : starsIn(x.stars) === (stars[x.mode] || 0));
     });
     const front = await tierState(p.page), backShut = !opened.includes('lap2');
     check(`${at}: 表の行・鍵・開く条件・★の数`, front.side === 'おもて' && rowsOk(front.list, FRONT[land], 'stage'), front);
@@ -208,7 +209,7 @@ await runChecks(async ({ open, check }) => {
         return { mode: document.querySelector('.adv-view').dataset.tier || 'stage', sky: document.querySelector('.adv-vista').dataset.sky, foe: document.querySelector('.adv-square-boss').innerHTML, squares: [count('done'), count('open'), count('locked')], stars: document.querySelector('.adv-head-stars').textContent };
       });
       const { foe: _, ...brief } = got;
-      check(`切り替えた先 ${mode}: 空・面の開き・★`, said === '' && got.mode === mode && (sky ? got.sky === sky : ['asa', 'hiru', 'yuu', 'yoru'].includes(got.sky)) && got.squares.join() === [done, isOpen, shut].join() && got.stars.endsWith(`${stars}/24`), brief);
+      check(`切り替えた先 ${mode}: 空・面の開き・★`, said === '' && got.mode === mode && (sky ? got.sky === sky : ['asa', 'hiru', 'yuu', 'yoru'].includes(got.sky)) && got.squares.join() === [done, isOpen, shut].join() && starsIn(got.stars) === stars, brief);
       check(`切り替えた先 ${mode}: 相手の絵`, got.foe === want);
     }
     noError(p, '切り替えた先');
