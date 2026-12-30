@@ -12,7 +12,7 @@
 // 流れ: enter → battle（ask 問題を出す → settle 答えが決まる → next）→ showResult。
 //   最後の答えが決まった時に終わりの記録まで済ませるので、結果を見る前に閉じてもクリアは消えない。
 //   A.commit が null を返したら、そこで終える（やりかけも書かない。殻がホームへ移す）。
-// 端末に置くのは advcfg_howto だけ: 「あそびかた」を見た国の名前（pf など。裏モードで見た時は lap2:pf）の配列。記録を最初からにした時（A.onStartOver）に消す。
+// 端末に置くのは advcfg_howto だけ: 「あそびかた」を見た国の名前（pf など。裏で見た時は、裏の遊び方の名前を付けて lap2:pf）の配列。記録を最初からにした時（A.onStartOver）に消す。
 (function () {
   'use strict';
 
@@ -263,9 +263,9 @@
   /* ---------- あそびかた ---------- */
   const HOW_KEY = 'advcfg_howto';
   let howNow = [];   // 端末に書けなかった分。開いている間は2度出さない
-  // 裏モードの説明は ふつうと違うので、見た印を分ける
-  const LAP_MARK = 'lap2:', howMark = (mode, land) => (mode === 'lap2' ? LAP_MARK + land : land);
-  const HOW_MARKS = C.LANDS.flatMap(land => [land, LAP_MARK + land]);
+  // 裏の説明は ふつうと違うので、見た印を、裏の遊び方ごとに分ける（元がハードの裏は lap2:pf）
+  const LAPS = Object.keys(C.MODE_TABLE).filter(mode => C.MODE_TABLE[mode].lap), howMark = (mode, land) => (LAPS.includes(mode) ? `${mode}:${land}` : land);
+  const HOW_MARKS = C.LANDS.flatMap(land => [land, ...LAPS.map(mode => howMark(mode, land))]);
   function seenHow() {
     let kept = [];
     try {
@@ -1132,7 +1132,7 @@
     function entranceWords() {
       const { total, needFirst, shields, lives } = C.runSummary(run), stage = stageName(params.stage);
       if (guard) return { kicker: `むげんの塔 ${params.floor}階`, name: '塔の 番人', line: `${total}問中 ${needFirst}問 いっぱつで とおれる` };
-      if (isMake(mode)) return { kicker: `${A.tiers[mode]} ${stage}`, name: K.kamiStage(params.stage, mode).name, line: `いのちは ${lives}こ。${total}問 ぜんぶ つくりきれ！` };
+      if (isMake(mode)) return { kicker: `${A.tiers[mode]} ${stage}`, name: K.kamiStage(params.stage, C.makeName(mode)).name, line: `いのちは ${lives}こ。${total}問 ぜんぶ つくりきれ！` };
       if (styleOf(mode) === 'lives') return { kicker: `${A.tiers[mode]} ${stage}`, name: A.tierOf(mode).who, line: `いのちは ${lives}こ。${total}問 ぜんぶ ときぬけ！` };
       const boss = `まもりは ${shields}まい。${total}問中 ${needFirst}問 いっぱつで かてる`;
       if (isTier(mode)) return { kicker: `${landName(run.land)} ${A.tiers[mode]}`, name: isBoss(run) ? chiefName() : stage, line: isBoss(run) ? boss : `${total}問中 ${needFirst}問 いっぱつで クリア`, bind: newBind() };
@@ -1249,7 +1249,7 @@
       },
       make: () => {
         const left = sum.toGo.questions, { who } = A.tierOf(mode);
-        if (sum.cleared) return boss ? [`${K.kamiStage(params.stage, mode).name}を クリア！！`, sum.stars === 3 ? `いのちを まもりきった！ きみは 数を つくる ${who}だ！` : `${who}も おどろく 力だ！ きみは 数を つくる ${who}だ！`] : [`${A.tiers[mode]} ${name} クリア！`, sum.stars === 3 ? `おてつき 0！ ${who}も にっこり！` : `いのちを ${sum.livesLeft}こ のこして つくりきった！ すごい！`];
+        if (sum.cleared) return boss ? [`${K.kamiStage(params.stage, C.makeName(mode)).name}を クリア！！`, sum.stars === 3 ? `いのちを まもりきった！ きみは 数を つくる ${who}だ！` : `${who}も おどろく 力だ！ きみは 数を つくる ${who}だ！`] : [`${A.tiers[mode]} ${name} クリア！`, sum.stars === 3 ? `おてつき 0！ ${who}も にっこり！` : `いのちを ${sum.livesLeft}こ のこして つくりきった！ すごい！`];
         return [`あと ${left}問だった！`, left === sum.total ? (C.stageRule({ mode, land: params.land, stage: params.stage }).binds ? 'ちずに もどって、ひでんの書を よもう' : 'ひでんの書を よんで、もういちど いこう！') : `${sum.total}問中 ${sum.total - left}問 つくれたよ。${who}も 見ていたよ`];
       },
       stage: () => (sum.escaped ? ['ボスは にげていった', 'とき方は 見たね。もう一度 ちょうせんしよう']

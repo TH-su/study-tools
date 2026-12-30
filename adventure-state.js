@@ -902,9 +902,9 @@
       st.chest = 'ready';
       c.rewards.push({ type: 'chestReady', land, stage });
     }
-    const ura = tierOpen(c.s, 'ura', land);
+    const waiting = waitingAfter(c.s, 'stage', land);
     openStage(c, land, Math.min(stage + 1, c.core.RULES.STAGES));
-    if (!ura && tierOpen(c.s, 'ura', land)) c.rewards.push({ type: 'unlock', what: 'ura', land });   // ちからだめしで開いた時は、知らせを出さない（地図では開いている）
+    for (const what of waiting) if (tierOpen(c.s, what, land)) c.rewards.push({ type: 'unlock', what, land });   // ちからだめしで開いた時は、知らせを出さない（地図では開いている）
     questAdd(c, 'stage2');
     if (newThree) questAdd(c, 'star3');
   }
@@ -928,7 +928,7 @@
       giveXp(c, xpTotal(ev));
       if (!day.lands.includes(land)) day.lands.push(land);
       const stars = Math.max(1, amount(ev.stars, 3)), newThree = stars === 3 && st.stars < 3;
-      const open = tierOpen(s, tier, land), waiting = Object.keys(OPEN_RULES).filter(k => OPEN_RULES[k].after === tier && !tierOpen(s, k, land));
+      const open = tierOpen(s, tier, land), waiting = waitingAfter(s, tier, land);
       st.clears += 1;
       st.stars = Math.max(st.stars, stars);
       rewards.push({ type: 'stars', tier, land, stage, stars, best: st.stars });
@@ -1002,6 +1002,8 @@
     const top = tierTop(state, tier, land);
     return top > 0 ? Math.min(top + 1, Object.keys(state.lands[land].stages).length) : firstOpen(state, tier, land) ? 1 : 0;
   }
+  // 遊び方 tier のクリアで開く物（OPEN_RULES の after）のうち、その国でまだ開いていない物の名前
+  const waitingAfter = (state, tier, land) => Object.keys(OPEN_RULES).filter(k => OPEN_RULES[k].after === tier && !tierOpen(state, k, land));
   // 対戦の、強さ strength（null はふつう）の相手 i の記録。まだ無ければ undefined
   function duelsOf(state, strength, i) {
     const list = strength === null ? state.speed.rivals : state.tiers && own(state.tiers, SPEED_TIERS[strength].key);

@@ -1,7 +1,7 @@
 'use strict';
 // 絶対神ハード（mode 'zkami'）の試験。神の表・見せない印・記録・控え・クラウド保存と、今までの遊び方が前の版と同じ事を見る。
 // 答えの検算と解き手は kami-rates.mjs の物を借りる。
-// 前の版（ed8857f）は before-zkami.js が git から読む。前の版の core も、「つくる」問題は今の版の adventure-kami.js を読むので（before.js の頭）、問題と手は before('kami') とじかに比べる。
+// 前の版（ed8857f）は before-zkami.js が git から読む。前の版の core は、神の部品も同じ版の物を読む（before.js の頭）。問題と手は before('kami') ともじかに比べる。
 // クラウドの受け口は、本物の gas/adventure-sync.js の判定（judge_）を使う偽物で、外へは通信しない。
 const test = require('node:test');
 const assert = require('node:assert/strict');
