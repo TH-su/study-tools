@@ -1106,13 +1106,13 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   };
   const URA = [['stage', 'pf', 1], ['stage', 'pf', 2]], ONI = [...URA, ['ura', 'pf', 1], ['ura', 'pf', 2]];
   const tierOf = p => p.page.evaluate(() => document.querySelector('.adv-view').dataset.tier || 'stage');
-  const pick = (p, name) => p.page.locator('.adv-tier', { hasText: name }).last().click({ force: true });   // 「鬼ハード」は「ハード」より後ろにある。鍵の付いた物も押す
+  const pick = (p, name) => p.page.locator('.adv-tier').filter({ hasText: new RegExp(`^${name}$`) }).click({ force: true });   // 名前の全部が合う物（「ハード」は「鬼ハード」「裏（ハード）」にも入っている）。鍵の付いた物も押す
   const openMap = (p, land) => p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
   const squares = (p, state) => p.page.locator(`.adv-square-btn[data-state="${state}"]`).count();
   {
     const p = await open('', { storage: { adv_state_v1: hardRecord() }, reduced: true });
     await openMap(p, 'pf');
-    check('切り替え: 森は4つ・開いていない2つは鍵', await p.page.locator('.adv-tier').count() === 4 && await p.page.locator('.adv-tier[aria-disabled="true"]').count() === 2);
+    check('切り替え: 森は4つ・開いていない3つは鍵', await p.page.locator('.adv-tier').count() === 4 && await p.page.locator('.adv-tier[aria-disabled="true"]').count() === 3);   // ハード・鬼ハード・裏（ハード）。裏は、ハードのボスで開く形に変わった
     check('切り替え: 開く条件の1行', (await wordsOf(p, '.adv-tiers-lock')).includes(`ステージ${STATE.URA_OPEN_AT - 1}を クリアすると ハードが ひらくよ`), await wordsOf(p, '.adv-tiers-lock'));
     await pick(p, '鬼ハード');
     check('切り替え: 閉じている物は押しても変わらず、条件を言う', await tierOf(p) === 'stage' && (await wordsOf(p, '.adv-toast')).includes(`ハードの ステージ${STATE.ONI_OPEN_AT}`), await wordsOf(p, '.adv-toast'));

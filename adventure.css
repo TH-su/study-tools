@@ -48,7 +48,7 @@
 [data-tier="kami"], .adv-dialog--kami { --adv-land: #0b6b80; --adv-land-ink: #0a5162; --adv-land-deep: #0a5c6e; --adv-ground: #fdf1c8; }
 /* 絶対神ハード（夜の空の 紺に、金の輪） */
 [data-tier="zkami"], .adv-dialog--zkami { --adv-land: #2b2f77; --adv-land-ink: #2b2f77; --adv-land-deep: #2b2f77; --adv-ground: #e4e3f5; }
-/* 裏モード（色のぬけた もう1つの世界の 鉄色） */
+/* 裏（ハード）（色のぬけた もう1つの世界の 鉄色） */
 [data-tier="lap2"], .adv-dialog--lap2 { --adv-land: #465069; --adv-land-ink: #343d53; --adv-land-deep: #3b445b; --adv-ground: #dde1ea; }
 html[data-theme="night"] {
   color-scheme: dark;
@@ -476,9 +476,18 @@ html[data-theme="night"] .adv-star-off path { fill: none; stroke: #7f8bb8; strok
 .adv-square-btn[data-boss][data-state="locked"] .adv-disc .adv-art { width: 24px; }
 .adv-square-chest { position: absolute; right: -12px; top: -14px; width: 40px; animation: adv-hop 1.8s ease-in-out infinite; }
 @keyframes adv-hop { 0%, 60%, 100% { transform: none; } 70% { transform: translateY(-9px) rotate(-7deg); } 80% { transform: scale(1.08, .9); } 90% { transform: translateY(-4px); } }
-.adv-here { position: absolute; z-index: 1; bottom: calc(100% - 20px); left: 50%; width: 88px; margin-left: -44px; display: grid; justify-items: center; pointer-events: none; }
-.adv-here-text { padding: 1px 10px; border-radius: 99px; background: var(--adv-gold); color: var(--adv-gold-ink); font-size: min(var(--adv-fs-s), 18px); font-weight: 700; line-height: 1.5; white-space: nowrap; }
-.adv-here-buddy { width: 68px; margin-top: -6px; animation: adv-step 1.5s ease-in-out infinite; transform-origin: 50% 95%; }
+.adv-here { position: absolute; z-index: 1; bottom: calc(100% - 24px); left: 50%; width: 88px; margin-left: -44px; display: grid; grid-template-columns: 100%; justify-items: center; pointer-events: none; }
+.adv-here-text { position: relative; z-index: 1; padding: 1px 10px; border-radius: 99px; background: var(--adv-gold); color: var(--adv-gold-ink); font-size: min(var(--adv-fs-s), 18px); font-weight: 700; line-height: 1.5; white-space: nowrap; }
+.adv-here-buddy { width: 56px; margin-top: -6px; animation: adv-step 1.5s ease-in-out infinite; transform-origin: 50% 95%; }
+/* 札と相棒は、上の段の★や番号に重ねない。4と5は、上のボスが半マス横にいるので、ボスの★の外がわへ よける（広い画面では はじめから離れている）。4の札は右はしをそろえ、長い文や大きい文字では左へ伸ばす（画面の右に出さない） */
+@media (max-width: 559px) {
+  .adv-square[data-stage="4"] .adv-here { margin-left: -29px; } .adv-square[data-stage="4"] .adv-here-text { justify-self: end; left: 4px; }
+  .adv-square[data-stage="5"] .adv-here { margin-left: -59px; } .adv-square[data-stage="5"] .adv-here-text { right: 9px; }
+}
+@media (max-width: 359px) {
+  .adv-here-buddy { width: 50px; margin-top: -10px; }
+  .adv-square:is([data-stage="4"], [data-stage="5"]) .adv-here-text { padding-inline: 5px; }
+}
 @keyframes adv-step { 0%, 100% { transform: scale(1.06, .94); } 45% { transform: translateY(-7px) scale(.97, 1.04); } }
 .adv-others { display: flex; justify-content: center; gap: 14px; margin-top: 22px; }
 .adv-other { display: grid; justify-items: center; width: 64px; padding: 2px; border: 0; background: none; font-weight: 700; line-height: 1.4; }

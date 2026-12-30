@@ -73,7 +73,7 @@
 //     body は文字か、h() で作った要素（p の中に入る）。danger:true は、記録が入れかわる・消える操作の最後の確かめ（主ボタンが赤くなる）
 // prompt({title, body, label, ok, cancel, check, danger}) → Promise<文字|null>   入力欄つきの窓。前後の空白を取った文字を返す。やめた時は null。
 //     check(文字) が文を返すと、それを欄の下に出して閉じない（よい時は '' か null を返す）
-// rt(文) → 要素                                決まった語（素数・分配・峠 など）にふりがなを付けた span。設定 furigana が false なら付けない。
+// rt(文, 折らない語の配列?) → 要素              決まった語（素数・分配・峠 など）にふりがなを付けた span。設定 furigana が false なら付けない。
 //     国の名前・見出し・主なボタンに使う。読みは CSS が描くので、textContent と読み上げの名前は元の文のまま
 // lands.pf・mul・dl・kj → {name, about, place, color}   国の名前・ひとこと・景色の絵（art に渡す svg）・色（粒の colors 用）。
 //     画面の色は今までどおり data-land を付けて CSS の変数で
@@ -128,7 +128,7 @@
   };
   // 国の地図の遊び方。遊び方で変わる所は、全部この表から読む（戦いの画面も tierOf で読む）。並びは切り替えのボタンの順・鍵は play の mode と同じ
   //   lands・lives・make（遊べる国・いのちで戦うか・「つくる」問題か）は、持ち主の core の MODE_TABLE から、下で足す ／ who いのちで戦う相手の名前
-  //   late 前の遊び方が開くまで、ボタンも出さない（前の遊び方と、開くステージは state の openRule。鍵の文も lockLine・lockTap がそこから作る） ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
+  //   late 前の遊び方が開くまで、ボタンも出さない（前の遊び方と、開くステージは state の openRule。鍵の文も lockLine・lockTap がそこから作る） ／ lockLine・lockTap 自分の名前 → 鍵の文（省くと、上の共通の形） ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
   //   fresh 初めて開くまで「あたらしい」の印を出す物の、端末の鍵 ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
   const TIER_TABLE = {
     stage: { name: 'ふつう' },
@@ -153,8 +153,11 @@
       fresh: 'advcfg_zkami_new'
     };
   }
-  // 裏モード（2周目）。はじめから開いている（state の openRule）。しばりの文は bindLines
-  TIER_TABLE.lap2 = { name: '裏モード', about: land => bindLines(CORE.stageRule({ mode: 'lap2', land, stage: 1 }).binds)[0], sky: 'lap2' };
+  // 裏（ハード）（2周目）。しばりの文は bindLines。開くのはハードのボスなので、鍵の文は「ステージ8」でなく「ボス」と言う
+  TIER_TABLE.lap2 = {
+    name: '裏（ハード）', about: land => bindLines(CORE.stageRule({ mode: 'lap2', land, stage: 1 }).binds)[0], sky: 'lap2',
+    lockLine: name => `${TIER_TABLE.ura.name}の ボスを クリアすると ${name}が ひらくよ`, lockTap: name => `${name}は ${TIER_TABLE.ura.name}の ボスを クリアすると ひらくよ`
+  };
   const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
   // 遊べる国・いのちで戦うか・「つくる」問題かを、core の表から写す。足すのは今ある行だけ（表にあっても、まだ遊べない遊び方や部品の無い遊び方の行は作らない）
   if (CORE) for (const mode of Object.keys(TIER_TABLE)) { const { lands, lives, make } = CORE.MODE_TABLE[mode]; Object.assign(TIER_TABLE[mode], { lands, lives, make }); }
@@ -229,8 +232,13 @@
     番人: 'ばんにん', 鬼: 'おに', 裏: 'うら', 相棒: 'あいぼう', 称号: 'しょうごう', 控え: 'ひかえ'
   };
   const HARD_WORDS = new RegExp(Object.keys(READINGS).sort((a, b) => b.length - a.length).join('|'), 'g');   // 長い語から当てる
-  function rt(text) {
-    const box = h('span', { class: 'adv-rt' });
+  function rt(text, keep = []) {
+    const box = h('span', { class: 'adv-rt' }), word = keep.filter(w => text.includes(w))[0];
+    if (word) {   // 折らない語を1つ包み、残りの語は前と後ろで同じに
+      const at = text.indexOf(word), parts = [rt(text.slice(0, at), keep), h('span', { class: 'adv-keep' }, ...rt(word).childNodes), rt(text.slice(at + word.length), keep)];
+      box.append(...parts.flatMap(x => (x.className === 'adv-rt' ? [...x.childNodes] : [x])));
+      return box;
+    }
     if (settings().furigana === false) { box.textContent = text; return box; }
     let from = 0;
     for (const m of text.matchAll(HARD_WORDS)) {
@@ -1200,10 +1208,12 @@
   const mapTier = land => { const tier = wantedTier(); return tier === 'stage' || STATE.tierOpen(state(), tier, land) > 0 ? tier : 'stage'; };
   // 閉じている遊び方の、開く条件の文。lockTap は押した時（どの国の話かも言う）、lockLine は地図の1行
   function lockTap(tier, land) {
+    if (tierOf(tier).lockTap) return tierOf(tier).lockTap(TIERS[tier]);
     const { after, at } = STATE.openRule(tier);
     return `${TIERS[tier]}は ${after === 'stage' ? LANDS[land].name : TIERS[after]}の ステージ${at}を クリアすると ひらくよ`;
   }
   function lockLine(tier, land) {
+    if (tierOf(tier).lockLine) return tierOf(tier).lockLine(TIERS[tier]);
     if (tierOf(tier).late) return lockTap(tier, land);
     const { after, at } = STATE.openRule(tier);
     return `${after === 'stage' ? '' : `${TIERS[after]}の `}ステージ${at}を クリアすると ${TIERS[tier]}が ひらくよ`;
@@ -1213,7 +1223,7 @@
     const list = Object.keys(TIERS).filter(tier => { const { lands, late } = tierOf(tier); return lands.includes(land) && (!late || !locked(STATE.openRule(tier).after)); });   // 神ハードは、鬼ハードが開いてから見せる
     const first = list.find(locked);
     return h('div', { class: 'adv-tiers' },
-      first ? h('p', { class: 'adv-tiers-lock' }, rt(lockLine(first, land))) : null,
+      first ? h('p', { class: 'adv-tiers-lock' }, rt(lockLine(first, land), [TIERS[first]])) : null,
       h('div', { class: 'adv-tiers-row', role: 'group', 'aria-label': 'むずかしさ' }, list.map(tier => h('button', {
         class: 'adv-tier', 'data-tier': tier === 'stage' ? null : tier, 'data-land': tier === 'stage' ? land : null, 'aria-pressed': String(tier === now), 'aria-disabled': locked(tier) ? 'true' : null,
         onclick: () => {
@@ -1405,7 +1415,9 @@
       const stars = normal ? STAGES.reduce((n, i) => n + s.lands[land].stages[i].stars, 0) : sum.tiers[tier][land].stars;
       // この国の中で次に押すマス。全部クリアした国では、いちばん先のマスに相棒が立つだけにする
       const target = normal ? landTarget(land) : null, open = normal ? s.lands[land].open : STATE.tierOpen(s, tier, land);
-      const nextStage = target ? target.stage : !normal && !STATE.tierStage(s, tier, land, open).clears ? open : 0;
+      // 全部の面が開いた遊び方（裏（ハード））では、いちばん先（ボス）でなく、まだクリアしていない いちばん小さい面
+      const isLeft = i => !STATE.tierStage(s, tier, land, i).clears, wide = !normal && open === BOSS && STATE.openRule(tier).all;
+      const nextStage = target ? target.stage : normal ? 0 : (wide && STAGES.find(isLeft)) || (isLeft(open) ? open : 0);
       const standing = nextStage || open;
       box.dataset.land = land;
       if (!normal) box.dataset.tier = tier;
@@ -1792,6 +1804,7 @@
     oni: () => ({ name: '鬼ハード', line: 'いのちが なくなったら おしまい。きみに ときぬけるかな？', picture: ART.oni({ mood: 'happy' }) }),
     kami: () => ({ name: '神ハード', line: '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     zkami: () => ({ name: MAKE_NAMES.zkami, line: '数を つくっても、できあがるまで 見えないよ。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
+    lap2: r => ({ name: TIERS.lap2, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
     speedOni: r => ({ name: `${ART.RIVALS[r.rival].name}の「鬼」`, line: 'ほんきの はやさで きょうそう できるよ', picture: ART.oniMark() }),
     speedKami: r => ({ name: `${ART.RIVALS[r.rival].name}の 「神」`, line: '数が 式で 出る きょうそうだよ', picture: ART.kami({ mood: 'happy' }) }),
     speedZettai: r => ({ name: `${ART.RIVALS[r.rival].name}の 「絶対神」`, line: 'のこりの 数が さいごまで 見えない きょうそうだよ', picture: ART.kami({ mood: 'happy' }) })

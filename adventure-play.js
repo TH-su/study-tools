@@ -33,7 +33,7 @@
     sim: 'これと にた いみの ことばは どれ？', opp: 'これと はんたいの いみの ことばは どれ？'
   };
   const MODES = [...Object.keys(A.tiers), 'trial', 'tower', 'review', 'chest'];   // 神ハードの部品が読めない回は、A.tiers に神ハードが無い
-  const isTier = mode => mode !== 'stage' && Boolean(A.tierOf(mode));   // ハード・鬼ハード・神ハード・裏モード。名前は A.tiers、遊び方ごとの違いは A.tierOf
+  const isTier = mode => mode !== 'stage' && Boolean(A.tierOf(mode));   // ハード・鬼ハード・神ハード・裏（ハード）。名前は A.tiers、遊び方ごとの違いは A.tierOf
   const isMake = mode => isTier(mode) && Boolean(A.tierOf(mode).make);   // 「つくる」問題の遊び方（神ハード）
   // 登場と結果の見せ方: 'make'（つくる）・'lives'（いのちで戦う）・'hard'（いっぱつの数で決まる、ふつうの ほか）。地図の遊び方でない物と ふつうは、mode のまま
   const styleOf = mode => (!isTier(mode) ? mode : isMake(mode) ? 'make' : A.tierOf(mode).lives ? 'lives' : 'hard');
@@ -1234,7 +1234,7 @@
     const lack = sum.needFirst - sum.firstCount;
     const name = params.stage ? stageName(params.stage) : '', boss = params.stage === BOSS_STAGE;
     const words = {
-      // ハードと裏モード
+      // ハードと裏（ハード）
       hard: () => {
         if (sum.escaped) return ['ボスは にげていった', 'とき方は 見たね。もう一度 ちょうせんしよう'];
         const { first, shown } = sum.toGo, tier = A.tiers[mode], { binds } = C.stageRule({ mode, land: params.land, stage: params.stage });
@@ -1509,7 +1509,7 @@
       h('div', { class: 'adv-play-finish' },
         h('div', { class: 'adv-play-scene', 'data-sky': skyOf(mode), 'data-cheer': Boolean(cheer), 'data-ribbon': Boolean(stars || stairs), 'data-finale': crown ? '1' : null }, backdrop(), beaten, crown && crown.node, stars, stairs ? stairs.node : hero, cheer),
         h('div', { class: 'adv-play-report' },
-          h1, h('p', { class: 'adv-play-lead' }, rt(text)), meter,
+          h1, h('p', { class: 'adv-play-lead' }, rt(text, ['かんぺきだね', ...(tier ? [A.tiers[mode]] : [])])), meter,
           meter ? null : h('p', { class: 'adv-play-first' }, 'いっぱつ ', h('b', {}, String(sum.firstCount)), `/${sum.total}問`, sum.comboMax >= 3 ? h('span', {}, `さいこう ${sum.comboMax}コンボ`) : null),
           xp && xp.node,
           chestButton,
@@ -1651,7 +1651,7 @@
   A.demoScene('result-zkami', () => { openTop(3); demoPlay({ ...zkamiRoom(3), answers: allFirst(zkamiRoom(3)), ended: true }); });
   A.demoScene('result-zkami-out', () => { openTop(3); demoPlay({ ...zkamiRoom(4), answers: allFirst(zkamiRoom(4)).slice(2), out: true, ended: true }); });
   A.demoScene('clear-zkami-8', () => { openTop(8); demoPlay({ ...zkamiRoom(8), answers: allFirst(zkamiRoom(8)), ended: true }); });
-  /* 裏モード */
+  /* 裏（ハード） */
   const lapRoom = (stage, land = 'pf') => ({ mode: 'lap2', land, stage });
   const lapMap = top => { openTiers(3, 2, 1, top); A.showTier('lap2'); A.go('map', { land: 'pf' }); };
   A.demoScene('map-lap2', () => lapMap(1));
