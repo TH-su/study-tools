@@ -452,6 +452,7 @@ html[data-theme="night"] .adv-land-view { filter: brightness(.74) saturate(.9); 
   .adv-tiers-lock { padding-block: 0; line-height: 1.3; }
   .adv-way { min-height: max(46px, calc(2rem + 14px)); padding-block: 8px 0; }
   .adv-sides { padding: 0; }
+  .adv-map-top + .adv-ground { padding-top: 33px; }
   .adv-board { margin-top: 0; }
 }
 [data-view="map"][data-tier="oni"] .adv-other { color: var(--adv-night-ink); }
