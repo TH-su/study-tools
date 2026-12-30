@@ -476,12 +476,12 @@ html[data-theme="night"] .adv-star-off path { fill: none; stroke: #7f8bb8; strok
 .adv-square-btn[data-boss][data-state="locked"] .adv-disc .adv-art { width: 24px; }
 .adv-square-chest { position: absolute; right: -12px; top: -14px; width: 40px; animation: adv-hop 1.8s ease-in-out infinite; }
 @keyframes adv-hop { 0%, 60%, 100% { transform: none; } 70% { transform: translateY(-9px) rotate(-7deg); } 80% { transform: scale(1.08, .9); } 90% { transform: translateY(-4px); } }
-.adv-here { position: absolute; z-index: 1; bottom: calc(100% - 24px); left: 50%; width: 88px; margin-left: -44px; display: grid; justify-items: center; pointer-events: none; }
+.adv-here { position: absolute; z-index: 1; bottom: calc(100% - 24px); left: 50%; width: 88px; margin-left: -44px; display: grid; grid-template-columns: 100%; justify-items: center; pointer-events: none; }
 .adv-here-text { position: relative; z-index: 1; padding: 1px 10px; border-radius: 99px; background: var(--adv-gold); color: var(--adv-gold-ink); font-size: min(var(--adv-fs-s), 18px); font-weight: 700; line-height: 1.5; white-space: nowrap; }
 .adv-here-buddy { width: 56px; margin-top: -6px; animation: adv-step 1.5s ease-in-out infinite; transform-origin: 50% 95%; }
-/* 札と相棒は、上の段の★や番号に重ねない。4と5は、上のボスが半マス横にいるので、ボスの★の外がわへ よける（広い画面では はじめから離れている） */
+/* 札と相棒は、上の段の★や番号に重ねない。4と5は、上のボスが半マス横にいるので、ボスの★の外がわへ よける（広い画面では はじめから離れている）。4の札は右はしをそろえ、長い文や大きい文字では左へ伸ばす（画面の右に出さない） */
 @media (max-width: 559px) {
-  .adv-square[data-stage="4"] .adv-here { margin-left: -29px; } .adv-square[data-stage="4"] .adv-here-text { left: 9px; }
+  .adv-square[data-stage="4"] .adv-here { margin-left: -29px; } .adv-square[data-stage="4"] .adv-here-text { justify-self: end; left: 4px; }
   .adv-square[data-stage="5"] .adv-here { margin-left: -59px; } .adv-square[data-stage="5"] .adv-here-text { right: 9px; }
 }
 @media (max-width: 359px) {
