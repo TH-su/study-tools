@@ -1,6 +1,7 @@
 // 国の地図の遊び方の全部 × 場面の、画面の機械の確かめ。core の表（MODE_TABLE）から回すので、遊べる国や遊び方を足すと、見る物も自動で増える。
 //   node tests/overlay-check.mjs
 // 遊べる組: 登場・途中（1問目）・クリア・失敗が、エラーなしで出て、遊び方の名前・相手の名前・決まりの文が空でない事。
+// 地図: 遊べる組の全部で、閉じた記録と開いた記録の両方で開き、鍵の印・鍵の文・押した時の文・開いている面の数。
 // 遊べない組: その遊び方の やりかけ（後の版が作った物など）が端末にあっても、落ちずに抜けられて、記録が変わらない事。
 import { createRequire } from 'node:module';
 import { runChecks } from './lib.mjs';
@@ -41,6 +42,28 @@ function finished(params, won) {
   }
   return run;
 }
+
+/* ---------- 地図の鍵 ---------- */
+// 決まりから手で書いた物。製品の表から作ると、表のまちがいに気づけない
+//   need 開くのに要る面 [前の遊び方, 何面まで] ／ line 地図の1行 ／ tap 鍵つきのボタンを押した時の文 ／ opens 開いた時に選べる面の数
+const LOCKS = {
+  ura: { need: ['stage', 2], line: 'ステージ2を クリアすると ハードが ひらくよ', tap: land => `ハードは ${CORE.LAND_NAMES[land]}の ステージ2を クリアすると ひらくよ`, opens: 1 },
+  oni: { need: ['ura', 2], line: 'ハードの ステージ2を クリアすると 鬼ハードが ひらくよ', tap: () => '鬼ハードは ハードの ステージ2を クリアすると ひらくよ', opens: 1 },
+  kami: { need: ['oni', 2], line: '神ハードは 鬼ハードの ステージ2を クリアすると ひらくよ', tap: () => '神ハードは 鬼ハードの ステージ2を クリアすると ひらくよ', opens: 1 },
+  zkami: { need: ['kami', 2], line: '絶対神ハードは 神ハードの ステージ2を クリアすると ひらくよ', tap: () => '絶対神ハードは 神ハードの ステージ2を クリアすると ひらくよ', opens: 1 },
+  lap2: { need: null, opens: 1 }   // はじめから開いている
+};
+// [遊び方, 何面まで] の順にクリアした記録
+function clearedUpTo(land, steps) {
+  const now = Date.now() - DAY;
+  let s = STATE.applyEvent(STATE.newState(now, SAVE_ID), { type: 'profile', eid: 'pre', name: 'ハル', onboarded: true }, now).state;
+  for (const [mode, top] of steps) for (let stage = 1; stage <= top; stage++) {
+    s = STATE.applyEvent(s, { type: 'runEnd', eid: `pre:${mode}:${stage}`, mode, land, stage, cleared: true, stars: 2, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 }, now).state;
+  }
+  return JSON.stringify(s);
+}
+// その遊び方より前にボタンが並ぶ遊び方を開く所まで（地図の1行は、閉じている最初の1つの事を言うため）
+const pathTo = (mode, land) => Object.keys(LOCKS).slice(0, Object.keys(LOCKS).indexOf(mode)).filter(m => CORE.MODE_TABLE[m].lands.includes(land)).map(m => LOCKS[m].need);
 
 await runChecks(async ({ open, check }) => {
   const noError = (p, name) => check(`${name}: ページのエラー0・外への通信0`, p.log.errors.length === 0 && p.log.outside.length === 0, p.log);
@@ -96,6 +119,30 @@ await runChecks(async ({ open, check }) => {
       noError(r, scene);
       await r.close();
     }
+  }
+
+  /* 遊べる組 × 閉じた記録・開いた記録で、地図を開く */
+  check('地図: 遊び方の全部に、鍵の見本がある', Object.keys(LOCKS).join() === [...new Set(PLAYABLE.map(x => x.mode))].filter(mode => mode !== 'stage').join(), Object.keys(LOCKS));
+  for (const { mode, land } of PLAYABLE.filter(x => x.mode !== 'stage')) for (const isOpen of [false, true]) {
+    const { need, line, tap, opens } = LOCKS[mode], at = `地図 ${mode} ${land} ${isOpen ? '開' : '閉'}`, before = pathTo(mode, land);
+    if (!isOpen && !need) continue;
+    // 閉じた記録は、条件の1つ手前まで
+    const steps = !need ? before : [...before, [need[0], need[1] - (isOpen ? 0 : 1)]];
+    const p = await open('', { ...PHONE, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo(land, steps), advcfg_tier: mode } }), words = css => p.page.locator(css).last().textContent({ timeout: 3000 }).catch(() => '');
+    const shown = () => p.page.evaluate(() => document.querySelector('.adv-view').dataset.tier || 'stage'), button = p.page.locator(`.adv-tier[data-tier="${mode}"]`), openSquares = () => p.page.locator('.adv-square-btn[data-state="open"]').count();
+    await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
+    check(`${at}: 落ちずに、8つのマスとボタンが出る`, await p.page.locator('.adv-square').count() === BOSS && await button.count() === 1 && !(await broken(p)));
+    if (isOpen) {
+      check(`${at}: 鍵は無く、覚えていた遊び方のまま開く`, await button.getAttribute('aria-disabled') === null && await shown() === mode, await shown());
+      check(`${at}: 選べる面の数`, await openSquares() === opens, await openSquares());
+    } else {
+      check(`${at}: 鍵の印が付き、覚えていた遊び方でも ふつうの地図`, await button.getAttribute('aria-disabled') === 'true' && await button.locator('.adv-tier-mark svg').count() === 1 && await shown() === 'stage', await shown());
+      check(`${at}: 地図の1行`, await words('.adv-tiers-lock') === line, await words('.adv-tiers-lock'));
+      await button.click({ force: true });
+      check(`${at}: 押すと条件を言い、地図は変わらない`, await words('.adv-toast') === tap(land) && await shown() === 'stage', await words('.adv-toast'));
+    }
+    noError(p, at);
+    await p.close();
   }
 
   /* 遊べない組の やりかけ。殻が知らない遊び方は そのままホーム、知っている遊び方の 遊べない国は「見つからなかったよ」の知らせからホームへ */
