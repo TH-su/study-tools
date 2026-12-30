@@ -65,6 +65,7 @@
 //     鬼の初勝利の {…,what:'speedKami',rival} と、神の初勝利の {…,what:'speedZettai',rival} は、画面が名前を知るまで出さない（SPEED_TOLD に足すと出る）。その強さが もう開いていた時（自分の勝ち負けの記録がある時）は、知らせは出ない
 //     神: {type:'stars',tier:'kami',…} {type:'unlock',what:'kami',land:'pf'}（鬼ハードのクリアで、神が開いた時）{…,what:'kamiStage',land,stage}。神を足す前に鬼をもうクリアしていた記録では、開いていても知らせは出ない
 //     絶対神: 神と同じ形で tier と what が 'zkami'・'zkamiStage'（神ハードのクリアで開く）
+//     裏（ハード）: {type:'stars',tier:'lap2',…} {…,what:'lap2',land}（その国のハードのボスの初めてのクリアで、全部の面が開いた時。1面ずつ進んでいた国でも、開いている面が増えれば出す）。もう全部開いていた国と、条件を足す前にボスをクリアしていた記録では出ない
 //     ちからだめしで飛びこしてハードが開いた時は、開いていても知らせは出さない
 //
 // summary(state, now, deps?) → ホームが描く値
@@ -86,7 +87,7 @@
 // slotOf(mode, land) → その遊び方の、その国の記録を置く鍵（tiers の中の名前）か null。鍵があっても、遊べるとは限らない（遊べる国は core の MODE_TABLE の lands）
 // tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（表 SPEED_TIERS に無い強さは、開いていない・0勝0敗。speedOniOf(state, i) は鬼の分）
 // tierOpen(state, tier, land) → どのステージまで開いているか（0 は閉じている）。記録に持たず、そのつど決める: クリアした最大の番号＋1。まだ無ければ、
-//   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先を、絶対神は 神ハードの ZKAMI_OPEN_AT（2）から先をクリアしていれば 1。裏モードは、いつも 1。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く。神・絶対神は、自分の勝ち負けの記録があれば、それだけでも開いている
+//   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先を、絶対神は 神ハードの ZKAMI_OPEN_AT（2）から先をクリアしていれば 1。裏（ハード）は、その国のハードのボスをクリアしていれば 全部の面。クリアしていなくても、裏を1回でも終えていれば 1（条件を足す前から遊んでいた国の、開いていた面を閉じない）。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く。神・絶対神は、自分の勝ち負けの記録があれば、それだけでも開いている
 // heldStages(state, key) → 置き場 key（TIER_EXTRAS の鍵）にある、全部の国のステージ [{stars, clears, plays}…]。遊べるかに関係なく読む。無い・形の合わない所があっても落ちない
 // openRule(tier) → はじめて開く条件 {after 前の遊び方（null は はじめから開いている）, at そこの このステージをクリアしたら} か null（条件の無い遊び方＝閉じている）。画面の鍵の文が使う
 // keepTiers(incoming, mine) → 前の版の窓が tiers を捨てて保存した物（incoming）に、同じ記録で経験値が同じか多い時だけ mine の tiers を写して返す。tiers はあって「ある時だけの項目」が無い時は、同じ条件で、無い項目だけを写す。ほかは incoming のまま
@@ -143,8 +144,8 @@
   const TIER_LANDS = { ura: LANDS, oni: ['pf'] };   // ハード・鬼ハードの記録を置く国（遊べる国は core の MODE_TABLE）
   const KAMI = 'kami';         // 神ハード。記録は「ある時だけの項目」なので、国は TIER_EXTRAS に書く（一律に埋める TIER_LANDS には入れない）
   const ZKAMI = 'zkami';       // 絶対神ハード（神の上の段。対戦の「絶対神」は 'zettai' で、別の物）。神ハードと同じく「ある時だけの項目」
-  const LAP2 = 'lap2';         // 裏モード（2周目。'ura' はハードの事で、別の物）。神ハードと同じく「ある時だけの項目」
-  const URA_OPEN_AT = 3, ONI_OPEN_AT = 2, KAMI_OPEN_AT = 2, ZKAMI_OPEN_AT = 2;   // ハードは、その国のふつうがこのステージまで開いたら。鬼は森のハードの、神は鬼ハードの、絶対神は神ハードの、このステージをクリアしたら
+  const LAP2 = 'lap2';         // 裏モード（2周目。画面の名前は「裏（ハード）」。'ura' はハードの事で、別の物）。神ハードと同じく「ある時だけの項目」
+  const URA_OPEN_AT = 3, ONI_OPEN_AT = 2, KAMI_OPEN_AT = 2, ZKAMI_OPEN_AT = 2, LAP2_OPEN_AT = 8;   // ハードは、その国のふつうがこのステージまで開いたら。鬼は森のハードの、神は鬼ハードの、絶対神は神ハードの、裏は その国のハードの、このステージ（裏は ボス）をクリアしたら
   const ONI_HALF_WINS = 3;   // 鬼・神・絶対神のそれぞれで、この回数勝った相手は、次から経験値が半分（弱い相手をくり返して稼げないように）
   // tiers の中の「ある時だけの項目」。最初の出来事で作り、それまでは項目そのものが無い
   // ★ 公開を戻す時は、SHAPE を下げず、この表の行も消さない。画面と遊び方だけを戻す。戻してよいのは、この行を足した版までで、それより前へは戻さない。
@@ -173,12 +174,13 @@
   // 地図の遊び方が、その国で はじめて開く条件（画面の鍵の文も、ここから作る）。開いた後は、クリアした次のステージまで（tierOpen）。行の無い遊び方は、閉じている
   //   after 前の遊び方（null は はじめから開いている） ／ at そこの、このステージをクリアしたら
   //   reach クリアでなく「その次の面が開いたか」で見る（ちからだめしで飛びこえた分も入る）
+  //   all 条件を満たしたら、1面ずつでなく全部の面を開く ／ played 条件の前でも、1回でも終えた国は1面を開けておく（条件を足す前から遊んでいた国の面を閉じないため）
   const OPEN_RULES = {
     ura: { after: 'stage', at: URA_OPEN_AT - 1, reach: true },
     oni: { after: 'ura', at: ONI_OPEN_AT },
     [KAMI]: { after: 'oni', at: KAMI_OPEN_AT },
     [ZKAMI]: { after: KAMI, at: ZKAMI_OPEN_AT },
-    [LAP2]: { after: null }
+    [LAP2]: { after: 'ura', at: LAP2_OPEN_AT, all: true, played: true }
   };
   // 対戦の上の強さ（記録の側。経験値の倍率・相手の速さ・見せ方は adventure-speed.js の UPPER）
   //   key 記録の場所 ／ after 開く条件の元（その強さで1回勝つと開く。null は、ふつうの記録 speed.rivals。null でない強さは、自分の勝ち負けの記録があれば、それだけでも開いている） ／ halfWins 経験値が半分になる、勝った回数
@@ -902,9 +904,9 @@
       st.chest = 'ready';
       c.rewards.push({ type: 'chestReady', land, stage });
     }
-    const waiting = waitingAfter(c.s, 'stage', land);
+    const before = opensAfter(c.s, 'stage', land);
     openStage(c, land, Math.min(stage + 1, c.core.RULES.STAGES));
-    for (const what of waiting) if (tierOpen(c.s, what, land)) c.rewards.push({ type: 'unlock', what, land });   // ちからだめしで開いた時は、知らせを出さない（地図では開いている）
+    tellOpened(c, before, land);   // ちからだめしで開いた時は、知らせを出さない（地図では開いている）
     questAdd(c, 'stage2');
     if (newThree) questAdd(c, 'star3');
   }
@@ -928,13 +930,13 @@
       giveXp(c, xpTotal(ev));
       if (!day.lands.includes(land)) day.lands.push(land);
       const stars = Math.max(1, amount(ev.stars, 3)), newThree = stars === 3 && st.stars < 3;
-      const open = tierOpen(s, tier, land), waiting = waitingAfter(s, tier, land);
+      const open = tierOpen(s, tier, land), before = opensAfter(s, tier, land);
       st.clears += 1;
       st.stars = Math.max(st.stars, stars);
       rewards.push({ type: 'stars', tier, land, stage, stars, best: st.stars });
       const next = tierOpen(s, tier, land);
       if (next > open) rewards.push({ type: 'unlock', what: `${tier}Stage`, land, stage: next });
-      for (const what of waiting) if (tierOpen(s, what, land)) rewards.push({ type: 'unlock', what, land });   // 名前は、画面の UNLOCKS にも要る
+      tellOpened(c, before, land);
       questAdd(c, 'stage2');
       if (newThree) questAdd(c, 'star3');
     }
@@ -999,11 +1001,16 @@
   // どのステージまで開いているか（0 は閉じている）。記録に持たず、いつもここで決める
   function tierOpen(state, tier, land) {
     if (!isTier(tier, land)) return 0;
-    const top = tierTop(state, tier, land);
-    return top > 0 ? Math.min(top + 1, Object.keys(state.lands[land].stages).length) : firstOpen(state, tier, land) ? 1 : 0;
+    const { all, played } = own(OPEN_RULES, tier) || {}, last = Object.keys(state.lands[land].stages).length, met = firstOpen(state, tier, land), top = tierTop(state, tier, land);
+    if (met && all) return last;
+    if (top > 0) return Math.min(top + 1, last);
+    return met || (played && Object.values(stagesIn(state, tier, land)).some(st => st.plays > 0)) ? 1 : 0;
   }
-  // 遊び方 tier のクリアで開く物（OPEN_RULES の after）のうち、その国でまだ開いていない物の名前
-  const waitingAfter = (state, tier, land) => Object.keys(OPEN_RULES).filter(k => OPEN_RULES[k].after === tier && !tierOpen(state, k, land));
+  // 遊び方 tier のクリアで開く物（OPEN_RULES の after）の、その国でいま開いている面の数。クリアを記録に足す前に取っておき、足した後に増えていれば知らせる
+  const opensAfter = (state, tier, land) => Object.keys(OPEN_RULES).filter(k => OPEN_RULES[k].after === tier).map(what => ({ what, open: tierOpen(state, what, land) }));
+  function tellOpened(c, before, land) {
+    for (const { what, open } of before) if (tierOpen(c.s, what, land) > open) c.rewards.push({ type: 'unlock', what, land });   // 名前は、画面の UNLOCKS にも要る
+  }
   // 対戦の、強さ strength（null はふつう）の相手 i の記録。まだ無ければ undefined
   function duelsOf(state, strength, i) {
     const list = strength === null ? state.speed.rivals : state.tiers && own(state.tiers, SPEED_TIERS[strength].key);

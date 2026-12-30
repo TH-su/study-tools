@@ -52,15 +52,16 @@ test('記録: 今までの遊び方の出来事を何百も続けても、前の
     chest: () => ({ type: 'chest', eid: eid(), land: pick(CORE.LANDS), stage: 1 + Math.floor(rng() * 8), solved: rng() < 0.5, xp: { total: 30 } })
   };
   let a = OLD.newState(at(T0), 'x', deps), b = fresh();
-  // 新しく増えた知らせは2つだけ: 鬼に初めて勝った時の「神が ひらいた」と、神ハードのクリアで「絶対神ハードが ひらいた」。前の版は どちらも知らないので、比べる時にだけ除き、出るべき時に出ている事をここで確かめる
-  const isNew = r => r.type === 'unlock' && ['speedKami', 'zkami'].includes(r.what), told = [];
+  // 新しく増えた知らせは3つだけ: 鬼に初めて勝った時の「神が ひらいた」と、神ハードのクリアで「絶対神ハードが ひらいた」と、ハードのボスの初めてのクリアで「裏（ハード）が ひらいた」（裏の開く条件を足したため）。前の版は どれも知らないので、比べる時にだけ除き、出るべき時に出ている事をここで確かめる
+  const isNew = r => r.type === 'unlock' && ['speedKami', 'zkami', 'lap2'].includes(r.what), told = [];
   const seen = new Set();
   for (let i = 0; i < 700; i++) {
     const kind = pick(['answer', 'runEnd', 'speedEnd', 'chest']), ev = make[kind](), now = at(T0) + Math.floor(i / 40) * 86400000, where = JSON.stringify(ev);
     const x = OLD.applyEvent(a, ev, now, deps), y = STATE.applyEvent(b, ev, now, D);
     const firstOni = y.applied && ev.type === 'speedEnd' && ev.mode === 'vs' && ev.strength === 'oni' && ev.won && !STATE.speedOniOf(b, ev.rival).wins;
     const opened = ev.mode === 'kami' && !STATE.tierOpen(b, 'zkami', 'pf') && STATE.tierOpen(y.state, 'zkami', 'pf') > 0;
-    assert.deepEqual(y.rewards.filter(isNew), firstOni ? [{ type: 'unlock', what: 'speedKami', rival: ev.rival }] : opened ? [{ type: 'unlock', what: 'zkami', land: 'pf' }] : [], where);
+    const beaten = ev.type === 'runEnd' && ev.mode === 'ura' && ev.stage === 8 && ev.cleared && !STATE.tierStage(b, 'ura', ev.land, 8).clears;
+    assert.deepEqual(y.rewards.filter(isNew), firstOni ? [{ type: 'unlock', what: 'speedKami', rival: ev.rival }] : opened ? [{ type: 'unlock', what: 'zkami', land: 'pf' }] : beaten ? [{ type: 'unlock', what: 'lap2', land: ev.land }] : [], where);
     if (firstOni) told.push(ev.rival);
     assert.equal(JSON.stringify([y.applied, y.rewards.filter(r => !isNew(r)), y.state]), JSON.stringify([x.applied, x.rewards, x.state]), where);
     a = x.state; b = y.state;

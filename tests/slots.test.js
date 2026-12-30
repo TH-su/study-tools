@@ -29,6 +29,8 @@ const oldDeps = () => ({ tz: 540, state: before('state'), core: before('core'), 
 const same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), why);   // 並びまで同じ
 
 /* ---------- 前の版と1字も同じ ---------- */
+// まとめを比べる時に外すのは、tiers.lap2 の open（裏の開いている面の数）だけ。裏（ハード）に開く条件を足したので、裏を遊んでいない国で 1 → 0 に変わる（新しい数は lapopen.test.js が見る）
+const withoutLapOpen = sum => ({ ...sum, tiers: { ...sum.tiers, lap2: Object.fromEntries(Object.entries(sum.tiers.lap2).map(([land, { open, ...rest }]) => [land, rest])) } });
 // 架空の記録を、前の版で作る
 function oldRecords() {
   const deps = oldDeps(), OLD = deps.state, run = (s, list) => list.reduce((x, ev) => { const r = OLD.applyEvent(x, ev, at(T0), deps); assert.ok(r.applied, JSON.stringify(ev)); return r.state; }, s);
@@ -39,7 +41,7 @@ test('前と同じ: 前の版の記録を読んだ結果・まとめ・指紋が
   const deps = oldDeps(), OLD = deps.state;
   for (const [name, s] of Object.entries(oldRecords())) {
     same(STATE.validateState(viaJson(s), D), OLD.validateState(viaJson(s), deps), name);
-    same(STATE.summary(s, at(T0), D), OLD.summary(s, at(T0), deps), name);
+    same(withoutLapOpen(STATE.summary(s, at(T0), D)), withoutLapOpen(OLD.summary(s, at(T0), deps)), name);
     assert.equal(SYNC.fingerprint(s), before('sync').fingerprint(s, deps), name);
   }
 });
@@ -56,7 +58,7 @@ test('前と同じ: ありえない出来事（遊べない国・知らない遊
         : rng() < 0.9 ? end({ mode, land, stage, floor: stage, cleared, stars: cleared ? 1 + Math.floor(rng() * 3) : 0 }) : duel(pick(['normal', 'oni', 'kami', 'zettai', 'constructor']));
       const x = OLD.applyEvent(a, ev, now, deps), y = STATE.applyEvent(b, ev, now, D);
       same([y.applied, y.rewards, y.state], [x.applied, x.rewards, x.state], JSON.stringify(ev));
-      if (i % 20 === 0) same(STATE.summary(y.state, now, D), OLD.summary(x.state, now, deps));
+      if (i % 20 === 0) same(withoutLapOpen(STATE.summary(y.state, now, D)), withoutLapOpen(OLD.summary(x.state, now, deps)));
       tried.add(`${ev.type} ${mode} ${land} ${y.applied}`);
       for (const r of y.rewards) if (r.type === 'unlock') told.add(r.what);
       a = x.state; b = y.state;
@@ -145,7 +147,7 @@ test('表: 表に無い遊び方（塔・リベンジ・知らない名前）は
 
 test('表: 開く条件は、前の遊び方と面の数で渡る。条件の無い遊び方は null', () => {
   assert.deepEqual(['ura', 'oni', 'kami', 'zkami'].map(STATE.openRule), [{ after: 'stage', at: 2 }, { after: 'ura', at: 2 }, { after: 'oni', at: 2 }, { after: 'kami', at: 2 }]);
-  assert.equal(STATE.openRule('lap2').after, null);
+  assert.deepEqual(STATE.openRule('lap2'), { after: 'ura', at: 8 });   // 前は after が null（はじめから開いている）。その国のハードのボスで開く形に変わった
   for (const mode of ['stage', 'tower', 'lapPlain', 'lapOni', 'lapKami', 'lapZkami', ...ODD]) assert.equal(STATE.openRule(mode), null, String(mode));
 });
 test('表: ちからだめしで ステージ3へ飛びこえた国でも、クリアが無くてもハードが開く', () => {

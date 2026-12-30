@@ -31,11 +31,12 @@ const everyLand = () => LANDS.map((land, i) => end({ land, stars: 3 - i % 2 })).
 const oldDeps = () => ({ tz: 540, state: before('state'), core: before('core'), speed: before('speed') });
 
 /* ---------- 記録 ---------- */
-test('記録: 裏は、どの国も最初から1面が開いていて、項目は最初の裏の終わりまで無い。クリアすると次の面が開き、ほかの記録は動かない', () => {
+// 前は「どの国も最初から1面が開いている」だった。裏（ハード）は、その国のハードのボスをクリアすると開く形に変わったので、最初は 0（開く条件の中身は lapopen.test.js）
+test('記録: 裏は、どの国も最初は閉じていて、項目は最初の裏の終わりまで無い。クリアすると次の面が開き、ほかの記録は動かない', () => {
   let s = fresh();
-  for (const land of LANDS) assert.equal(STATE.tierOpen(s, 'lap2', land), 1, land);
+  for (const land of LANDS) assert.equal(STATE.tierOpen(s, 'lap2', land), 0, land);
   assert.equal(STATE.tierOpen(s, 'lap2', 'x'), 0);
-  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.lap2, Object.fromEntries(LANDS.map(land => [land, { open: 1, stars: 0, starsMax: 24, cleared: 0, clears: 0, plays: 0 }])));
+  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.lap2, Object.fromEntries(LANDS.map(land => [land, { open: 0, stars: 0, starsMax: 24, cleared: 0, clears: 0, plays: 0 }])));
   assert.equal('tiers' in s, false);
   for (const land of LANDS) {
     const was = s, r = apply(s, end({ land, stars: 3 }));
@@ -87,9 +88,9 @@ test('記録: 裏を遊んでいない間は、前の版と1文字も同じ記�
   let a = OLD.newState(at(T0), 'x', deps), b = fresh();
   for (let i = 0; i < 500; i++) {
     const ev = pick(make)(), now = at(T0) + Math.floor(i / 40) * 86400000, x = OLD.applyEvent(a, ev, now, deps), y = STATE.applyEvent(b, ev, now, D);
-    // 後の版で増えた知らせは1つだけ: 神のクリアで「絶対神が ひらいた」。比べる時にだけ除き、出るべき時に出ている事をここで確かめる
-    const isNew = r => r.type === 'unlock' && r.what === 'zkami', opened = ev.mode === 'kami' && !STATE.tierOpen(b, 'zkami', 'pf') && STATE.tierOpen(y.state, 'zkami', 'pf') > 0;
-    assert.deepEqual(y.rewards.filter(isNew), opened ? [{ type: 'unlock', what: 'zkami', land: 'pf' }] : []);
+    // 後の版で増えた知らせは2つだけ: 神のクリアで「絶対神が ひらいた」と、ハードのボスの初めてのクリアで「裏（ハード）が ひらいた」（裏の開く条件を足したため）。比べる時にだけ除き、出るべき時に出ている事をここで確かめる
+    const isNew = r => r.type === 'unlock' && ['zkami', 'lap2'].includes(r.what), beaten = ev.type === 'runEnd' && ev.mode === 'ura' && ev.stage === 8 && ev.cleared && !STATE.tierStage(b, 'ura', ev.land, 8).clears, opened = ev.mode === 'kami' && !STATE.tierOpen(b, 'zkami', 'pf') && STATE.tierOpen(y.state, 'zkami', 'pf') > 0;
+    assert.deepEqual(y.rewards.filter(isNew), opened ? [{ type: 'unlock', what: 'zkami', land: 'pf' }] : beaten ? [{ type: 'unlock', what: 'lap2', land: ev.land }] : []);
     assert.equal(JSON.stringify({ ...y, rewards: y.rewards.filter(r => !isNew(r)) }), JSON.stringify(x), JSON.stringify(ev));
     a = x.state; b = y.state;
     if (i % 25) continue;

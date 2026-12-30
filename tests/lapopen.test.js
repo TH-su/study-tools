@@ -36,6 +36,7 @@ test('前と同じ: でたらめな出来事を何百も続けても、違うの
     for (let i = 0; i < 90; i++) {
       const ev = pick([make[0], make[0], make[0], make[1], make[2]])(), now = T0 + i * 3600000, x = OLD.applyEvent(a, ev, now, deps), y = STATE.applyEvent(b, ev, now, D), why = JSON.stringify(ev);
       same([y.applied, y.rewards.filter(r => !isLapNews(r)), y.state], [x.applied, x.rewards.filter(r => !isLapNews(r)), x.state], why);
+      for (const r of y.rewards.filter(isLapNews)) count(`知らせ ${r.what}`);
       if (y.applied && ev.type === 'runEnd') count(`${ev.mode} ${ev.land} ${ev.stage} ${ev.cleared}`);
       a = x.state; b = y.state;
       for (const mode of Object.keys(CORE.MODE_TABLE).filter(m => m !== 'lap2')) for (const land of LANDS) assert.equal(STATE.tierOpen(b, mode, land), OLD.tierOpen(a, mode, land), `${mode} ${land} ${why}`);
@@ -52,6 +53,72 @@ test('前と同じ: でたらめな出来事を何百も続けても、違うの
     }
   }
   // 比べたい形を、実際に通っている事
+  assert.ok(seen['知らせ lap2'] > 10 && seen['知らせ lap2Stage'] > 10, JSON.stringify([seen['知らせ lap2'], seen['知らせ lap2Stage']]));
   for (const land of LANDS) for (const what of [`ura ${land} ${BOSS} true`, `lap2 ${land} ${BOSS} true`, `lap2 ${land} 1 false`]) assert.ok(seen[what] > 0, what);
   for (const what of ['裏あり ボスあり', '裏あり ボスなし', '裏なし ボスあり', '裏なし ボスなし']) assert.ok(seen[what] > 100, `${what} ${seen[what]}`);
+});
+
+/* ---------- 開く面と、開いた知らせ ---------- */
+const fresh = () => STATE.newState(T0, 'x', D);
+const apply = (s, ev) => { const r = STATE.applyEvent(s, ev, T0, D); assert.ok(r.applied, JSON.stringify(ev)); return r; };
+const runAll = (s, events) => events.reduce((x, ev) => apply(x, ev).state, s);
+const upTo = (mode, land, top) => Array.from({ length: top }, (_, i) => end({ mode, land, stage: i + 1 }));
+const missed = over => end({ cleared: false, stars: 0, xp: { total: 0 }, ...over });
+const open = (s, land) => STATE.tierOpen(s, 'lap2', land);
+// その回で出た、裏の知らせ
+const lapNews = r => r.rewards.filter(isLapNews).map(({ type, ...x }) => x);
+// ハードのボスの1つ手前までの記録に、裏の記録 lap を足した物
+const upToBoss = (land, lap = []) => runAll(fresh(), [...upTo('stage', land, 2), ...lap, ...upTo('ura', land, BOSS - 1)]);
+const boss = land => end({ mode: 'ura', land, stage: BOSS });
+
+test('開く面: 裏を遊んでいない国は、ハードのボスをクリアするまで閉じている。クリアした回に、全部の面が開いて、知らせが1回だけ出る', () => {
+  for (const land of LANDS) {
+    assert.deepEqual([open(fresh(), land), STATE.summary(fresh(), T0, D).tiers.lap2[land].open], [0, 0], land);
+    const near = upToBoss(land);
+    assert.equal(open(near, land), 0, `${land} ボスの前`);
+    assert.deepEqual([open(apply(near, missed({ mode: 'ura', land, stage: BOSS })).state, land), lapNews(apply(near, missed({ mode: 'ura', land, stage: BOSS })))], [0, []], `${land} ボスに届かなかった回`);
+    const won = apply(near, boss(land));
+    assert.deepEqual([open(won.state, land), lapNews(won)], [BOSS, [{ what: 'lap2', land }]], land);
+    assert.equal('lap2' in won.state.tiers, false, '開きは記録に持たない');
+    assert.deepEqual(STATE.summary(won.state, T0, D).tiers.lap2[land], { open: BOSS, stars: 0, starsMax: 24, cleared: 0, clears: 0, plays: 0 });
+    const again = apply(won.state, boss(land));
+    assert.deepEqual([open(again.state, land), lapNews(again)], [BOSS, []], `${land} 2回目のボス`);
+    // 開いた後は、どの面をクリアしても、面ごとの知らせは無い（もう全部開いている）
+    const jump = apply(won.state, end({ land, stage: 5 }));
+    assert.deepEqual([open(jump.state, land), lapNews(jump)], [BOSS, []], `${land} 開いた後の裏`);
+  }
+});
+test('開く面: 裏を1回でも終えた国は、クリアが無くても1面が開いたまま。クリアがあれば、その次の面まで（ハードのボスが無くても）', () => {
+  for (const land of LANDS) {
+    assert.equal(open(runAll(fresh(), [missed({ land, stage: 1 })]), land), 1, land);
+    assert.equal(open(runAll(fresh(), [missed({ land, stage: 6 })]), land), 1, `${land} 前の版の窓が書いた、とじた面の回`);
+    let s = fresh();
+    for (let n = 1; n <= BOSS; n++) {
+      const r = apply(s, end({ land, stage: n }));
+      s = r.state;
+      assert.deepEqual([open(s, land), lapNews(r)], [Math.min(n + 1, BOSS), n < BOSS ? [{ what: 'lap2Stage', land, stage: n + 1 }] : []], `${land} クリア ${n}`);
+    }
+  }
+});
+test('開く面: 裏を遊んでいた国でハードのボスをクリアすると、全部の面が開く。開く面が増えた時だけ、知らせが1つ（面ごとの知らせとは並ばない）', () => {
+  for (const land of LANDS) for (let n = 0; n <= BOSS; n++) {
+    const near = upToBoss(land, n ? upTo('lap2', land, n) : [missed({ land })]), was = Math.min(n + 1, BOSS), won = apply(near, boss(land));
+    assert.equal(open(near, land), was, `${land} クリア ${n}`);
+    assert.deepEqual([open(won.state, land), lapNews(won)], [BOSS, was < BOSS ? [{ what: 'lap2', land }] : []], `${land} クリア ${n}`);
+  }
+});
+test('開く面: 国ごと。ある国のハードのボスで、ほかの国の裏は開かない', () => {
+  for (const land of LANDS) {
+    const s = apply(upToBoss(land), boss(land)).state;
+    for (const other of LANDS) assert.equal(open(s, other), other === land ? BOSS : 0, `${land} のボス → ${other}`);
+  }
+});
+test('開く面: 裏のやりかけ（答えだけで、終えた回が無い）では開かない。閉じている面の回も、記録は受け取る', () => {
+  const q = CORE.genQuestion('mul', 3, CORE.makeRng(1), {}), s = apply(fresh(), { type: 'answer', eid: 'half', mode: 'lap2', land: 'mul', d: 3, solvedBy: 'first', q, primes: [], marks: {} }).state;
+  assert.equal(open(s, 'mul'), 0);
+  const r = apply(s, end({ land: 'mul', stage: 1 }));
+  assert.deepEqual([STATE.tierStage(r.state, 'lap2', 'mul', 1), open(r.state, 'mul'), lapNews(r)], [{ stars: 2, clears: 1, plays: 1 }, 2, [{ what: 'lap2Stage', land: 'mul', stage: 2 }]]);
+});
+test('つなぎ: 裏が開く面は、ハードのボスの面（core の RULES.BOSS_STAGE）', () => {
+  assert.deepEqual(STATE.openRule('lap2'), { after: 'ura', at: BOSS });
 });
