@@ -404,10 +404,12 @@ html[data-theme="night"] .adv-land-view { filter: brightness(.74) saturate(.9); 
 .adv-map-top { display: grid; flex: none; }
 .adv-map-top > * { grid-area: 1 / 1; }
 .adv-map-top > .adv-vista { height: auto; min-height: clamp(110px, 17vh, 180px); }
-.adv-tiers { container-type: inline-size; position: relative; z-index: 1; align-self: end; justify-self: center; display: grid; justify-items: center; gap: 6px; width: min(100% - 24px, 520px); padding: 8px 0 6px; }
+.adv-tiers { position: relative; z-index: 1; align-self: end; justify-self: center; display: grid; justify-items: center; gap: 6px; width: min(100% - 24px, 520px); padding: 8px 0 6px; }
 .adv-tiers-lock { padding: 2px 12px; border-radius: 12px; background: var(--adv-face); font-size: var(--adv-fs-s); font-weight: 700; line-height: 1.4; text-align: center; word-break: keep-all; }
-.adv-tiers-row { display: grid; gap: 8px; width: 100%; padding-top: 10px; }
-@container (min-width: 21.5rem) { .adv-tiers-row { grid-template-columns: minmax(0, 1fr) auto; } }
+/* 列の幅が 21.5rem より せまい時は、ボタンの幅の元が とても大きくなって折り返し、2だんになる。広い時は0になって1だん（古い iPad は @container を読めない） */
+.adv-tiers-row { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; padding-top: 10px; }
+.adv-tiers-row > .adv-way { flex: 9999 1 calc((21.5rem - 100%) * 999); min-width: 0; }
+.adv-tiers-row > .adv-sides { flex: 1 0 auto; }
 .adv-tier { position: relative; display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 4px 12px; border: 3px solid var(--adv-land-ink); border-radius: 99px; background: var(--adv-face); color: var(--adv-land-ink); font-weight: 700; line-height: 1.2; }
 .adv-tier:is(.adv-way, [aria-current]) { border-color: #fff6df; background: var(--adv-land-deep); color: var(--adv-on-land); }
 .adv-tier[aria-disabled] { border-style: dashed; border-color: var(--adv-sub); color: var(--adv-sub); }
