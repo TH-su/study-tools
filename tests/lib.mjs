@@ -39,10 +39,11 @@
 //       opts.limit（ms・既定 10000）たっても終わらなければ、残っている物の名前つきで落ちる
 //       時間がたってから出る物は、先にその物を待つ（await p.page.locator('.adv-play-gain').waitFor()）
 // ■ 国の地図の遊び方の切り替え。画面の作りを知っているのは、ここだけ（試験の本体に、切り替えのボタンの class を書かない）
-// ■ tierState(page)    今の切り替えの様子 { now: 選ばれている遊び方, line: 地図の1行（無ければ ''）, list: 今の側（表か裏）に並ぶ遊び方, other: 反対の側 }
-//       list の1つは { mode, name, locked: 鍵つきか, icon: 鍵の絵があるか, fresh: 「あたらしい」の印 }。other は { name, locked, icon, fresh }（反対の側が無い国は null）
+// ■ openPicker(page)   「あそびかた」のボタンを押して、えらぶ窓を開く
+// ■ tierState(page)    今の切り替えの様子（窓を開いて読み、閉じて戻る）{ now: 今の遊び方, side: 'おもて' か 'うら', line: 地図の1行（無ければ ''）, mark: 「あそびかた」のボタンの「あたらしい」の印, list: 窓の行, other: 反対の側のボタン }
+//       list の1つは { mode, name, locked: 鍵つきか, icon: 印か鍵の絵があるか, fresh: 「あたらしい」の印, current: 「いま」か, lock: 鍵の文, stars: ★の数 }。other は { name, locked, icon: 鍵の絵, fresh }
 // ■ freshTiers(state)  tierState の答えの中で「あたらしい」の印が付いている物の名前の配列（反対の側は 'other'）
-// ■ switchTier(page, mode) → 文   その遊び方を選ぶ。鍵つきの物は、押しても移らず、出た文を返す（開いていれば ''）
+// ■ switchTier(page, mode) → 文   その遊び方を選ぶ（側がちがえば、先に「おもて」「うら」を押す）。鍵つきの物は、押しても移らず、出た文を返す（開いていれば ''）
 // ■ TIER_PARTS         切り替えの部品の CSS の書き方の配列（inView に渡す）
 import fs from 'node:fs';
 import os from 'node:os';
@@ -121,30 +122,40 @@ export async function settled(page, opts) {
 }
 
 /* ---------- 国の地図の遊び方の切り替え ---------- */
-export const TIER_PARTS = ['.adv-tier'];
+export const TIER_PARTS = ['.adv-way', '.adv-side'];
 const isBack = mode => CORE.MODE_TABLE[mode].base !== null;
+export async function openPicker(page) {
+  await page.locator('.adv-way').click();
+  await page.locator('dialog.adv-dialog--way').waitFor();
+}
 export async function tierState(page) {
-  const { all, line } = await page.evaluate(() => {
-    const words = el => { const c = el.cloneNode(true); c.querySelectorAll('.adv-tier-new').forEach(x => x.remove()); return c.textContent; };
-    const lock = document.querySelector('.adv-tiers-lock');
+  const top = await page.evaluate(() => {
+    const lock = document.querySelector('.adv-tiers-lock'), pick = document.querySelector('.adv-way'), far = document.querySelector('.adv-side[aria-pressed="false"]'), isNew = el => Boolean(el.querySelector('.adv-tier-new'));
     return {
-      line: lock ? lock.textContent : '',
-      all: [...document.querySelectorAll('.adv-tier')].map(b => ({
-        mode: b.dataset.tier || 'stage', name: words(b), locked: b.getAttribute('aria-disabled') === 'true', icon: Boolean(b.querySelector('.adv-tier-mark svg')), fresh: Boolean(b.querySelector('.adv-tier-new')), now: b.getAttribute('aria-pressed') === 'true'
-      }))
+      now: pick.dataset.tier || 'stage', line: lock ? lock.textContent : '', side: document.querySelector('.adv-side[aria-pressed="true"]').firstChild.textContent, mark: isNew(pick),
+      other: { name: [...far.childNodes].filter(x => x.nodeType === 3).map(x => x.nodeValue).join(''), locked: far.getAttribute('aria-disabled') === 'true', icon: Boolean(far.querySelector('.adv-tier-mark svg')), fresh: isNew(far) }
     };
   });
-  const { mode: now } = all.find(x => x.now), far = all.filter(x => isBack(x.mode) !== isBack(now));
-  return {
-    now, line, list: all.filter(x => isBack(x.mode) === isBack(now)).map(({ now: _, ...x }) => x),
-    other: far.length ? { name: far.map(x => x.name).join('・'), locked: far.every(x => x.locked), icon: far.some(x => x.icon), fresh: far.some(x => x.fresh) } : null
-  };
+  await openPicker(page);
+  const list = await page.locator('.adv-way-row').evaluateAll(rows => rows.map(b => {
+    const words = css => { const el = b.querySelector(css); return el ? el.textContent : ''; };
+    return { mode: b.dataset.tier || 'stage', name: words('.adv-way-name'), locked: b.getAttribute('aria-disabled') === 'true', icon: Boolean(b.querySelector('.adv-tier-mark svg')), fresh: Boolean(b.querySelector('.adv-tier-new')), current: b.getAttribute('aria-current') === 'true', lock: words('.adv-way-lock'), stars: words('.adv-way-stars') };
+  }));
+  await page.keyboard.press('Escape');
+  return { ...top, list };
 }
 export const freshTiers = ({ list, other }) => [...list.filter(x => x.fresh).map(x => x.mode), ...(other && other.fresh ? ['other'] : [])];
 export async function switchTier(page, mode) {
-  const button = page.locator(mode === 'stage' ? '.adv-tier:not([data-tier])' : `.adv-tier[data-tier="${mode}"]`), locked = await button.getAttribute('aria-disabled') === 'true';
-  await button.click({ force: locked });   // 鍵つきの物は、押せない物として待たれてしまう
-  return locked ? (await page.locator('.adv-toast').last().textContent()).trim() : '';
+  const back = isBack(mode), now = () => page.evaluate(() => document.querySelector('.adv-way').dataset.tier || 'stage');
+  // 鍵つきの物は、押せない物として待たれてしまうので force で押す
+  const press = async button => { const locked = await button.getAttribute('aria-disabled') === 'true'; await button.click({ force: locked }); return locked; };
+  if (isBack(await now()) !== back && await press(page.locator('.adv-side', { hasText: back ? 'うら' : 'おもて' }))) return (await page.locator('.adv-toast').last().textContent()).trim();
+  if (await now() === mode) return '';
+  await openPicker(page);
+  if (!await press(page.locator(mode === 'stage' ? '.adv-way-row:not([data-tier])' : `.adv-way-row[data-tier="${mode}"]`))) return '';
+  const said = (await page.locator('dialog .adv-way-said').textContent()).trim();
+  await page.keyboard.press('Escape');
+  return said;
 }
 
 export async function shot(p, file) {

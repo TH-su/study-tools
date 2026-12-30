@@ -149,7 +149,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     for (const land of CORE.LANDS) {
       await toMap(p, land);
       const shut = await tierState(p.page);
-      check(`${land}の地図: ${NAME}のボタンが いちばん後ろ・鍵つき`, shut.other.name === NAME && shut.other.locked && shut.other.icon, shut);
+      check(`${land}の地図: 「うら」が鍵つき`, shut.other.name === 'うら' && shut.other.locked && shut.other.icon, shut);
       check(`${land}の地図: 上の1行は、閉じている最初の1つ（ハード）の事`, shut.line === 'ステージ2を クリアすると ハードが ひらくよ', shut.line);
       const said = await switchTier(p.page, MODE);
       check(`${land}の地図: 押すと、開く条件を言うだけ`, said === '裏（ハード）は ハードの ボスを クリアすると ひらくよ' && await p.page.locator('.adv-view[data-tier]').count() === 0, said);
@@ -165,7 +165,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     for (const land of CORE.LANDS) {
       await toMap(p, land);
       const open = await tierState(p.page);
-      check(`${land}の地図: ${NAME}のボタンが いちばん後ろ・鍵なし・押せる`, open.other.name === NAME && !open.other.locked && !open.other.icon, open);
+      check(`${land}の地図: 「うら」が鍵なし`, open.other.name === 'うら' && !open.other.locked && !open.other.icon, open);
     }
     await toMap(p);
     await switchTier(p.page, MODE);

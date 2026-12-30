@@ -116,7 +116,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     if (shotDir && [390, 1024].includes(size.width)) await shot(p, path.join(shotDir, `${scene}-${size.width}-${theme}.png`));
     await p.close();
   }
-  // 文字200%。切り替えが6つになる地図は、神ハードの地図・低い画面も見る
+  // 文字200%。神ハードの地図・低い画面も見る
   for (const scene of [...SCENES, 'map-kami', 'map-lap2']) for (const [width, height] of [[320, 640], [390, 640], [375, 480]]) {
     const p = await open(`#demo=${scene}&still=1`, { width, height, fontScale: 2 });
     if (/^(result|clear)-/.test(scene)) await p.page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));   // 主ボタンは下に重なって止まる作り
@@ -141,7 +141,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const p = await open('', { ...PHONE, reduced: true, storage: { ...saved({ zkami: 8 }), advcfg_tier: 'zkami' } });
     for (const land of ['mul', 'dl', 'kj']) {
       await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
-      check(`${land}: ボタンは出ず、ふつうの地図が開く`, !(await tierState(p.page)).list.some(x => x.mode === 'zkami') && await p.page.locator('.adv-view[data-tier]').count() === 0 && await p.page.locator('.adv-square').count() === 8);
+      check(`${land}: 窓に行は出ず、ふつうの地図が開く`, !(await tierState(p.page)).list.some(x => x.mode === 'zkami') && await p.page.locator('.adv-view[data-tier]').count() === 0 && await p.page.locator('.adv-square').count() === 8);
       await p.page.evaluate(l => window.ADV_APP.go('play', { mode: 'zkami', land: l, stage: 1 }), land);
       check(`${land}: じかに開いても始まらない（鬼と同じ断り）`, /この ぼうけんは 見つからなかったよ/.test(await p.page.locator('.adv-view').innerText()) && !(await session(p)));
     }
@@ -169,7 +169,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const p = await open('', { ...PHONE, reduced: true, storage: saved() }), mark = () => p.page.evaluate(() => localStorage.getItem('advcfg_zkami_new'));
     await toMap(p);
     const open6 = await tierState(p.page);
-    check('開いた: 神と裏の間に並び、「あたらしい」の印', open6.list.map(x => x.mode).join() === 'stage,ura,oni,kami,zkami' && open6.other !== null && freshTiers(open6).join() === 'zkami' && await mark() === null, open6);
+    check('開いた: 神の次に並び、「あたらしい」の印', open6.list.map(x => x.mode).join() === 'stage,ura,oni,kami,zkami' && open6.other !== null && freshTiers(open6).join() === 'zkami' && await mark() === null, open6);
     await checkPage(p, '開いた地図');
     await switchTier(p.page, 'zkami');
     check('開くと 絶対神の地図・印が消える', await p.page.locator('.adv-view[data-tier="zkami"] .adv-vista[data-sky="zkami"]').count() === 1 && freshTiers(await tierState(p.page)).length === 0 && await mark() === 'seen');

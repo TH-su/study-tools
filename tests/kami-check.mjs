@@ -132,7 +132,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await p.close();
   }
 
-  // 文字200%。切り替えが4つになる地図は、鬼ハードの地図も見る
+  // 文字200%。鬼ハードの地図も見る
   for (const scene of [...SCENES, 'map-oni']) for (const width of [320, 390]) {
     const p = await open(`#demo=${scene}&still=1`, { width, height: 640, fontScale: 2 });
     if (scene.startsWith('result-') || scene.startsWith('clear-')) await p.page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));   // 主ボタンは下に重なって止まる作り
@@ -159,7 +159,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const none = await open('', { ...PHONE, reduced: true, storage: saved({ ura: 1, oni: 0 }) });
     await toMap(none);
     const hidden = await tierState(none.page);
-    check('鬼ハードも閉じている時は、神ハードをまだ見せない', hidden.list.map(x => x.mode).join() === 'stage,ura,oni' && hidden.other !== null, hidden);
+    check('鬼ハードも閉じている時も、神ハードは窓に鍵つきである・地図の1行は 前の鬼ハードの事', hidden.list.map(x => `${x.mode}${x.locked ? '鍵' : ''}`).join() === 'stage,ura,oni鍵,kami鍵,zkami鍵' && hidden.line === 'ハードの ステージ2を クリアすると 鬼ハードが ひらくよ', hidden);
     await none.close();
   }
   {
@@ -194,7 +194,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const p = await open('', { ...PHONE, reduced: true, storage: saved({ kami: 1 }), block: ['adventure-kami.js'] });
     await toMap(p);
     const rest = await tierState(p.page);
-    check('部品が無い: ほかの遊び方は残る', rest.list.map(x => x.mode).join() === 'stage,ura,oni' && rest.other !== null, rest);
+    check('部品が無い: 窓に神・絶対神の行が無く、ほかの遊び方は残る', rest.list.map(x => x.mode).join() === 'stage,ura,oni' && rest.other !== null, rest);
     await p.page.evaluate(() => window.ADV_APP.go('play', { mode: 'stage', land: 'pf', stage: 1 }));
     await waitPhase(p, 'ask');
     check('部品が無い: ふつうの戦いは始まる', await p.page.locator('.adv-play-key').count() > 0);
