@@ -128,7 +128,7 @@
   };
   // 国の地図の遊び方。遊び方で変わる所は、全部この表から読む（戦いの画面も tierOf で読む）。並びは切り替えのボタンの順・鍵は play の mode と同じ
   //   lands・lives・make（遊べる国・いのちで戦うか・「つくる」問題か）は、持ち主の core の MODE_TABLE から、下で足す ／ who いのちで戦う相手の名前
-  //   late 前の遊び方が開くまで、ボタンも出さない（前の遊び方と、開くステージは state の openRule。鍵の文も lockLine・lockTap がそこから作る） ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
+  //   late 前の遊び方が開くまで、ボタンも出さない（前の遊び方と、開くステージは state の openRule。鍵の文も lockLine・lockTap がそこから作る） ／ lockLine・lockTap 自分の名前 → 鍵の文（省くと、上の共通の形） ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
   //   fresh 初めて開くまで「あたらしい」の印を出す物の、端末の鍵 ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
   const TIER_TABLE = {
     stage: { name: 'ふつう' },
@@ -153,8 +153,11 @@
       fresh: 'advcfg_zkami_new'
     };
   }
-  // 裏モード（2周目）。しばりの文は bindLines
-  TIER_TABLE.lap2 = { name: '裏モード', about: land => bindLines(CORE.stageRule({ mode: 'lap2', land, stage: 1 }).binds)[0], sky: 'lap2' };
+  // 裏（ハード）（2周目）。しばりの文は bindLines。開くのはハードのボスなので、鍵の文は「ステージ8」でなく「ボス」と言う
+  TIER_TABLE.lap2 = {
+    name: '裏（ハード）', about: land => bindLines(CORE.stageRule({ mode: 'lap2', land, stage: 1 }).binds)[0], sky: 'lap2',
+    lockLine: name => `${TIER_TABLE.ura.name}の ボスを クリアすると ${name}が ひらくよ`, lockTap: name => `${name}は ${TIER_TABLE.ura.name}の ボスを クリアすると ひらくよ`
+  };
   const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
   // 遊べる国・いのちで戦うか・「つくる」問題かを、core の表から写す。足すのは今ある行だけ（表にあっても、まだ遊べない遊び方や部品の無い遊び方の行は作らない）
   if (CORE) for (const mode of Object.keys(TIER_TABLE)) { const { lands, lives, make } = CORE.MODE_TABLE[mode]; Object.assign(TIER_TABLE[mode], { lands, lives, make }); }
@@ -1200,10 +1203,12 @@
   const mapTier = land => { const tier = wantedTier(); return tier === 'stage' || STATE.tierOpen(state(), tier, land) > 0 ? tier : 'stage'; };
   // 閉じている遊び方の、開く条件の文。lockTap は押した時（どの国の話かも言う）、lockLine は地図の1行
   function lockTap(tier, land) {
+    if (tierOf(tier).lockTap) return tierOf(tier).lockTap(TIERS[tier]);
     const { after, at } = STATE.openRule(tier);
     return `${TIERS[tier]}は ${after === 'stage' ? LANDS[land].name : TIERS[after]}の ステージ${at}を クリアすると ひらくよ`;
   }
   function lockLine(tier, land) {
+    if (tierOf(tier).lockLine) return tierOf(tier).lockLine(TIERS[tier]);
     if (tierOf(tier).late) return lockTap(tier, land);
     const { after, at } = STATE.openRule(tier);
     return `${after === 'stage' ? '' : `${TIERS[after]}の `}ステージ${at}を クリアすると ${TIERS[tier]}が ひらくよ`;

@@ -51,7 +51,7 @@ const LOCKS = {
   oni: { need: ['ura', 2], line: 'ハードの ステージ2を クリアすると 鬼ハードが ひらくよ', tap: () => '鬼ハードは ハードの ステージ2を クリアすると ひらくよ', opens: 1 },
   kami: { need: ['oni', 2], line: '神ハードは 鬼ハードの ステージ2を クリアすると ひらくよ', tap: () => '神ハードは 鬼ハードの ステージ2を クリアすると ひらくよ', opens: 1 },
   zkami: { need: ['kami', 2], line: '絶対神ハードは 神ハードの ステージ2を クリアすると ひらくよ', tap: () => '絶対神ハードは 神ハードの ステージ2を クリアすると ひらくよ', opens: 1 },
-  lap2: { need: null, opens: 1 }   // はじめから開いている
+  lap2: { need: ['ura', BOSS], line: 'ハードの ボスを クリアすると 裏（ハード）が ひらくよ', tap: () => '裏（ハード）は ハードの ボスを クリアすると ひらくよ', opens: BOSS }
 };
 // [遊び方, 何面まで] の順にクリアした記録
 function clearedUpTo(land, steps) {
@@ -125,9 +125,8 @@ await runChecks(async ({ open, check }) => {
   check('地図: 遊び方の全部に、鍵の見本がある', Object.keys(LOCKS).join() === [...new Set(PLAYABLE.map(x => x.mode))].filter(mode => mode !== 'stage').join(), Object.keys(LOCKS));
   for (const { mode, land } of PLAYABLE.filter(x => x.mode !== 'stage')) for (const isOpen of [false, true]) {
     const { need, line, tap, opens } = LOCKS[mode], at = `地図 ${mode} ${land} ${isOpen ? '開' : '閉'}`, before = pathTo(mode, land);
-    if (!isOpen && !need) continue;
     // 閉じた記録は、条件の1つ手前まで
-    const steps = !need ? before : [...before, [need[0], need[1] - (isOpen ? 0 : 1)]];
+    const steps = [...before, [need[0], need[1] - (isOpen ? 0 : 1)]];
     const p = await open('', { ...PHONE, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo(land, steps), advcfg_tier: mode } }), words = css => p.page.locator(css).last().textContent({ timeout: 3000 }).catch(() => '');
     const shown = () => p.page.evaluate(() => document.querySelector('.adv-view').dataset.tier || 'stage'), button = p.page.locator(`.adv-tier[data-tier="${mode}"]`), openSquares = () => p.page.locator('.adv-square-btn[data-state="open"]').count();
     await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
