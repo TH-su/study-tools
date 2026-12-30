@@ -2,6 +2,7 @@
 //   node tests/shell-check.mjs                 確かめだけ
 //   node tests/shell-check.mjs --shots <場所>   レベルアップと進化の途中の絵も撮る
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { runChecks, openPicker, switchTier, tierState, SIZES, SHORT, TINY, TIER_PARTS } from './lib.mjs';
 
@@ -1232,6 +1233,15 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     check('森へ戻ると 覚えた 鬼ハード', await tierOf(p) === 'oni');
     await p.close();
   }
+  // 端末に覚えた遊び方の値。立ち上げた直後の、側と「いま」の行
+  for (const [name, value, block, mode] of [['「stage」の文字そのもの', 'stage', [], 'stage'], ['神', 'kami', [], 'kami'], ['絶対神', 'zkami', [], 'zkami'], ['神・部品が読めない', 'kami', ['adventure-kami.js'], 'stage'], ['絶対神・部品が読めない', 'zkami', ['adventure-kami.js'], 'stage']]) {
+    const p = await open('', { storage: { adv_state_v1: hardRecord(...TOP, ['kami', 'pf', 1], ['kami', 'pf', 2]), advcfg_tier: value }, block, reduced: true });
+    await openMap(p, 'pf');
+    const at = await tierState(p.page);
+    check(`覚えた値 ${name}: 開いた直後の側と「いま」の行`, await tierOf(p) === mode && at.now === mode && at.side === 'おもて' && at.list.filter(x => x.current).map(x => x.mode).join() === mode, at);
+    check(`覚えた値 ${name}: 開いただけでは変わらない・エラー0`, await kept(p) === value && p.log.errors.length === 0, [await kept(p), p.log.errors]);
+    await p.close();
+  }
   // 窓の開け閉め・フォーカス・Tab
   {
     const p = await open('', { storage: { adv_state_v1: hardRecord(...ONI) }, reduced: true });
@@ -1337,16 +1347,16 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await p.close();
   }
   // 低い画面: 次に押すマスが送らずに見えて、「いまここ」が切り替えのボタンに重ならず、国のひとこと（裏のしばり・ちからだめしの説明）も出ている
-  // 320×454 のボスの面は、前の版でも画面に入らない高さなので、マスは7面だけを見る
+  // 320×454 のボスの面のうち、説明が2行になる物（ちからだめし・森の裏）だけは、前の版でも画面に入らない高さなので、マスを見ない
   const upTo = (mode, land, top) => Array.from({ length: top }, (_, i) => [mode, land, i + 1]);
   const LOW = [TINY, { width: 320, height: 501 }, { width: 320, height: 529 }, { width: 320, height: 547 }, { width: 360, height: 500 }, { width: 390, height: 500 }];
-  for (const size of LOW) for (const [land, mode, trial] of [['pf', 'stage'], ['mul', 'stage'], ['pf', 'stage', true], ['pf', 'ura'], ['pf', 'kami'], ['pf', 'lap2']]) for (const next of [7, 8]) {
+  for (const size of LOW) for (const [land, mode, trial] of [['pf', 'stage'], ['mul', 'stage'], ['dl', 'stage'], ['kj', 'stage'], ['pf', 'stage', true], ['pf', 'ura'], ['pf', 'kami'], ['pf', 'lap2']]) for (const next of [7, 8]) {
     const list = mode === 'stage' ? upTo('stage', land, next - 1) : [...upTo('stage', 'pf', 8), ...upTo('ura', 'pf', mode === 'ura' ? next - 1 : 8), ['oni', 'pf', 1], ['oni', 'pf', 2], ...(['kami', 'lap2'].includes(mode) ? upTo(mode, 'pf', next - 1) : [])];
     const at = `低い画面 ${size.width}×${size.height} ${land} ${trial ? 'ちからだめし' : mode} ${next}面`, p = await open('', { ...size, storage: { adv_state_v1: hardRecord(...list), advcfg_tier: mode, advcfg_kami_new: 'seen' }, reduced: true });
     await p.page.evaluate(([l, t]) => window.ADV_APP.go('map', { land: l, trial: t }), [land, Boolean(trial)]);
     const top = await inView(p.page, [...TIER_PARTS, '.adv-here-text', '.adv-map-about']);
     check(`${at}: 切り替え・「いまここ」・ひとことが1画面に入る`, top.length === 0, top);
-    if (size !== TINY || next === 7) {
+    if (size !== TINY || next === 7 || !(trial || mode === 'lap2')) {
       const out = await inView(p.page, [`.adv-square[data-stage="${next}"] [data-next]`]);
       check(`${at}: 次のマスが1画面に入る`, out.length === 0, out);
     }
@@ -1354,8 +1364,39 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     check(`${at}: 「いまここ」が切り替えに重ならない`, gap >= 0, gap);
     await p.close();
   }
+  // 切り替えを作り直す前の版（6ad606d の画面）で最初の画面に入っていた「次のマス」は、今も入る。前の版は、その場で git から読んで同じ記録で開く
+  {
+    const OLD = '6ad606d780ef191055a7ccb42f3bf6c9fab51db0', swap = {}, GONE = [];
+    for (const file of ['adventure.html', 'adventure.css', 'adventure-app.js']) {
+      const r = spawnSync('git', ['show', `${OLD}:${file}`], { cwd: path.join(import.meta.dirname, '..'), encoding: 'utf8', maxBuffer: 1 << 24 });
+      if (r.error) throw new Error(`git が動きません: ${r.error.message}`);
+      if (r.status === 0) swap[file] = r.stdout; else GONE.push(file);
+    }
+    // 幅375 は、前の版より下がったままの高さがある（高さ580 など）ので、ここでは 568・600・640 だけ
+    const NARROW = [320, 328, 329, 337, 359, 360, 374].flatMap(width => [454, 500, 501, 567, 568, 580, 600, 640, 667, 740, 760, 800].map(height => [width, height])), SCREENS = [...NARROW, [375, 568], [375, 600], [375, 640]];
+    const bottoms = async (opts, land, trial) => {
+      const p = await open('', opts), out = [];
+      await p.page.evaluate(([l, t]) => window.ADV_APP.go('map', { land: l, trial: t }), [land, Boolean(trial)]);
+      for (const [width, height] of SCREENS) {
+        await p.page.setViewportSize({ width, height });
+        out.push(await p.page.evaluate(() => { scrollTo(0, 0); return document.querySelector('[data-next]').getBoundingClientRect().bottom; }));
+      }
+      const isNew = await p.page.locator('.adv-way').count() === 1;
+      await p.close();
+      return { out, isNew };
+    };
+    if (GONE.length) process.stdout.write(`前の版の地図と見比べる確かめ: 前の版が git に無いので 未実施（${GONE.join('・')}）\n`);
+    else for (const [land, mode, trial] of [['pf', 'stage'], ['mul', 'stage'], ['dl', 'stage'], ['kj', 'stage'], ['mul', 'stage', true], ['pf', 'ura'], ['pf', 'oni'], ['pf', 'kami'], ['pf', 'lap2'], ['kj', 'lap2']]) for (const next of [1, 4, 7, 8]) {
+      const upto = m => upTo(m, land, m === mode ? next - 1 : 8), list = mode === 'stage' ? upto('stage') : [...upto('stage'), ...upto('ura'), ...(land === 'pf' ? upTo('oni', 'pf', mode === 'oni' ? next - 1 : 2) : []), ...(['kami', 'lap2'].includes(mode) ? upto(mode) : [])];
+      const opts = { width: 360, height: 640, storage: { adv_state_v1: hardRecord(...list), advcfg_tier: mode, advcfg_kami_new: 'seen' }, reduced: true }, at = `前の版と同じマスが入る ${land} ${trial ? 'ちからだめし' : mode} ${next}面`;
+      const was = await bottoms({ ...opts, swap }, land, trial), now = await bottoms(opts, land, trial);
+      check(`${at}: 前の版と今の版を開いている`, !was.isNew && now.isNew);
+      const lost = SCREENS.map(([w, h], i) => [`${w}×${h}`, Math.round(was.out[i]), Math.round(now.out[i]), was.out[i] <= h + 1 && now.out[i] > h + 1]).filter(x => x[3]);
+      check(`${at}: 切れた大きさ0`, lost.length === 0, lost);
+    }
+  }
   // 1だんに並ぶ いちばん細い幅で、いちばん長い名前と、鍵つきの「うら」。名前・矢印・札がボタンの中で重ならない。「あたらしい」は札にも鍵の1行の字にも重ならない
-  for (const width of [320, 360, 374, 375, 390]) for (const [mode, kami] of [['zkami', 2], ['stage', 0]]) {   // どちらも「あたらしい」が付く記録（絶対神を まだ1回も見ていない・神を まだ見ていない）
+  for (const width of [320, 328, 329, 338, 359, 360, 374, 375, 390]) for (const [mode, kami] of [['zkami', 2], ['stage', 0]]) {   // どちらも「あたらしい」が付く記録（絶対神を まだ1回も見ていない・神を まだ見ていない）
     const at = `切り替えの中 幅${width} ${mode}`, list = [...upTo('stage', 'pf', 8), ...upTo('ura', 'pf', 7), ['oni', 'pf', 1], ['oni', 'pf', 2], ...upTo('kami', 'pf', kami)];
     const p = await open('', { width, height: 700, storage: { adv_state_v1: hardRecord(...list), advcfg_tier: mode }, reduced: true });
     await openMap(p, 'pf');

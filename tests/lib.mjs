@@ -18,6 +18,7 @@
 //       opts.dark               端末の設定が暗い時 true ／ opts.reduced  端末が「動きを減らす」の時 true
 //       opts.storage            開く前に入れておく localStorage の中身 {鍵: 文字}（最初の1回だけ入る。再読み込みでは入れ直さない）
 //       opts.block              読み込みを止めるファイル名の配列（例 ['adventure-fx.js']）。止めた分のエラーは数えない
+//       opts.swap               中身を差し替えるファイル {名前: 文字}（例 前の版の画面と見比べる時）
 //       opts.hold               届くのを止めておくファイル名の配列。open は画面の部品がそろった所で返り、返った物の release() で届く
 //       opts.mouse              マウスの端末（hover・fine）として見る時 true。省くと、指で触る端末（hover:none・coarse）。再読み込みすると指に戻る
 //       opts.fontScale          文字の大きさの倍率（例 2 で文字200%）
@@ -179,7 +180,7 @@ export async function runChecks(fn) {
 
   // 使い捨てのプロファイルは1つだけなので、まどごとに大きさ・記録・色の設定を入れ直して使う
   async function open(hash, opts) {
-    const o = { width: 375, height: 812, dark: false, reduced: false, storage: {}, block: [], ...opts };
+    const o = { width: 375, height: 812, dark: false, reduced: false, storage: {}, block: [], swap: {}, ...opts };
     const page = await context.newPage();
     const log = { errors: [], outside: [], blocked: 0 };
     const isBlocked = url => o.block.some(f => url.includes('/' + f));
@@ -192,6 +193,8 @@ export async function runChecks(fn) {
     const isHeld = url => (o.hold || []).some(f => url.includes('/' + f));
     await page.route('**/*', async route => {
       if (isHeld(route.request().url())) await released;
+      const name = new URL(route.request().url()).pathname.slice(1);
+      if (Object.hasOwn(o.swap, name)) return route.fulfill({ body: o.swap[name], contentType: { html: 'text/html', css: 'text/css', js: 'text/javascript' }[name.split('.').pop()] + '; charset=utf-8' });
       if (!isBlocked(route.request().url())) return route.continue();
       log.blocked += 1;
       return route.abort();
