@@ -73,7 +73,7 @@
 //     body は文字か、h() で作った要素（p の中に入る）。danger:true は、記録が入れかわる・消える操作の最後の確かめ（主ボタンが赤くなる）
 // prompt({title, body, label, ok, cancel, check, danger}) → Promise<文字|null>   入力欄つきの窓。前後の空白を取った文字を返す。やめた時は null。
 //     check(文字) が文を返すと、それを欄の下に出して閉じない（よい時は '' か null を返す）
-// rt(文) → 要素                                決まった語（素数・分配・峠 など）にふりがなを付けた span。設定 furigana が false なら付けない。
+// rt(文, 折らない語の配列?) → 要素              決まった語（素数・分配・峠 など）にふりがなを付けた span。設定 furigana が false なら付けない。
 //     国の名前・見出し・主なボタンに使う。読みは CSS が描くので、textContent と読み上げの名前は元の文のまま
 // lands.pf・mul・dl・kj → {name, about, place, color}   国の名前・ひとこと・景色の絵（art に渡す svg）・色（粒の colors 用）。
 //     画面の色は今までどおり data-land を付けて CSS の変数で
@@ -232,8 +232,13 @@
     番人: 'ばんにん', 鬼: 'おに', 裏: 'うら', 相棒: 'あいぼう', 称号: 'しょうごう', 控え: 'ひかえ'
   };
   const HARD_WORDS = new RegExp(Object.keys(READINGS).sort((a, b) => b.length - a.length).join('|'), 'g');   // 長い語から当てる
-  function rt(text) {
-    const box = h('span', { class: 'adv-rt' });
+  function rt(text, keep = []) {
+    const box = h('span', { class: 'adv-rt' }), word = keep.filter(w => text.includes(w))[0];
+    if (word) {   // 折らない語を1つ包み、残りの語は前と後ろで同じに
+      const at = text.indexOf(word), parts = [rt(text.slice(0, at), keep), h('span', { class: 'adv-keep' }, ...rt(word).childNodes), rt(text.slice(at + word.length), keep)];
+      box.append(...parts.flatMap(x => (x.className === 'adv-rt' ? [...x.childNodes] : [x])));
+      return box;
+    }
     if (settings().furigana === false) { box.textContent = text; return box; }
     let from = 0;
     for (const m of text.matchAll(HARD_WORDS)) {
@@ -1218,7 +1223,7 @@
     const list = Object.keys(TIERS).filter(tier => { const { lands, late } = tierOf(tier); return lands.includes(land) && (!late || !locked(STATE.openRule(tier).after)); });   // 神ハードは、鬼ハードが開いてから見せる
     const first = list.find(locked);
     return h('div', { class: 'adv-tiers' },
-      first ? h('p', { class: 'adv-tiers-lock' }, rt(lockLine(first, land))) : null,
+      first ? h('p', { class: 'adv-tiers-lock' }, rt(lockLine(first, land), [TIERS[first]])) : null,
       h('div', { class: 'adv-tiers-row', role: 'group', 'aria-label': 'むずかしさ' }, list.map(tier => h('button', {
         class: 'adv-tier', 'data-tier': tier === 'stage' ? null : tier, 'data-land': tier === 'stage' ? land : null, 'aria-pressed': String(tier === now), 'aria-disabled': locked(tier) ? 'true' : null,
         onclick: () => {
@@ -1410,7 +1415,9 @@
       const stars = normal ? STAGES.reduce((n, i) => n + s.lands[land].stages[i].stars, 0) : sum.tiers[tier][land].stars;
       // この国の中で次に押すマス。全部クリアした国では、いちばん先のマスに相棒が立つだけにする
       const target = normal ? landTarget(land) : null, open = normal ? s.lands[land].open : STATE.tierOpen(s, tier, land);
-      const nextStage = target ? target.stage : !normal && !STATE.tierStage(s, tier, land, open).clears ? open : 0;
+      // 全部の面が開いた遊び方（裏（ハード））では、いちばん先（ボス）でなく、まだクリアしていない いちばん小さい面
+      const isLeft = i => !STATE.tierStage(s, tier, land, i).clears, wide = !normal && open === BOSS && STATE.openRule(tier).all;
+      const nextStage = target ? target.stage : normal ? 0 : (wide && STAGES.find(isLeft)) || (isLeft(open) ? open : 0);
       const standing = nextStage || open;
       box.dataset.land = land;
       if (!normal) box.dataset.tier = tier;

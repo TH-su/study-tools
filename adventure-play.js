@@ -1509,7 +1509,7 @@
       h('div', { class: 'adv-play-finish' },
         h('div', { class: 'adv-play-scene', 'data-sky': skyOf(mode), 'data-cheer': Boolean(cheer), 'data-ribbon': Boolean(stars || stairs), 'data-finale': crown ? '1' : null }, backdrop(), beaten, crown && crown.node, stars, stairs ? stairs.node : hero, cheer),
         h('div', { class: 'adv-play-report' },
-          h1, h('p', { class: 'adv-play-lead' }, rt(text)), meter,
+          h1, h('p', { class: 'adv-play-lead' }, rt(text, ['かんぺきだね', ...(tier ? [A.tiers[mode]] : [])])), meter,
           meter ? null : h('p', { class: 'adv-play-first' }, 'いっぱつ ', h('b', {}, String(sum.firstCount)), `/${sum.total}問`, sum.comboMax >= 3 ? h('span', {}, `さいこう ${sum.comboMax}コンボ`) : null),
           xp && xp.node,
           chestButton,

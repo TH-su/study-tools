@@ -120,5 +120,5 @@ test('開く面: 裏のやりかけ（答えだけで、終えた回が無い）
   assert.deepEqual([STATE.tierStage(r.state, 'lap2', 'mul', 1), open(r.state, 'mul'), lapNews(r)], [{ stars: 2, clears: 1, plays: 1 }, 2, [{ what: 'lap2Stage', land: 'mul', stage: 2 }]]);
 });
 test('つなぎ: 裏が開く面は、ハードのボスの面（core の RULES.BOSS_STAGE）', () => {
-  assert.deepEqual(STATE.openRule('lap2'), { after: 'ura', at: BOSS });
+  assert.deepEqual(STATE.openRule('lap2'), { after: 'ura', at: BOSS, all: true });
 });

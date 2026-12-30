@@ -89,7 +89,7 @@
 // tierOpen(state, tier, land) → どのステージまで開いているか（0 は閉じている）。記録に持たず、そのつど決める: クリアした最大の番号＋1。まだ無ければ、
 //   ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先を、絶対神は 神ハードの ZKAMI_OPEN_AT（2）から先をクリアしていれば 1。裏（ハード）は、その国のハードのボスをクリアしていれば 全部の面。クリアしていなくても、裏を1回でも終えていれば 1（条件を足す前から遊んでいた国の、開いていた面を閉じない）。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く。神・絶対神は、自分の勝ち負けの記録があれば、それだけでも開いている
 // heldStages(state, key) → 置き場 key（TIER_EXTRAS の鍵）にある、全部の国のステージ [{stars, clears, plays}…]。遊べるかに関係なく読む。無い・形の合わない所があっても落ちない
-// openRule(tier) → はじめて開く条件 {after 前の遊び方（null は はじめから開いている）, at そこの このステージをクリアしたら} か null（条件の無い遊び方＝閉じている）。画面の鍵の文が使う
+// openRule(tier) → はじめて開く条件 {after 前の遊び方（null は はじめから開いている）, at そこの このステージをクリアしたら, all 開いたら全部の面が開く遊び方にだけ付く true} か null（条件の無い遊び方＝閉じている）。画面の鍵の文と、地図の立つ所が使う
 // keepTiers(incoming, mine) → 前の版の窓が tiers を捨てて保存した物（incoming）に、同じ記録で経験値が同じか多い時だけ mine の tiers を写して返す。tiers はあって「ある時だけの項目」が無い時は、同じ条件で、無い項目だけを写す。ほかは incoming のまま
 // restoreTiers(state, [記録か null…]) → 残っている物から、tiers ごと → 「ある時だけの項目」を1つずつ、の順で戻した物。戻す物が無ければ state のまま（store が使う）
 // carryTiers(state, mine, shape, deps?) → 形の番号 shape の版が書いたクラウドの記録に、その版が知らない「ある時だけの項目」だけを、この端末の mine から載せた物。載せる物が無ければ state のまま（sync が、聞かずに取り込む時だけ使う）
@@ -996,7 +996,7 @@
   // 開く条件を、画面の文のために渡す
   function openRule(tier) {
     const rule = own(OPEN_RULES, tier);
-    return rule ? { after: rule.after, at: rule.at } : null;
+    return rule ? { after: rule.after, at: rule.at, ...(rule.all ? { all: true } : {}) } : null;
   }
   // どのステージまで開いているか（0 は閉じている）。記録に持たず、いつもここで決める
   function tierOpen(state, tier, land) {

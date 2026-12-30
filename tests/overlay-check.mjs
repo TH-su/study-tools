@@ -2,6 +2,8 @@
 //   node tests/overlay-check.mjs
 // 遊べる組: 登場・途中（1問目）・クリア・失敗が、エラーなしで出て、遊び方の名前・相手の名前・決まりの文が空でない事。
 // 地図: 遊べる組の全部で、閉じた記録と開いた記録の両方で開き、鍵の印・鍵の文・押した時の文・開いている面の数。
+// 立ち位置: 地図の「いまここ」と次に押すマス。1面ずつ開く遊び方は開いているいちばん先、全部の面が開いた裏（ハード）は未クリアのいちばん小さい面。
+// 折り返し: 遊び方の名前と、全部いっぱつの時のほめ言葉が、語の途中で折れない事。
 // 遊べない組: その遊び方の やりかけ（後の版が作った物など）が端末にあっても、落ちずに抜けられて、記録が変わらない事。
 import { createRequire } from 'node:module';
 import { runChecks } from './lib.mjs';
@@ -53,11 +55,11 @@ const LOCKS = {
   zkami: { need: ['kami', 2], line: '絶対神ハードは 神ハードの ステージ2を クリアすると ひらくよ', tap: () => '絶対神ハードは 神ハードの ステージ2を クリアすると ひらくよ', opens: 1 },
   lap2: { need: ['ura', BOSS], line: 'ハードの ボスを クリアすると 裏（ハード）が ひらくよ', tap: () => '裏（ハード）は ハードの ボスを クリアすると ひらくよ', opens: BOSS }
 };
-// [遊び方, 何面まで] の順にクリアした記録
+// [遊び方, 何面まで（配列なら、その面だけ）] の順にクリアした記録
 function clearedUpTo(land, steps) {
   const now = Date.now() - DAY;
   let s = STATE.applyEvent(STATE.newState(now, SAVE_ID), { type: 'profile', eid: 'pre', name: 'ハル', onboarded: true }, now).state;
-  for (const [mode, top] of steps) for (let stage = 1; stage <= top; stage++) {
+  for (const [mode, top] of steps) for (const stage of Array.isArray(top) ? top : Array.from({ length: top }, (_, i) => i + 1)) {
     s = STATE.applyEvent(s, { type: 'runEnd', eid: `pre:${mode}:${stage}`, mode, land, stage, cleared: true, stars: 2, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 }, now).state;
   }
   return JSON.stringify(s);
@@ -140,6 +142,51 @@ await runChecks(async ({ open, check }) => {
       await button.click({ force: true });
       check(`${at}: 押すと条件を言い、地図は変わらない`, await words('.adv-toast') === tap(land) && await shown() === 'stage', await words('.adv-toast'));
     }
+    noError(p, at);
+    await p.close();
+  }
+
+  /* 立ち位置。[クリアした面, 立つ面, 次に押すマス（無ければ 0）] */
+  const STEP_BY_STEP = [[0, 1, 1], [3, 4, 4], [7, 8, 8], [8, 8, 0], [[5], 6, 6], [[1, 8], 8, 0]];   // 後ろの2つは、前の版の窓などが書いた、間のぬけた記録
+  const ALL_OPEN = [[0, 1, 1], [3, 4, 4], [7, 8, 8], [8, 8, 0], [[1, 2, 5], 3, 3], [[8], 1, 1]];
+  const PLACES = PLAYABLE.filter(({ mode }) => mode !== 'stage').flatMap(({ mode, land }) => [
+    ...(mode === 'lap2' ? ALL_OPEN : STEP_BY_STEP).map(row => ({ mode, land, steps: [...pathTo(mode, land), LOCKS[mode].need], row })),
+    ...(mode === 'lap2' ? STEP_BY_STEP.slice(1, 5).map(row => ({ mode, land, steps: pathTo(mode, land), row, note: '（ハードのボスはまだ。前から遊んでいた国）' })) : [])   // 0面は、閉じている
+  ]);
+  for (const { mode, land, steps, row: [done, stand, next], note = '' } of PLACES) {
+    const at = `立ち位置 ${mode} ${land} クリア${JSON.stringify(done)}${note}`;
+    const p = await open('', { ...PHONE, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo(land, [...steps, [mode, done]]), advcfg_tier: mode } });
+    await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
+    const seen = await p.page.evaluate(() => { const of = css => [...document.querySelectorAll(css)].map(x => Number(x.closest('.adv-square').dataset.stage)); return [document.querySelector('.adv-view').dataset.tier, of('.adv-here'), of('[data-next]')]; });
+    check(`${at}: ${stand}面に立つ`, JSON.stringify(seen) === JSON.stringify([mode, [stand], next ? [next] : []]), seen);
+    noError(p, at);
+    await p.close();
+  }
+
+  /* 折り返し。word の字が、全部同じ行にあるか（ふりがなは数えない） */
+  const inOneLine = (p, css, word) => p.page.locator(css).first().evaluate((box, w) => {
+    const chars = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) for (let i = 0; i < walk.currentNode.length; i++) { const r = document.createRange(); r.setStart(walk.currentNode, i); r.setEnd(walk.currentNode, i + 1); chars.push([walk.currentNode.data[i], r.getBoundingClientRect().bottom]); }
+    const from = chars.map(c => c[0]).join('').indexOf(w), lines = chars.slice(from, from + w.length).map(c => c[1]);
+    return from >= 0 && Math.max(...lines) - Math.min(...lines) < 8;
+  }, word);
+  for (const { mode, land } of [{ mode: 'stage', land: 'pf' }, { mode: 'ura', land: 'pf' }, { mode: 'lap2', land: 'pf' }]) for (const furigana of [true, false]) for (const [width, fontScale] of [[320, 1], [360, 1], [375, 1], [390, 1], [430, 1], [320, 2], [390, 2]]) {
+    const params = { mode, land, stage: 2 }, state = JSON.parse(RECORD), at = `折り返し ${mode} 幅${width} 文字${fontScale}倍 ふりがな${furigana ? 'あり' : 'なし'}`;
+    state.settings.furigana = furigana;
+    const p = await open('', { width, height: 844, fontScale, reduced: true, storage: { ...withRun(params, finished(params, true), true), adv_state_v1: JSON.stringify(state) } });
+    await phase(p, 'result');
+    const name = await p.page.evaluate(m => window.ADV_APP.tiers[m], mode), line = await text(p, '.adv-play-lead');
+    check(`${at}: 結果の文`, line === flat(mode === 'stage' ? 'ぜんぶ いっぱつ！ かんぺきだね' : `ぜんぶ いっぱつ！ ${name}でも かんぺきだね`), line);
+    for (const word of ['いっぱつ！', 'かんぺきだね', ...(mode === 'stage' ? [] : [name])]) check(`${at}: 「${word}」が途中で折れない`, await inOneLine(p, '.adv-play-lead', word));
+    check(`${at}: 横のはみ出し0`, await p.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    noError(p, at);
+    await p.close();
+  }
+  for (const [width, fontScale] of [[320, 1], [360, 1], [375, 1], [390, 1], [320, 2], [390, 2]]) {
+    const at = `折り返し 鍵の1行 幅${width} 文字${fontScale}倍`, p = await open('', { width, height: 844, fontScale, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo('mul', [['stage', 2], ['ura', 3]]) } });
+    await p.page.evaluate(() => window.ADV_APP.go('map', { land: 'mul' }));
+    check(`${at}: 「裏（ハード）」が途中で折れない`, await inOneLine(p, '.adv-tiers-lock', '裏（ハード）'));
+    check(`${at}: 横のはみ出し0`, await p.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     noError(p, at);
     await p.close();
   }

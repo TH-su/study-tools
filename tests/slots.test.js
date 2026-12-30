@@ -147,7 +147,7 @@ test('表: 表に無い遊び方（塔・リベンジ・知らない名前）は
 
 test('表: 開く条件は、前の遊び方と面の数で渡る。条件の無い遊び方は null', () => {
   assert.deepEqual(['ura', 'oni', 'kami', 'zkami'].map(STATE.openRule), [{ after: 'stage', at: 2 }, { after: 'ura', at: 2 }, { after: 'oni', at: 2 }, { after: 'kami', at: 2 }]);
-  assert.deepEqual(STATE.openRule('lap2'), { after: 'ura', at: 8 });   // 前は after が null（はじめから開いている）。その国のハードのボスで開く形に変わった
+  assert.deepEqual(STATE.openRule('lap2'), { after: 'ura', at: 8, all: true });   // all は、開いたら全部の面が開く印（地図の立つ所が使う）。前は after が null（はじめから開いている）。その国のハードのボスで開く形に変わった
   for (const mode of ['stage', 'tower', 'lapPlain', 'lapOni', 'lapKami', 'lapZkami', ...ODD]) assert.equal(STATE.openRule(mode), null, String(mode));
 });
 test('表: ちからだめしで ステージ3へ飛びこえた国でも、クリアが無くてもハードが開く', () => {
