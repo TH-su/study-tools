@@ -3,6 +3,7 @@
 // 遊べる組: 登場・途中（1問目）・クリア・失敗が、エラーなしで出て、遊び方の名前・相手の名前・決まりの文が空でない事。
 // 地図: 遊べる組の全部で、閉じた記録と開いた記録の両方で開き、鍵の印・鍵の文・押した時の文・開いている面の数。
 // 立ち位置: 地図の「いまここ」と次に押すマス。1面ずつ開く遊び方は開いているいちばん先、全部の面が開いた裏（ハード）は未クリアのいちばん小さい面。
+// 札と★: 全部の面が開いた裏（ハード）で、どの面に立っても、「いまここ」の札と相棒が、ほかの面の★にかからない事。
 // 折り返し: 遊び方の名前と、全部いっぱつの時のほめ言葉が、語の途中で折れない事。
 // 遊べない組: その遊び方の やりかけ（後の版が作った物など）が端末にあっても、落ちずに抜けられて、記録が変わらない事。
 import { createRequire } from 'node:module';
@@ -159,6 +160,25 @@ await runChecks(async ({ open, check }) => {
     await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
     const seen = await p.page.evaluate(() => { const of = css => [...document.querySelectorAll(css)].map(x => Number(x.closest('.adv-square').dataset.stage)); return [document.querySelector('.adv-view').dataset.tier, of('.adv-here'), of('[data-next]')]; });
     check(`${at}: ${stand}面に立つ`, JSON.stringify(seen) === JSON.stringify([mode, [stand], next ? [next] : []]), seen);
+    noError(p, at);
+    await p.close();
+  }
+
+  /* 札と★。面が全部開いていると、上の段にも★が並ぶ。相棒は いちばん小さい姿と大きい姿で見る */
+  const covered = p => p.page.evaluate(() => {
+    const here = document.querySelector('.adv-here'), own = here.closest('.adv-square'), box = e => e.getBoundingClientRect();
+    const parts = [here.querySelector('.adv-here-text'), ...here.querySelectorAll('svg :is(path, circle, ellipse, rect)')].filter(e => !e.closest('defs, clipPath, mask')).map(box).filter(r => r.width > 0);
+    const hits = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+    return [...document.querySelectorAll('.adv-square')].filter(sq => sq !== own && parts.some(r => hits(r, box(sq.querySelector('.adv-stars3'))))).map(sq => Number(sq.dataset.stage));
+  });
+  for (const [width, height] of [[390, 844], [390, 664], [320, 800], [320, 568]]) for (const level of [1, 40]) for (let stand = 1; stand <= BOSS; stand++) {
+    const at = `札と★ 幅${width}×${height} レベル${level} ${stand}面に立つ`, state = JSON.parse(clearedUpTo('pf', [['stage', 2], ['ura', BOSS], ['lap2', stand - 1]]));
+    state.xp = CORE.totalForLevel(level);
+    const p = await open('', { width, height, reduced: true, storage: { ...BASE, adv_state_v1: JSON.stringify(state), advcfg_tier: 'lap2' } });
+    await p.page.evaluate(() => window.ADV_APP.go('map', { land: 'pf' }));
+    check(`${at}: 立っている`, await p.page.locator(`.adv-square[data-stage="${stand}"] .adv-here`).count() === 1);
+    const under = await covered(p);
+    check(`${at}: ほかの面の★にかからない`, under.length === 0, under);
     noError(p, at);
     await p.close();
   }
