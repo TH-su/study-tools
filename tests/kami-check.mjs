@@ -4,7 +4,7 @@
 // 問題と判定の中身は kami.test.js。ここは、地図 → 始める前の窓 → つくる → 結果 の画面の流れを見る。
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { runChecks } from './lib.mjs';
+import { runChecks, freshTiers, switchTier, tierState } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const CORE = require('../adventure-core.js'), KAMI = require('../adventure-kami.js'), STATE = require('../adventure-state.js');
@@ -30,7 +30,6 @@ const kept = async p => { const { run } = await session(p); return { ...run.play
 const toMap = p => p.page.evaluate(() => window.ADV_APP.go('map', { land: 'pf' }));
 const waitPhase = (p, name) => p.page.waitForFunction(n => { const v = document.querySelector('.adv-view'); return v && v.dataset.phase === n; }, name, { timeout: 8000 });
 const canSend = p => p.page.locator('.adv-view[data-hold]').waitFor({ state: 'detached' });
-const tier = (p, name) => p.page.locator('.adv-tier', { hasText: name, hasNotText: '絶対' });   // 「絶対神ハード」も「神ハード」を含む
 const press = (p, name) => p.page.getByRole('button', { name, exact: true }).click();
 const put = (p, n) => p.page.locator(`.adv-play-key[aria-label="${n}を おく"]`).click();
 const send = async p => { await canSend(p); await p.page.locator('.adv-play-send').click(); };
@@ -152,40 +151,41 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await toMap(p);
     const lock = `神ハードは 鬼ハードの ステージ${STATE.KAMI_OPEN_AT}を クリアすると ひらくよ`;
     check('閉じている: 鍵の文', await p.page.locator('.adv-tiers-lock').innerText() === lock, await p.page.locator('.adv-tiers').innerText());
-    check('閉じている: 「あたらしい」は出ない', await p.page.locator('.adv-tier-new').count() === 0);
-    await tier(p, '神ハード').click({ force: true });
-    check('閉じている: 押しても移らず、文が出る', await p.page.locator('.adv-view[data-tier="kami"]').count() === 0 && (await p.page.locator('.adv-toast').innerText()) === lock);
+    check('閉じている: 「あたらしい」は出ない', freshTiers(await tierState(p.page)).length === 0);
+    const said = await switchTier(p.page, 'kami');
+    check('閉じている: 押しても移らず、文が出る', await p.page.locator('.adv-view[data-tier="kami"]').count() === 0 && said === lock, said);
     noError(p, '閉じている');
     await p.close();
     const none = await open('', { ...PHONE, reduced: true, storage: saved({ ura: 1, oni: 0 }) });
     await toMap(none);
-    check('鬼ハードも閉じている時は、神ハードをまだ見せない', await tier(none, '神ハード').count() === 0 && await none.page.locator('.adv-tier').count() === 4);
+    const hidden = await tierState(none.page);
+    check('鬼ハードも閉じている時は、神ハードをまだ見せない', hidden.list.map(x => x.mode).join() === 'stage,ura,oni' && hidden.other !== null, hidden);
     await none.close();
   }
   {
     const p = await open('', { ...PHONE, reduced: true, storage: saved() });
     const mark = () => p.page.evaluate(() => localStorage.getItem('advcfg_kami_new'));
     await toMap(p);
-    check('開いた: 「あたらしい」の印', /あたらしい/.test(await tier(p, '神ハード').innerText()) && await mark() === null);
+    check('開いた: 「あたらしい」の印', freshTiers(await tierState(p.page)).join() === 'kami' && await mark() === null);
     check('開いた: 記録（state）には入れない', !/kami_new/.test(await p.page.evaluate(() => localStorage.getItem('adv_state_v1'))));
     await checkPage(p, '開いた地図');
-    await tier(p, '神ハード').click();
+    await switchTier(p.page, 'kami');
     check('開くと 神ハードの地図になる', await p.page.locator('.adv-view[data-tier="kami"]').count() === 1 && await p.page.locator('.adv-vista[data-sky="kami"]').count() === 1);
-    check('開くと 印が消え、端末に置くのは決まった1語', await p.page.locator('.adv-tier-new').count() === 0 && await mark() === 'seen');
+    check('開くと 印が消え、端末に置くのは決まった1語', freshTiers(await tierState(p.page)).length === 0 && await mark() === 'seen');
     await p.page.reload();
     await toMap(p);
-    check('読み直しても 神ハードの地図のまま・印は出ない', await p.page.locator('.adv-view[data-tier="kami"]').count() === 1 && await p.page.locator('.adv-tier-new').count() === 0);
+    check('読み直しても 神ハードの地図のまま・印は出ない', await p.page.locator('.adv-view[data-tier="kami"]').count() === 1 && freshTiers(await tierState(p.page)).length === 0);
     await p.page.evaluate(() => window.ADV_APP.startOver());
     check('最初からにすると、印と覚えた遊び方が消える', await mark() === null && await p.page.evaluate(() => localStorage.getItem('advcfg_tier')) === null);
     noError(p, '開いた地図');
     await p.close();
     const odd = await open('', { ...PHONE, reduced: true, storage: { ...saved(), advcfg_kami_new: '{"こわれた"' } });
     await toMap(odd);
-    check('知らない値は「まだ」と同じ', await odd.page.locator('.adv-tier-new').count() === 1);
+    check('知らない値は「まだ」と同じ', freshTiers(await tierState(odd.page)).join() === 'kami');
     await odd.close();
     const played = await open('', { ...PHONE, reduced: true, storage: saved({ kami: 1 }) });
     await toMap(played);
-    check('もう遊んだ子（ほかの端末から来た記録）には、印を出さない', await played.page.locator('.adv-tier-new').count() === 0);
+    check('もう遊んだ子（ほかの端末から来た記録）には、印を出さない', freshTiers(await tierState(played.page)).length === 0);
     await played.close();
   }
 
@@ -193,7 +193,8 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
   {
     const p = await open('', { ...PHONE, reduced: true, storage: saved({ kami: 1 }), block: ['adventure-kami.js'] });
     await toMap(p);
-    check('部品が無い: ほかの遊び方は残る', await tier(p, '神ハード').count() === 0 && await p.page.locator('.adv-tier').count() === 4);
+    const rest = await tierState(p.page);
+    check('部品が無い: ほかの遊び方は残る', rest.list.map(x => x.mode).join() === 'stage,ura,oni' && rest.other !== null, rest);
     await p.page.evaluate(() => window.ADV_APP.go('play', { mode: 'stage', land: 'pf', stage: 1 }));
     await waitPhase(p, 'ask');
     check('部品が無い: ふつうの戦いは始まる', await p.page.locator('.adv-play-key').count() > 0);

@@ -4,7 +4,7 @@
 // 決まりと記録の中身は lap2.test.js。ここは、割った後の数・選んだ素数・ヒントが、画面のどこにも出ない事と、地図から結果までの流れを見る。
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { runChecks } from './lib.mjs';
+import { runChecks, switchTier, tierState } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const CORE = require('../adventure-core.js'), STATE = require('../adventure-state.js'), KOTOWAZA = require('../kotowaza-data.js');
@@ -50,7 +50,6 @@ function clearForest(stage) {
 const session = p => p.page.evaluate(() => window.ADV_APP.session.get());
 const waitPhase = (p, name) => p.page.waitForFunction(n => { const v = document.querySelector('.adv-view'); return v && v.dataset.phase === n; }, name, { timeout: 8000 });
 const canAct = p => p.page.locator('.adv-view[data-hold]').waitFor({ state: 'detached' });
-const tier = (p, name) => p.page.locator('.adv-tier').filter({ hasText: name });
 const press = (p, name) => p.page.getByRole('button', { name, exact: true }).click();
 const END_LINE = 'のこりが 素数に なったら「素数だ！」を おそう。さいごの 素数は おしても われないよ', END_BRIEF = 'さいごの 素数は おさずに「素数だ！」';
 const PRESS_GAP = 320;   // 同じキーの 300ms 以内の2度目は数えないので、人の速さで押す
@@ -149,11 +148,11 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     const p = await open('', { ...PHONE, reduced: true, storage: saved() });
     for (const land of CORE.LANDS) {
       await toMap(p, land);
-      const button = tier(p, NAME), said = p.page.locator('.adv-toast');
-      check(`${land}の地図: ${NAME}のボタンが いちばん後ろ・鍵つき`, await button.count() === 1 && await button.getAttribute('aria-disabled') === 'true' && last(await p.page.locator('.adv-tier').allTextContents()) === NAME, await p.page.locator('.adv-tiers').innerText());
-      check(`${land}の地図: 上の1行は、閉じている最初の1つ（ハード）の事`, await p.page.locator('.adv-tiers-lock').textContent() === 'ステージ2を クリアすると ハードが ひらくよ', await p.page.locator('.adv-tiers-lock').textContent());
-      await button.click({ force: true });
-      check(`${land}の地図: 押すと、開く条件を言うだけ`, await said.last().textContent() === '裏（ハード）は ハードの ボスを クリアすると ひらくよ' && await p.page.locator('.adv-view[data-tier]').count() === 0, await said.allTextContents());
+      const shut = await tierState(p.page);
+      check(`${land}の地図: ${NAME}のボタンが いちばん後ろ・鍵つき`, shut.other.name === NAME && shut.other.locked && shut.other.icon, shut);
+      check(`${land}の地図: 上の1行は、閉じている最初の1つ（ハード）の事`, shut.line === 'ステージ2を クリアすると ハードが ひらくよ', shut.line);
+      const said = await switchTier(p.page, MODE);
+      check(`${land}の地図: 押すと、開く条件を言うだけ`, said === '裏（ハード）は ハードの ボスを クリアすると ひらくよ' && await p.page.locator('.adv-view[data-tier]').count() === 0, said);
     }
     await checkPage(p, '裏が閉じている地図');
     noError(p, '裏が閉じている地図');
@@ -165,11 +164,11 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     const p = await open('', { ...PHONE, reduced: true, storage: saved({ boss: CORE.LANDS }) });
     for (const land of CORE.LANDS) {
       await toMap(p, land);
-      const button = tier(p, NAME);
-      check(`${land}の地図: ${NAME}のボタンが いちばん後ろ・鍵なし・押せる`, await button.count() === 1 && await button.getAttribute('aria-disabled') === null && last(await p.page.locator('.adv-tier').allTextContents()).includes(NAME), await p.page.locator('.adv-tiers').innerText());
+      const open = await tierState(p.page);
+      check(`${land}の地図: ${NAME}のボタンが いちばん後ろ・鍵なし・押せる`, open.other.name === NAME && !open.other.locked && !open.other.icon, open);
     }
     await toMap(p);
-    await tier(p, NAME).click();
+    await switchTier(p.page, MODE);
     check('押すと裏の地図になる', await p.page.locator(`.adv-view[data-tier="${MODE}"] .adv-vista[data-sky="${MODE}"]`).count() === 1);
     check('8つの面が全部開いている', await p.page.locator('.adv-square button[data-state="open"]').count() === 8);   // 前は1面だけ。ハードのボスで、全部の面が開く形に変わった
     check('地図の1行: 森は、割った後の数が見えない事', /わった あとの 数は 見えないよ/.test(await p.page.locator('.adv-map-about').innerText()));
@@ -687,8 +686,8 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     check(`${name}: 裏が開いた知らせが1回だけ・面ごとの知らせは無い`, told.split(`${NAME}が ひらいたよ`).length === 2 && !told.includes(`${NAME} ステージ`) && !/undefined|null|NaN/.test(told), told);
     if (xp) check(`${name}: レベルアップも消えていない`, /レベルアップ/.test(told), told);
     await toMap(p, land);
-    check(`${name}: 地図の鍵が消える`, await tier(p, NAME).getAttribute('aria-disabled') === null);
-    await tier(p, NAME).click();
+    check(`${name}: 地図の鍵が消える`, (await tierState(p.page)).other.locked === false);
+    await switchTier(p.page, MODE);
     check(`${name}: 8面とも開いている`, await p.page.locator('.adv-square button[data-state="locked"]').count() === 0 && await p.page.locator('.adv-square').count() === 8 && await p.page.locator(`.adv-view[data-tier="${MODE}"]`).count() === 1);
     noError(p, name);
     await p.close();
@@ -704,7 +703,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     await solve(p);
     check(`${name}: 続きを答えられる`, (await session(p)).run.results.length === 1, (await session(p)).run.results);
     await toMap(p, land);
-    check(`${name}: 地図では鍵つき`, await tier(p, NAME).getAttribute('aria-disabled') === 'true');
+    check(`${name}: 地図では鍵つき`, (await tierState(p.page)).other.locked === true);
     noError(p, name);
     await p.close();
   }

@@ -4,7 +4,7 @@
 // 問題と判定の中身は zkami.test.js、神と同じ所は kami-check.mjs。ここは、見せない事・書を開けない事・地図から結果までの流れを見る。
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { runChecks } from './lib.mjs';
+import { runChecks, freshTiers, switchTier, tierState } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const CORE = require('../adventure-core.js'), KAMI = require('../adventure-kami.js'), STATE = require('../adventure-state.js'), { before, skip } = require('./before-zkami.js');
@@ -31,7 +31,6 @@ const left = async p => CORE.runSummary((await session(p)).run).livesLeft;
 const phaseOf = p => p.page.evaluate(() => document.querySelector('.adv-view').dataset.phase);
 const toMap = p => p.page.evaluate(() => window.ADV_APP.go('map', { land: 'pf' }));
 const waitPhase = (p, name) => p.page.waitForFunction(n => { const v = document.querySelector('.adv-view'); return v && v.dataset.phase === n; }, name, { timeout: 8000 });
-const button = p => p.page.locator('.adv-tier[data-tier="zkami"]');
 const press = (p, name) => p.page.getByRole('button', { name, exact: true }).click();
 const put = (p, n) => p.page.locator(`.adv-play-key[aria-label="${n}を おく"]`).click();
 const send = async p => { await p.page.locator('.adv-view[data-hold]').waitFor({ state: 'detached' }); await p.page.locator('.adv-play-send').click(); };
@@ -130,9 +129,10 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const p = await open('', { ...PHONE, reduced: true, storage: saved({ kami: 1 }) });
     await toMap(p);
     const lock = `${NAME}は 神ハードの ステージ${STATE.ZKAMI_OPEN_AT}を クリアすると ひらくよ`;
-    check('閉じている: 鍵の文・「あたらしい」は出ない', flat(await p.page.locator('.adv-tiers-lock').evaluate(e => { const c = e.cloneNode(true); c.querySelectorAll('rt').forEach(r => r.remove()); return c.textContent; })) === flat(lock) && await button(p).locator('.adv-tier-new').count() === 0);
-    await button(p).click({ force: true });
-    check('閉じている: 押しても移らない', await p.page.locator('.adv-view[data-tier="zkami"]').count() === 0 && await p.page.locator('.adv-toast').isVisible());
+    const shut = await tierState(p.page);
+    check('閉じている: 鍵の文・「あたらしい」は出ない', flat(await p.page.locator('.adv-tiers-lock').evaluate(e => { const c = e.cloneNode(true); c.querySelectorAll('rt').forEach(r => r.remove()); return c.textContent; })) === flat(lock) && shut.list.some(x => x.mode === 'zkami' && x.locked && !x.fresh), shut);
+    const said = await switchTier(p.page, 'zkami');
+    check('閉じている: 押しても移らない', await p.page.locator('.adv-view[data-tier="zkami"]').count() === 0 && said === lock, said);
     noError(p, '閉じている');
     await p.close();
   }
@@ -141,7 +141,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const p = await open('', { ...PHONE, reduced: true, storage: { ...saved({ zkami: 8 }), advcfg_tier: 'zkami' } });
     for (const land of ['mul', 'dl', 'kj']) {
       await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
-      check(`${land}: ボタンは出ず、ふつうの地図が開く`, await button(p).count() === 0 && await p.page.locator('.adv-view[data-tier]').count() === 0 && await p.page.locator('.adv-square').count() === 8);
+      check(`${land}: ボタンは出ず、ふつうの地図が開く`, !(await tierState(p.page)).list.some(x => x.mode === 'zkami') && await p.page.locator('.adv-view[data-tier]').count() === 0 && await p.page.locator('.adv-square').count() === 8);
       await p.page.evaluate(l => window.ADV_APP.go('play', { mode: 'zkami', land: l, stage: 1 }), land);
       check(`${land}: じかに開いても始まらない（鬼と同じ断り）`, /この ぼうけんは 見つからなかったよ/.test(await p.page.locator('.adv-view').innerText()) && !(await session(p)));
     }
@@ -168,11 +168,11 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
   {
     const p = await open('', { ...PHONE, reduced: true, storage: saved() }), mark = () => p.page.evaluate(() => localStorage.getItem('advcfg_zkami_new'));
     await toMap(p);
-    const order = await p.page.locator('.adv-tier').evaluateAll(l => l.map(e => e.dataset.tier || 'stage'));
-    check('開いた: 神と裏の間に並び、「あたらしい」の印', order.join() === 'stage,ura,oni,kami,zkami,lap2' && await button(p).locator('.adv-tier-new').count() === 1 && await mark() === null, order);
+    const open6 = await tierState(p.page);
+    check('開いた: 神と裏の間に並び、「あたらしい」の印', open6.list.map(x => x.mode).join() === 'stage,ura,oni,kami,zkami' && open6.other !== null && freshTiers(open6).join() === 'zkami' && await mark() === null, open6);
     await checkPage(p, '開いた地図');
-    await button(p).click();
-    check('開くと 絶対神の地図・印が消える', await p.page.locator('.adv-view[data-tier="zkami"] .adv-vista[data-sky="zkami"]').count() === 1 && await p.page.locator('.adv-tier-new').count() === 0 && await mark() === 'seen');
+    await switchTier(p.page, 'zkami');
+    check('開くと 絶対神の地図・印が消える', await p.page.locator('.adv-view[data-tier="zkami"] .adv-vista[data-sky="zkami"]').count() === 1 && freshTiers(await tierState(p.page)).length === 0 && await mark() === 'seen');
     await p.page.reload();
     await toMap(p);
     check('読み直しても 絶対神の地図のまま', await p.page.locator('.adv-view[data-tier="zkami"]').count() === 1 && await p.page.locator('.adv-square button[data-state="open"]').count() === 1);
@@ -190,7 +190,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await b.page.locator('.adv-trouble').waitFor({ timeout: 8000 });
     check('部品が無い: 知らせ・やりかけは そのまま', (await b.page.locator('.adv-trouble').innerText()).includes(`${NAME}は いまは あそべません`) && JSON.stringify(await session(b)) === JSON.stringify(was));
     await toMap(b);
-    check('部品が無い: 地図に出ない', await button(b).count() === 0);
+    check('部品が無い: 地図に出ない', !(await tierState(b.page)).list.some(x => x.mode === 'zkami'));
     noError(b, '部品が無い');
     await b.close();
   }

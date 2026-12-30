@@ -7,7 +7,7 @@
 // 折り返し: 遊び方の名前と、全部いっぱつの時のほめ言葉が、語の途中で折れない事。
 // 遊べない組: その遊び方の やりかけ（後の版が作った物など）が端末にあっても、落ちずに抜けられて、記録が変わらない事。
 import { createRequire } from 'node:module';
-import { runChecks } from './lib.mjs';
+import { runChecks, switchTier, tierState } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const CORE = require('../adventure-core.js'), STATE = require('../adventure-state.js'), KOTOWAZA = require('../kotowaza-data.js');
@@ -126,22 +126,23 @@ await runChecks(async ({ open, check }) => {
 
   /* 遊べる組 × 閉じた記録・開いた記録で、地図を開く */
   check('地図: 遊び方の全部に、鍵の見本がある', Object.keys(LOCKS).join() === [...new Set(PLAYABLE.map(x => x.mode))].filter(mode => mode !== 'stage').join(), Object.keys(LOCKS));
-  for (const { mode, land } of PLAYABLE.filter(x => x.mode !== 'stage')) for (const isOpen of [false, true]) {
+  for (const { mode, land, row } of PLAYABLE.filter(x => x.mode !== 'stage')) for (const isOpen of [false, true]) {
     const { need, line, tap, opens } = LOCKS[mode], at = `地図 ${mode} ${land} ${isOpen ? '開' : '閉'}`, before = pathTo(mode, land);
     // 閉じた記録は、条件の1つ手前まで
     const steps = [...before, [need[0], need[1] - (isOpen ? 0 : 1)]];
     const p = await open('', { ...PHONE, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo(land, steps), advcfg_tier: mode } }), words = css => p.page.locator(css).last().textContent({ timeout: 3000 }).catch(() => '');
-    const shown = () => p.page.evaluate(() => document.querySelector('.adv-view').dataset.tier || 'stage'), button = p.page.locator(`.adv-tier[data-tier="${mode}"]`), openSquares = () => p.page.locator('.adv-square-btn[data-state="open"]').count();
+    const shown = () => p.page.evaluate(() => document.querySelector('.adv-view').dataset.tier || 'stage'), openSquares = () => p.page.locator('.adv-square-btn[data-state="open"]').count();
     await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
-    check(`${at}: 落ちずに、8つのマスとボタンが出る`, await p.page.locator('.adv-square').count() === BOSS && await button.count() === 1 && !(await broken(p)));
+    const seen = await tierState(p.page), mine = seen.list.find(x => x.mode === mode) || (row.lap ? seen.other : null);   // 閉じている裏は、反対の側にある
+    check(`${at}: 落ちずに、8つのマスとボタンが出る`, await p.page.locator('.adv-square').count() === BOSS && Boolean(mine) && !(await broken(p)));
     if (isOpen) {
-      check(`${at}: 鍵は無く、覚えていた遊び方のまま開く`, await button.getAttribute('aria-disabled') === null && await shown() === mode, await shown());
+      check(`${at}: 鍵は無く、覚えていた遊び方のまま開く`, !mine.locked && await shown() === mode, await shown());
       check(`${at}: 選べる面の数`, await openSquares() === opens, await openSquares());
     } else {
-      check(`${at}: 鍵の印が付き、覚えていた遊び方でも ふつうの地図`, await button.getAttribute('aria-disabled') === 'true' && await button.locator('.adv-tier-mark svg').count() === 1 && await shown() === 'stage', await shown());
+      check(`${at}: 鍵の印が付き、覚えていた遊び方でも ふつうの地図`, mine.locked && mine.icon && await shown() === 'stage', await shown());
       check(`${at}: 地図の1行`, await words('.adv-tiers-lock') === line, await words('.adv-tiers-lock'));
-      await button.click({ force: true });
-      check(`${at}: 押すと条件を言い、地図は変わらない`, await words('.adv-toast') === tap(land) && await shown() === 'stage', await words('.adv-toast'));
+      const said = await switchTier(p.page, mode);
+      check(`${at}: 押すと条件を言い、地図は変わらない`, said === tap(land) && await shown() === 'stage', said);
     }
     noError(p, at);
     await p.close();
