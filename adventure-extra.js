@@ -159,7 +159,7 @@
     return h('section', {},
       h('h2', {}, `${names}の記録`),
       table(`${names}の、終えた回数・クリアしたステージ・★`, ['遊び方', '終えた回数', 'クリア', '★'],
-        [...LANDS.map(l => row('ハード', l, tiers.ura[l])), row('鬼ハード', 'pf', tiers.oni.pf), row('神ハード', 'pf', tiers.kami.pf), row('絶対神ハード', 'pf', tiers.zkami.pf), ...lap.map(({ mode, l }) => row(A.tiers[mode], l, tiers[mode][l]))], 'adv-tbl--hard'),
+        [...LANDS.map(l => row('ハード', l, tiers.ura[l])), ...root.ADV_CORE.MODE_TABLE.oni.lands.map(l => row('鬼ハード', l, tiers.oni[l])), row('神ハード', 'pf', tiers.kami.pf), row('絶対神ハード', 'pf', tiers.zkami.pf), ...lap.map(({ mode, l }) => row(A.tiers[mode], l, tiers[mode][l]))], 'adv-tbl--hard'),
       h('p', { class: 'adv-note' }, '「—」は、まだ開いていない遊び方です。'),
       speedLines({ tiers, rivalsOpen }));
   }

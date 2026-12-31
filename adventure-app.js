@@ -1319,11 +1319,12 @@
   }
   // ハード・鬼ハードの、どんな問題か（段は core の stageRule の物）と、クリアの決まり
   const NO_HINT_ART = '見た目の ヒントは ないよ';
+  // 鬼ハードの分。国 → 文を作る口（鬼を遊べる国には、ここに行が要る）
+  const ONI_LINE = {
+    pf: stage => `れい  ${Math.max(...Array.from({ length: 12 }, (_, i) => CORE.genOniQuestion(stage, CORE.makeRng(100 * stage + i), { recent: [] }, 'pf').n))}。${NO_HINT_ART}`
+  };
   function tierLine(tier, land, stage, { ds }) {
-    if (tier === 'oni') {
-      const most = Math.max(...Array.from({ length: 12 }, (_, i) => CORE.genOniQuestion(stage, CORE.makeRng(100 * stage + i), { recent: [] }).n));
-      return `れい  ${most}。${NO_HINT_ART}`;
-    }
+    if (tier === 'oni') return ONI_LINE[land](stage);
     if (tierOf(tier).make) return KAMI.kamiStage(stage, CORE.makeName(tier)).line;
     return `${stageLine(land, Math.max(...ds))}${land === 'pf' ? `。${NO_HINT_ART}` : ''}`;
   }

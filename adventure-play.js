@@ -20,9 +20,9 @@
   if (!A || !C || !S || !ART) return;   // 足りない時は、殻が「読みこめませんでした」を出している
   const { h, art, rt } = A;
 
-  // 国の名前と色は A.lands、決まりの数は C.RULES が持つ。ここは戦いの中だけの言葉
+  // 国の名前と色は A.lands、決まりの数は C.RULES が持つ。ここは戦いの中だけの言葉（out は、鬼ハードで いのちが尽きた問題の、解き方の前の一言。鬼を遊べる国には要る）
   const LANDS = {
-    pf: { boss: '森の ぬし', ask: 'どの 素数で われる？ もう われなければ「素数だ！」' },
+    pf: { boss: '森の ぬし', ask: 'どの 素数で われる？ もう われなければ「素数だ！」', out: 'さいごの 数は こう わけるよ' },
     mul: { boss: '峠の ぬし', ask: '□に 入る 数は いくつかな？' },
     dl: { boss: '塔の ぬし', ask: '□に 入る 数は いくつかな？' },
     kj: { boss: '里の ぬし', ask: '4つの 中から えらんでね' }
@@ -963,10 +963,10 @@
       setMood('sad', 900);
       move(ui.foe, [{ transform: 'none' }, { transform: 'rotate(-4deg)', offset: 0.2 }, { transform: 'rotate(4deg)', offset: 0.45 }, { transform: 'rotate(-2deg)', offset: 0.7 }, { transform: 'none' }], { duration: 520 });
       if (withLives) {
-        const { livesLeft } = C.runSummary(run);
-        speak(`いのち あと ${livesLeft}こ！`, hint, 'cheer');
+        const { livesLeft } = C.runSummary(run), { nohint } = ui.q;
+        speak(`いのち あと ${livesLeft}こ！`, nohint ? null : hint, 'cheer');
         foldScene();
-        A.say(`おてつき。いのちは あと ${livesLeft}こ。${hint}`);
+        A.say(`おてつき。いのちは あと ${livesLeft}こ。${nohint ? '' : hint}`);
         return;
       }
       drawPips();
@@ -1104,7 +1104,7 @@
         lights.length ? h('ul', { class: 'adv-chips adv-play-lights' }, lights.map(l => h('li', {}, art(l.picture), h('span', {}, l.text)))) : null,
         shown && S.keeps(mode, 'record') ? h('p', { class: 'adv-note' }, 'この問題は リベンジに 入れておくね。') : null,
         h('div', { class: 'adv-play-acts' }, q.land === 'kj' ? null : explain, nextButton)].filter(Boolean));
-      if (shown && withLives) speak('いのちが なくなった！', q.kami ? 'さいごの 数は こう つくるよ' : 'さいごの 数は こう わけるよ', 'idle');
+      if (shown && withLives) speak('いのちが なくなった！', q.kami ? 'さいごの 数は こう つくるよ' : LANDS[q.land].out, 'idle');
       else speak(title, text, shown ? 'idle' : last(run.results).combo >= 3 ? 'trick' : 'happy');
       A.say([title, answerLine(q, shown ? null : built), text, q.land === 'kj' ? q.explain.m : '', ...lights.map(l => l.text)].filter(Boolean).join('。'));
       if (shown && q.land !== 'kj') openSolution([stopped ? title : null, why].filter(Boolean).join('。'));

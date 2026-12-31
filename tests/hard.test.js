@@ -218,6 +218,11 @@ test('始められない遊び方は断る・stageRule は null', () => {
     assert.equal(CORE.stageRule(bad), null);
   }
   assert.throws(() => CORE.genOniQuestion(9, CORE.makeRng(1), {}));
+  // 決まりの表に無い国で、だまって森の問題を出さない
+  for (const land of CORE.LANDS) {
+    const make = () => CORE.genOniQuestion(1, CORE.makeRng(1), { kotowaza: KOTOWAZA }, land);
+    if (CORE.MODE_TABLE.oni.lands.includes(land)) assert.equal(make().land, land); else assert.throws(make, land);
+  }
   assert.deepEqual(CORE.stageRule({ mode: 'oni', land: 'pf', stage: 8 }), { total: 7, needFirst: null, maxShown: 0, ds: [12], boss: true, shields: null, lives: 1 });
   assert.deepEqual(CORE.stageRule({ mode: 'ura', land: 'pf', stage: 8, level: 10 }), { total: 10, needFirst: 9, maxShown: 1, ds: [10, 11, 12], boss: true, shields: 2, lives: null });
   assert.deepEqual(CORE.stageRule({ mode: 'stage', land: 'pf', stage: 2 }), { total: 10, needFirst: 5, maxShown: 3, ds: [2], boss: false, shields: null, lives: null });

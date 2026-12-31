@@ -14,7 +14,7 @@
 //     mul・dl { land, d, prompt（□ がちょうど1つ）, answer, explain:[行…], hint }
 //     kj      { land, d, form:'m2t'|'t2m'|'blank'|'sim'|'opp', prompt, choices:[4つ], answerIndex, t, explain:{t,y,m,e}, hint }
 //             t は問いの見出し（カードに数える物）、explain は正解の見出しの説明（sim・opp だけ t と違う）
-//   genOniQuestion(stage, rng, ctx) → q       鬼ハードの問題（stage は 1〜8）。形は pf と同じで d は 12。キーは 47 までの15個のまま、どの数もキーと「素数だ！」で解ける
+//   genOniQuestion(stage, rng, ctx, land) → q  鬼ハードの問題（stage は 1〜8。land は省くと 'pf'。決まりの表に無い国・面は投げる）。森の物は、形は pf と同じで d は 12。キーは 47 までの15個のまま、どの数もキーと「素数だ！」で解ける
 //             印が2つ付く: hints:false（下）と quiet:true（鬼の問題。pfAct が、割れる素数を教えず、連打を数えない）。hint はどの数でも同じ文
 //   q.hints が false の物は、目の数などで答えが分からない描き方にする（ADV_ART.creature の hints:false へそのまま渡す）。ハードの森（そこからリベンジに入った物も）と鬼だけに付き、ほかには項目が無い
 //   questionKey(q) → 文字列                   同じ問題かどうかの印
@@ -231,30 +231,33 @@
     return solvable ? makePf(d, factors) : null;
   }
 
-  // 鬼ハードの出題。難しさは この表だけで決まる（tests/hard-rates.mjs の表を見て決めた）
-  //   questions 問題の数 ／ lives いのち（この回数目の おてつきで終わり） ／ mix 数の種類の割合
+  // 鬼ハードの出題。国 → 面ごとの決まり。難しさは この表だけで決まる（tests/hard-rates.mjs の表を見て決めた）。国を足す時は、下の ONI_HANDS にも同じ国の行を足す
+  //   どの国も: questions 問題の数 ／ lives いのち（この回数目の おてつきで終わり）
+  //   森: mix 数の種類の割合
   //   three 3×（13以上） ／ pair 素数2つの積 ／ many 素数を count こ掛けた数 ／ prime 47 より大きい素数の生き物（どれも cap まで）
-  const ONI_RULES = [null,
-    { questions: 7, lives: 3, mix: { three: 0.2, pair: 0.36, many: 0.34, prime: 0.1 }, pair: { from: 7, cap: 1000 }, many: { count: [3, 3], from: 7, cap: 20000 }, prime: { cap: 400 } },
-    { questions: 7, lives: 3, mix: { three: 0.15, pair: 0.36, many: 0.39, prime: 0.1 }, pair: { from: 7, cap: 2500 }, many: { count: [3, 3], from: 7, cap: 50000 }, prime: { cap: 600 } },
-    { questions: 7, lives: 3, mix: { three: 0.1, pair: 0.36, many: 0.44, prime: 0.1 }, pair: { from: 7, cap: 2500 }, many: { count: [3, 4], from: 7, cap: 100000 }, prime: { cap: 800 } },
-    { questions: 6, lives: 2, mix: { three: 0.1, pair: 0.35, many: 0.45, prime: 0.1 }, pair: { from: 11, cap: 2500 }, many: { count: [3, 3], from: 7, cap: 100000 }, prime: { cap: 997 } },
-    { questions: 6, lives: 2, mix: { three: 0.1, pair: 0.35, many: 0.45, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 4], from: 7, cap: 200000 }, prime: { cap: 997 } },
-    { questions: 6, lives: 2, mix: { three: 0.05, pair: 0.35, many: 0.5, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 4], from: 11, cap: 500000 }, prime: { cap: 997 } },
-    { questions: 5, lives: 1, mix: { three: 0.05, pair: 0.35, many: 0.5, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 4], from: 7, cap: 1000000 }, prime: { cap: 997 } },
-    { questions: 7, lives: 1, mix: { three: 0.05, pair: 0.35, many: 0.5, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 5], from: 7, cap: 5000000 }, prime: { cap: 997 } }
-  ];
+  const ONI_RULES = {
+    pf: [null,
+      { questions: 7, lives: 3, mix: { three: 0.2, pair: 0.36, many: 0.34, prime: 0.1 }, pair: { from: 7, cap: 1000 }, many: { count: [3, 3], from: 7, cap: 20000 }, prime: { cap: 400 } },
+      { questions: 7, lives: 3, mix: { three: 0.15, pair: 0.36, many: 0.39, prime: 0.1 }, pair: { from: 7, cap: 2500 }, many: { count: [3, 3], from: 7, cap: 50000 }, prime: { cap: 600 } },
+      { questions: 7, lives: 3, mix: { three: 0.1, pair: 0.36, many: 0.44, prime: 0.1 }, pair: { from: 7, cap: 2500 }, many: { count: [3, 4], from: 7, cap: 100000 }, prime: { cap: 800 } },
+      { questions: 6, lives: 2, mix: { three: 0.1, pair: 0.35, many: 0.45, prime: 0.1 }, pair: { from: 11, cap: 2500 }, many: { count: [3, 3], from: 7, cap: 100000 }, prime: { cap: 997 } },
+      { questions: 6, lives: 2, mix: { three: 0.1, pair: 0.35, many: 0.45, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 4], from: 7, cap: 200000 }, prime: { cap: 997 } },
+      { questions: 6, lives: 2, mix: { three: 0.05, pair: 0.35, many: 0.5, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 4], from: 11, cap: 500000 }, prime: { cap: 997 } },
+      { questions: 5, lives: 1, mix: { three: 0.05, pair: 0.35, many: 0.5, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 4], from: 7, cap: 1000000 }, prime: { cap: 997 } },
+      { questions: 7, lives: 1, mix: { three: 0.05, pair: 0.35, many: 0.5, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 5], from: 7, cap: 5000000 }, prime: { cap: 997 } }
+    ]
+  };
   const THREE_FROM = 13;
   // 素数 list から count こ（同じ物もよい）掛けて cap までに収まる組を全部。小さい順の並び
   function productsOf(list, count, cap) {
     if (count === 0) return [[]];
     return list.flatMap((p, i) => (p ** count > cap ? [] : productsOf(list.slice(i), count - 1, cap / p).map(rest => [p, ...rest])));
   }
-  // ステージごとの、種類 → 因数の組の一覧（many は個数ごとに分けて並べる）。表だけで決まるので、1度作ったら使い回す
+  // 森の鬼の、ステージごとの、種類 → 因数の組の一覧（many は個数ごとに分けて並べる）。表だけで決まるので、1度作ったら使い回す
   const oniPools = [];
   function oniPool(stage) {
     if (oniPools[stage]) return oniPools[stage];
-    const { pair, many, prime } = ONI_RULES[stage], keys = pfKeysFor(MAX_D), from = p => keys.filter(k => k >= p), counts = [];
+    const { pair, many, prime } = ONI_RULES.pf[stage], keys = pfKeysFor(MAX_D), from = p => keys.filter(k => k >= p), counts = [];
     for (let n = many.count[0]; n <= many.count[1]; n++) counts.push(productsOf(from(many.from), n, many.cap));
     return (oniPools[stage] = {
       three: [from(THREE_FROM).map(p => [3, p])], pair: [productsOf(from(pair.from), 2, pair.cap)], many: counts,
@@ -292,12 +295,11 @@
     return (repeatPools[key] = [...shapes.values()].map(list => [Math.min(list.length, LAP2_SHAPE_MAX), list]));
   }
   const genRepeat = (base, stage, d, rng) => makePf(d, pick(rng, pickWeighted(rng, repeatPool(base, stage, d))));
-  // quiet は鬼の問題の印。割れる素数を教えず、同じキーの連打を おてつきに数えない（pfAct）
-  function genOni(stage, rng) {
-    const kind = pickWeighted(rng, Object.entries(ONI_RULES[stage].mix).map(([name, rate]) => [rate, name]));
-    return Object.assign(makePf(MAX_D, pick(rng, pick(rng, oniPool(stage)[kind]))), { hints: false, quiet: true, hint: ONI_HINT });
+  // 森の鬼の1問。quiet は鬼の問題の印。割れる素数を教えず、同じキーの連打を おてつきに数えない（pfAct）
+  function genOniPf(stage, rng) {
+    const kind = pickWeighted(rng, Object.entries(ONI_RULES.pf[stage].mix).map(([name, rate]) => [rate, name]));
+    return Object.assign(makePf(MAX_D, pick(rng, pick(rng, oniPool(stage)[kind]))), { hints: false, quiet: true });
   }
-  const ONI_HINT = '小さい 素数から じゅんに たしかめよう';   // どの数でも同じ文（数の種類が分からないように）
 
   // その段の問題の因数に、素数 p が出ることがあるか（genPf・drawFactors と同じ表から決める）
   function canMeet(p, d) {
@@ -718,9 +720,14 @@
     return drawFresh(() => MAKERS[land](clampD(d), rng, ctx), ctx);
   }
   const genRepeatQuestion = (base, stage, d, rng, ctx) => drawFresh(() => genRepeat(base, stage, clampD(d), rng), ctx);
-  function genOniQuestion(stage, rng, ctx) {
-    if (!ONI_RULES[stage]) throw new Error(`鬼ハードに無いステージです: ${stage}`);
-    return drawFresh(() => genOni(stage, rng), ctx);
+  // 鬼の問題の作り方。国 → make(stage, rng, ctx) その国の1問 ／ hint いつも同じヒントの文（省くと、問題が持つ文のまま）
+  const ONI_HANDS = {
+    pf: { make: genOniPf, hint: '小さい 素数から じゅんに たしかめよう' }   // どの数でも同じ文（数の種類が分からないように）
+  };
+  function genOniQuestion(stage, rng, ctx, land = 'pf') {
+    if (!(ONI_RULES[land] || [])[stage]) throw new Error(`鬼ハードに無いステージです: ${land} ${stage}`);
+    const { make, hint } = ONI_HANDS[land];
+    return drawFresh(() => Object.assign(make(stage, rng, ctx), hint ? { hint } : null), ctx);
   }
   function drawFresh(make, ctx) {
     const recent = (ctx && ctx.recent) || [];
@@ -987,9 +994,9 @@
         ds, boss, shields, bonus: clearBonus({ d: Math.max(...ds), boss }), stars: starsOf, toGo: true, plainArt: true
       };
     },
-    oni({ stage }) {
-      if (!isStageNo(stage)) return {};
-      const { questions, lives } = ONI_RULES[stage], boss = stage === BOSS_STAGE;
+    oni({ land, stage }) {
+      if (!isStageNo(stage) || !ONI_RULES[land]) return {};
+      const { questions, lives } = ONI_RULES[land][stage], boss = stage === BOSS_STAGE;
       return {
         total: questions, maxShown: 0, ds: [MAX_D], boss, lives, bonus: clearBonus({ d: MAX_D, boss }) * ONI_BONUS_MUL,
         stars: lifeStars, plainArt: true
@@ -1096,7 +1103,7 @@
     }
     const recent = ((ctx && ctx.recent) || []).concat(run.results.map(r => questionKey(r.q)));
     const more = Object.assign({}, ctx, { recent });
-    if (run.mode === 'oni') return genOniQuestion(run.stage, rng, more);
+    if (run.mode === 'oni') return Object.assign(genOniQuestion(run.stage, rng, more, run.land), planOf(run).binds);
     if (isMake(run.mode)) return kamiPart().kamiQuestion(run.stage, rng, { recent, past: run.results.map(r => r.q), tier: makeName(run.mode), binds: planOf(run).binds });
     const [land, d] = nextLandAndD(run, rng, ctx), { plainArt, binds } = planOf(run);
     return Object.assign({}, binds.blind ? genRepeatQuestion(modeOf(run.mode).base, run.stage, d, rng, more) : genQuestion(land, d, rng, more), land === 'pf' && plainArt ? { hints: false } : null, binds);

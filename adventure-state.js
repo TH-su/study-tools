@@ -178,7 +178,7 @@
   // 地図の遊び方が、その国で はじめて開く条件（画面の鍵の文も、ここから作る）。開いた後は、クリアした次のステージまで（tierOpen）。行の無い遊び方は、閉じている
   //   after 前の遊び方（null は はじめから開いている） ／ at そこの、このステージをクリアしたら
   //   reach クリアでなく「その次の面が開いたか」で見る（ちからだめしで飛びこえた分も入る）
-  //   all 条件を満たしたら、1面ずつでなく全部の面を開く ／ played 条件の前でも、1回でも終えた国は1面を開けておく（条件を足す前から遊んでいた国の面を閉じないため）
+  //   upto 条件を満たしたら、この遊び方でクリアした いちばん大きい面まで開く（満たすまでは、記録があっても閉じている） ／ all 条件を満たしたら、1面ずつでなく全部の面を開く ／ played 条件の前でも、1回でも終えた国は1面を開けておく（条件を足す前から遊んでいた国の面を閉じないため）
   const OPEN_RULES = {
     ura: { after: 'stage', at: URA_OPEN_AT - 1, reach: true },
     oni: { after: 'ura', at: ONI_OPEN_AT },
@@ -1006,7 +1006,8 @@
   // どのステージまで開いているか（0 は閉じている）。記録に持たず、いつもここで決める
   function tierOpen(state, tier, land) {
     if (!isTier(tier, land)) return 0;
-    const { all, played } = own(OPEN_RULES, tier) || {}, last = Object.keys(state.lands[land].stages).length, met = firstOpen(state, tier, land), top = tierTop(state, tier, land);
+    const { all, played, upto } = own(OPEN_RULES, tier) || {}, last = Object.keys(state.lands[land].stages).length, met = firstOpen(state, tier, land), top = tierTop(state, tier, land);
+    if (upto) return met ? tierTop(state, upto, land) : 0;
     if (met && all) return last;
     if (top > 0) return Math.min(top + 1, last);
     return met || (played && Object.values(stagesIn(state, tier, land)).some(st => st.plays > 0)) ? 1 : 0;
