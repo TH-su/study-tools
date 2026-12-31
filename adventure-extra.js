@@ -10,7 +10,7 @@
 
   const LANDS = Object.keys(A.lands);
   const landName = land => A.lands[land].name;
-  const LAP_NAME = A.tiers.lap2, PLAIN_NAME = A.tiers.lapPlain;   // 裏（ハード）・裏（ふつう）。名前の持ち主は adventure-app.js の TIER_TABLE
+  const LAP_NAME = A.tiers.lap2, PLAIN_NAME = A.tiers.lapPlain, LAP_ONI_NAME = A.tiers.lapOni;   // 裏（ハード）・裏（ふつう）・裏（鬼ハード）。名前の持ち主は adventure-app.js の TIER_TABLE
   // いま遊べる裏の遊び方（名前の並び順）
   const laps = () => Object.keys(A.tiers).filter(mode => root.ADV_CORE.MODE_TABLE[mode].lap);
   const topStep = () => root.ADV_CORE.RULES.TOWER_D_MAX;   // いちばん上の段
@@ -173,6 +173,11 @@
       h('p', {}, `${landName('pf')}では、使う素数はふつうと同じで、${wide.length === last - 1 ? 'どのステージも' : `ステージ${wide.join('・')}とボスは`}ふつうより大きい数が出ます。${others}では、ふつうより2つ上のステージの大きさの問題が出ます（ステージ${firstBind('once')}とボスは、ふつうのいちばん難しい問題）。ステージ${same - 1}までは、ふつうより問題が${more}問多く出ます。`),
       h('p', {}, `いっぱつで解けなくてもよいのは、${landName('pf')}が${spare(at('pf', 1))}問（ボスは${spare(at('pf', last))}問）、${others}がステージ${same - 1}まで${spare(first)}問、ステージ${same}から${spare(at('mul', same))}問までです。そのうち、解き方を見てよいのは、ステージ${firstBind('once') - 1}までは${at('pf', 1).maxShown}問だけです。苦手なところ・リベンジ・図鑑・札に入らないのは、${LAP_NAME}と同じです。`)];
   }
+  // 裏（鬼ハード）の説明。数は、始める前の決まり（stageRule）から読む
+  function lapOniRules({ rule, last, onlyIn, livesOf }) {
+    const nolist = Array.from({ length: last }, (_, i) => i + 1).find(stage => rule('lapOni', landsOf('lapOni')[0], stage).binds.nolist), totals = landsOf('lapOni').flatMap(l => Array.from({ length: last }, (_, i) => rule('lapOni', l, i + 1).total));
+    return h('p', {}, `「${LAP_ONI_NAME}」は${onlyIn('lapOni')}、鬼ハードをもう1周する遊び方です。ハードのボスをクリアすると、鬼ハードでクリアしたステージまで開きます。問題の数（${Math.min(...totals)}〜${Math.max(...totals)}問）と「いのち」（${livesOf('lapOni')}こ）は、鬼ハードと同じです。割った後の数を画面に出さないので、暗算して覚えておく必要があります（ステージ${nolist}からは、選んだ素数も見えません）。最後に残った素数は「素数だ！」で答えます。押すと、いのちが1つ減ります。鬼ハードよりもクリアしにくいので、届かないのが普通です。苦手なところ・リベンジ・図鑑に入らないのは、${LAP_NAME}と同じです。`);
+  }
   function hardRules() {
     const { stageRule, RULES } = root.ADV_CORE, { URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ZKAMI_OPEN_AT } = root.ADV_STATE;
     const rule = (mode, land, stage) => stageRule({ mode, land, stage, level: 1 }), last = RULES.BOSS_STAGE, need = r => `${r.total}問中${r.needFirst}問`;
@@ -194,7 +199,7 @@
       h('p', {}, `${others}では、ハードより2つ上のステージの大きさの問題が出ます（ステージ${once}とボスは、いちばん難しい問題）。ステージ${allFrom - 1}まではハードより問題が${more}問多く、まちがえてよいのは${firstRule.total - firstRule.needFirst}問までです。ステージ${allFrom}からは、全問いっぱつでクリアです。まちがえてもヒントは出ません。`),
       h('p', {}, `ステージ${once}とボスは、1問につき答えられるのは1回だけです。${noSpare}のステージ${once}とボスは、1問でもまちがえると、そこで終わります。`),
       h('p', {}, `まちがえた問題は、苦手なところ・リベンジには入りません。正解した問題も、図鑑・札には入りません。`),
-      ...plainRules({ rule, last, firstBind, others, wideIn }),
+      ...plainRules({ rule, last, firstBind, others, wideIn }), lapOniRules({ rule, last, onlyIn, livesOf }),
       h('p', {}, '届かなくても、ふつうのステージの記録やすすめ方は変わりません。')];
   }
 
@@ -267,7 +272,7 @@
     tierSide(LAP_NAME, 'lap2'),
     tierSide('鬼ハード（森のほか）', 'oniRest'),   // 森の鬼は、前から出していないので数えない
     tierSide(PLAIN_NAME, 'lapPlain'),
-    tierSide('裏（鬼ハード）', 'lapOni'),
+    tierSide(LAP_ONI_NAME, 'lapOni'),
     tierSide('裏（神ハード）', 'lapKami'),
     tierSide('裏（絶対神ハード）', 'lapZkami')
   ];

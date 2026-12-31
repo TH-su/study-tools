@@ -1104,7 +1104,7 @@
         lights.length ? h('ul', { class: 'adv-chips adv-play-lights' }, lights.map(l => h('li', {}, art(l.picture), h('span', {}, l.text)))) : null,
         shown && S.keeps(mode, 'record') ? h('p', { class: 'adv-note' }, 'この問題は リベンジに 入れておくね。') : null,
         h('div', { class: 'adv-play-acts' }, q.land === 'kj' ? null : explain, nextButton)].filter(Boolean));
-      if (shown && withLives) speak('いのちが なくなった！', q.kami ? 'さいごの 数は こう つくるよ' : LANDS[q.land].out, 'idle');
+      if (shown && withLives) speak('いのちが なくなった！', why || (q.kami ? 'さいごの 数は こう つくるよ' : LANDS[q.land].out), 'idle');
       else speak(title, text, shown ? 'idle' : last(run.results).combo >= 3 ? 'trick' : 'happy');
       A.say([title, answerLine(q, shown ? null : built), text, q.land === 'kj' ? q.explain.m : '', ...lights.map(l => l.text)].filter(Boolean).join('。'));
       if (shown && q.land !== 'kj') openSolution([stopped ? title : null, why].filter(Boolean).join('。'));
@@ -1133,7 +1133,7 @@
       const { total, needFirst, shields, lives } = C.runSummary(run), stage = stageName(params.stage);
       if (guard) return { kicker: `むげんの塔 ${params.floor}階`, name: '塔の 番人', line: `${total}問中 ${needFirst}問 いっぱつで とおれる` };
       if (isMake(mode)) return { kicker: `${A.tiers[mode]} ${stage}`, name: K.kamiStage(params.stage, C.makeName(mode)).name, line: `いのちは ${lives}こ。${total}問 ぜんぶ つくりきれ！` };
-      if (styleOf(mode) === 'lives') return { kicker: `${A.tiers[mode]} ${stage}`, name: A.tierOf(mode).who, line: `いのちは ${lives}こ。${total}問 ぜんぶ ときぬけ！` };
+      if (styleOf(mode) === 'lives') return { kicker: `${A.tiers[mode]} ${stage}`, name: A.tierOf(mode).who, line: `いのちは ${lives}こ。${total}問 ぜんぶ ときぬけ！`, bind: newBind() };
       const boss = `まもりは ${shields}まい。${total}問中 ${needFirst}問 いっぱつで かてる`;
       if (isTier(mode)) return { kicker: `${landName(run.land)} ${A.tiers[mode]}`, name: isBoss(run) ? chiefName() : stage, line: isBoss(run) ? boss : `${total}問中 ${needFirst}問 いっぱつで クリア`, bind: newBind() };
       return { kicker: `${landName(run.land)}の ボス`, name: chiefName(), line: boss };
@@ -1175,7 +1175,7 @@
         burstAt(comer, 'shards', { count: 30, power: 1.6 });
         move(box2, QUAKE, { duration: 420, fill: 'none' });
       });
-      if (styleOf(mode) === 'lives') roar(box2, comer, rule, () => over);
+      if (styleOf(mode) === 'lives') roar(box2, comer, extra || rule, () => over);
       if (isMake(mode)) halo(box2, comer, () => over);
       if (isTier(mode) && !withLives) A.after(1450, () => { if (!over) { A.sfx('kira'); burstAt(band, 'star', { count: 26, power: 1.5 }); } });
       A.after(bind ? 5200 : 3400, finish);   // しばりの1行を読む分、長く見せる

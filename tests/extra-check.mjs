@@ -614,6 +614,11 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
         await checkPage(empty, `何も無い記録 ${view} ${tab || ''}`);
       }
     }
+    await go(empty, 'parent');
+    check('何も無い記録: 「おうちの方へ」が最後まで出て、裏の行は無い', await empty.page.locator('.adv-tbl--hard tbody tr').count() > 0 && await empty.page.locator('.adv-rules').count() > 0 && !(await empty.page.locator('.adv-tbl--hard').textContent()).includes('裏'));
+    await go(empty, 'zukan');
+    await empty.page.locator('#adv-tab-walk').click();
+    check('何も無い記録: 図鑑の「あゆみ」が出て、裏の歩みは無い', await empty.page.locator('.adv-titles li').count() > 0 && !(await empty.page.locator('#adv-zukan-panel').textContent()).includes('裏') && empty.log.errors.length === 0, empty.log.errors);
     await go(empty, 'zukan');
     check('はじめの称号とたまごは NEW にしない', await empty.page.locator('.adv-new, .adv-tab-new').count() === 0);
     await empty.close();

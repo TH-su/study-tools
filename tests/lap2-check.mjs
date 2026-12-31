@@ -1,14 +1,14 @@
-// 裏（ハード）（mode 'lap2'・2周目）の画面の機械の確かめ。裏（ふつう）（mode 'lapPlain'）は、同じ流れのうち要る所だけを、後ろの方で回す。
+// 裏（ハード）（mode 'lap2'・2周目）の画面の機械の確かめ。裏（ふつう）（mode 'lapPlain'）と 裏（鬼ハード）（mode 'lapOni'）は、同じ流れのうち要る所だけを、後ろの方で回す。
 //   node tests/lap2-check.mjs                 確かめだけ
 //   node tests/lap2-check.mjs --shots <場所>   見本の場面の絵も撮る（幅390と1024・昼と夜）
 // 決まりと記録の中身は lap2.test.js。ここは、割った後の数・選んだ素数・ヒントが、画面のどこにも出ない事と、地図から結果までの流れを見る。
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { runChecks, switchTier, tierState } from './lib.mjs';
+import { runChecks, freshTiers, switchTier, tierState } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const CORE = require('../adventure-core.js'), STATE = require('../adventure-state.js'), KOTOWAZA = require('../kotowaza-data.js');
-const DAY = 86400000, NO_XP = { first: 0, retry: 0, bonus: 0, total: 0 }, MODE = 'lap2', NAME = '裏（ハード）', PLAIN = 'lapPlain', PLAIN_NAME = '裏（ふつう）';
+const DAY = 86400000, NO_XP = { first: 0, retry: 0, bonus: 0, total: 0 }, MODE = 'lap2', NAME = '裏（ハード）', PLAIN = 'lapPlain', PLAIN_NAME = '裏（ふつう）', LAP_ONI = 'lapOni', LAP_ONI_NAME = '裏（鬼ハード）';
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const SCENES = ['map-lap2', 'intro-lap2', 'battle-lap2', 'battle-lap2-nolist', 'battle-lap2-mul', 'boss-lap2', 'result-lap2', 'result-lap2-out'];
 const PHONE = { width: 390, height: 844 };
@@ -25,7 +25,7 @@ function saved({ lap = {}, boss = [], xp = 0, more = [], mode = MODE } = {}) {
   const events = [{ type: 'profile', name: 'ハル', onboarded: true }, ...(xp ? [{ type: 'runEnd', mode: 'tower', floor: 1, cleared: true, stars: 0, climb: 1, xp: { first: xp, retry: 0, bonus: 0, total: xp }, firstCount: 0, comboMax: 0, ms: 1000 }] : []),
     ...more, ...boss.flatMap(land => [...clears('stage', land, 2), ...clears('ura', land, 8)]), ...Object.entries(lap).flatMap(([land, top]) => clears(mode, land, top))];
   events.forEach((ev, i) => { s = STATE.applyEvent(s, { eid: 'pre:' + i, ...ev }, now - DAY).state; });
-  return { adv_state_v1: JSON.stringify(s), advcfg_howto: JSON.stringify([...CORE.LANDS, ...CORE.LANDS.flatMap(land => [`lap2:${land}`, `lapPlain:${land}`])]) };
+  return { adv_state_v1: JSON.stringify(s), advcfg_howto: JSON.stringify([...CORE.LANDS, ...CORE.LANDS.flatMap(land => [`lap2:${land}`, `lapPlain:${land}`, `lapOni:${land}`])]) };
 }
 
 /* ---------- 問題の用意 ---------- */
@@ -229,8 +229,8 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
   }
 
   /* 森: 割るたびに、残りの数がどこにも出ない。動く時と、動きを減らす時 */
-  for (const [mode, stages] of [[MODE, [2, 5, 7, 8]], [PLAIN, [4, 7]]]) for (const stage of stages) for (const reduced of [false, true]) {
-    const { run, rems } = clearForest(stage, mode), { q } = run, hidden = stage >= 4, name = `${mode === MODE ? '' : `${PLAIN_NAME} `}森 ${stage}面 ${reduced ? '動きを減らす' : '動く'}`;
+  for (const [mode, stages] of [[MODE, [2, 5, 7, 8]], [PLAIN, [4, 7]], [LAP_ONI, [3, 6]]]) for (const stage of stages) for (const reduced of [false, true]) {
+    const { run, rems } = clearForest(stage, mode), { q } = run, hidden = stage >= 4, name = `${{ [MODE]: '', [PLAIN]: `${PLAIN_NAME} `, [LAP_ONI]: `${LAP_ONI_NAME} ` }[mode]}森 ${stage}面 ${reduced ? '動きを減らす' : '動く'}`;
     const p = await place(run, { reduced });
     const start = await body(p);
     check(`${name}: はじめの数は見える`, start.number === String(q.n) && start.label === `${q.n} の 生き物`, start);
@@ -695,7 +695,8 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     check(`${name}: ハードの地図の「うら」は 裏（ハード）・ふつうの地図の「うら」は 裏（ふつう）`, (await tierState(p.page)).now === (opened.now === 'stage' ? PLAIN : MODE), opened.now);
     await switchTier(p.page, PLAIN);
     const plain = await tierState(p.page);
-    check(`${name}: 裏（ふつう）も8面とも開いている・開いたら印は消える`, plain.now === PLAIN && !plain.list.some(x => x.locked || x.fresh) && await p.page.locator('.adv-square button[data-state="locked"]').count() === 0, plain);
+    // 裏（鬼ハード）だけは、鬼ハードを1面もクリアしていないので、まだ鍵つき
+    check(`${name}: 裏（ふつう）も8面とも開いている・開いたら印は消える`, plain.now === PLAIN && !plain.list.some(x => (x.locked && x.mode !== LAP_ONI) || x.fresh) && await p.page.locator('.adv-square button[data-state="locked"]').count() === 0, plain);
     await switchTier(p.page, MODE);
     check(`${name}: 8面とも開いている`, await p.page.locator('.adv-square button[data-state="locked"]').count() === 0 && await p.page.locator('.adv-square').count() === 8 && await p.page.locator(`.adv-view[data-tier="${MODE}"]`).count() === 1);
     noError(p, name);
@@ -722,7 +723,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     const p = await open('', { ...PHONE, storage: saved() });
     const keys = await p.page.evaluate(() => Object.keys(window.ADV_APP.tiers));
     await p.close();
-    check('遊び方の並び', keys.join() === 'stage,ura,oni,kami,zkami,lap2,lapPlain', keys);
+    check('遊び方の並び', keys.join() === 'stage,ura,oni,kami,zkami,lap2,lapPlain,lapOni', keys);
     for (const mode of keys) for (const stage of [1, CORE.RULES.BOSS_STAGE]) for (const cleared of [true, false]) {
       const more = [...clears('stage', 'pf', 8), ...clears('ura', 'pf', 8), ...clears('oni', 'pf', 8), ...clears('kami', 'pf', 8), ...clears('zkami', 'pf', 8)], b = await open('', { ...PHONE, storage: { ...saved({ lap: { pf: 7 }, more }), advcfg_kami_new: 'seen' } }), name = `表 ${mode} ${stage}面 ${cleared ? 'クリア' : '届かない'}`;
       await b.page.evaluate(params => window.ADV_APP.go('play', params), { mode, land: 'pf', stage });
@@ -800,20 +801,119 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     await p.close();
   }
 
+  /* 裏（鬼ハード）: 始める前の窓・しばり・いのち・結果・鬼ハードをクリアすると面が増える所 */
+  const lapOniAt = (oni, more = []) => saved({ boss: ['pf'], more: [...clears('oni', 'pf', oni), ...more] });
+  const drawLapOni = stage => { for (let seed = 1; ; seed++) { const run = draw(newRun('pf', stage, 9, LAP_ONI), seed); if (run.q.factors.length >= 3) return run; } };
+  for (const [stage, hidden, lifeLine] of [[1, 'わった あとの 数は 見えないよ', 'いのちは 3こ。おてつき 1回で 1こ われるよ'], [4, 'わった あとの 数も、えらんだ 素数も 見えないよ', 'いのちは 2こ。おてつき 1回で 1こ われるよ'], [8, 'わった あとの 数も、えらんだ 素数も 見えないよ', 'いのちは 1こ。おてつき 1回で おしまい']]) {
+    const p = await open('', { ...PHONE, reduced: true, storage: { ...lapOniAt(8), advcfg_tier: LAP_ONI } }), name = `${LAP_ONI_NAME} 窓 ${stage}面`, { total } = CORE.stageRule({ mode: LAP_ONI, land: 'pf', stage });
+    await toMap(p);
+    await p.page.locator(`.adv-square[data-stage="${stage}"] button`).click();
+    const text = await p.page.locator('dialog').innerText();
+    check(`${name}: 題・問題の数・いのち・しばり・終わり方・図鑑の事`, [LAP_ONI_NAME, `${total}問 ぜんぶ ときぬくと クリア`, lifeLine, hidden, END_BRIEF, 'おなじ 素数は まを あけて おそう', `${LAP_ONI_NAME}は ずかんに 入らないよ`].every(x => text.includes(x)), text);
+    check(`${name}: いっぱつの数・ヒント無しの事は言わない`, !/いっぱつで|ヒントは 出ない|とき方を 見/.test(text), text);
+    await checkPage(p, name);
+    noError(p, name);
+    await p.close();
+  }
+  for (const stage of [1, 4]) {
+    const run = drawLapOni(stage), { q } = run, name = `${LAP_ONI_NAME} ${stage}面 解く`, p = await place(run, { storage: lapOniAt(8) });
+    for (const f of q.factors.slice(0, -1)) await cut(p, f);
+    await cut(p, q.factors[q.factors.length - 1]);
+    check(`${name}: 最後の素数を押すと いのちが減り、わけを言う`, (await says(p)).replace(/\s/g, '').includes(CORE.LAST_PRIME_HINT.replace(/\s/g, '')) && CORE.runSummary((await session(p)).run).livesLeft === CORE.stageRule({ mode: LAP_ONI, land: 'pf', stage }).lives - 1, await says(p));
+    await p.page.locator('.adv-play-declare').click();
+    await waitPhase(p, 'after');
+    check(`${name}: 「素数だ！」で終わる。リベンジに入れるとは言わない`, (await session(p)).run.results[0].solvedBy === 'retry' && !/リベンジ/.test(await p.page.locator('.adv-play-panel').innerText()));
+    noError(p, name);
+    await p.close();
+  }
+  // いのち1つの面で、最後の素数を押す: わけが画面にも残り、とき方が出て、結果へ
+  {
+    const run = drawLapOni(7), { q } = run, name = `${LAP_ONI_NAME} 7面 最後の素数で いのちが尽きる`, p = await place(run, { storage: lapOniAt(8) });
+    for (const f of q.factors) await cut(p, f);
+    await waitPhase(p, 'after');
+    const said = await says(p);
+    check(`${name}: いのちが無くなった事と、わけ`, said.includes('いのちが なくなった！') && said.replace(/\s/g, '').includes(CORE.LAST_PRIME_HINT.replace(/\s/g, '')), said);
+    check(`${name}: とき方が出る`, await p.page.locator('.adv-play-solution li').count() > 0);
+    await onward(p);
+    await waitPhase(p, 'result');
+    const text = await p.page.locator('.adv-play-report').innerText();
+    check(`${name}: 結果は あと何問か。鬼の言葉で`, text.includes('あと 5問だった！') && !/undefined|null|NaN|リベンジ/.test(text), text);
+    noError(p, name);
+    await p.close();
+  }
+  // わざと外して いのちが尽きる時は、いつもの一言
+  {
+    const p = await place(drawLapOni(7), { storage: lapOniAt(8) }), name = `${LAP_ONI_NAME} 7面 割れない素数で いのちが尽きる`;
+    await slip(p);
+    await waitPhase(p, 'after');
+    check(`${name}: いつもの一言`, (await says(p)).includes('さいごの 数は こう わけるよ'), await says(p));
+    noError(p, name);
+    await p.close();
+  }
+  // 地図 → 1面 → 結果 → 鬼ハードを次の面までクリアすると、裏（鬼ハード）の面が増える（知らせは出ない）
+  {
+    const p = await open('', { ...PHONE, storage: { ...lapOniAt(1), advcfg_tier: LAP_ONI } }), name = `${LAP_ONI_NAME} 1面を通す`, squares = state => p.page.locator(`.adv-square-btn[data-state="${state}"]`).count();
+    await toMap(p);
+    check(`${name}: 開いているのは1面だけ`, await squares('open') === 1 && await squares('locked') === 7);
+    await p.page.locator('.adv-square[data-stage="1"] button').click();
+    await press(p, 'はじめる');
+    await waitPhase(p, 'ask');
+    const intro = p.page.locator('.adv-play-intro');
+    await intro.waitFor();
+    const words = (await intro.innerText()).replace(/\s/g, '');
+    check(`${name}: 登場に、遊び方・鬼・いのち・しばり`, [LAP_ONI_NAME, '鬼', 'いのちは3こ。7問', 'わったあとの数は見えないよ'].every(x => words.includes(x)), words);
+    await intro.click({ force: true });
+    const { total } = CORE.stageRule({ mode: LAP_ONI, land: 'pf', stage: 1 });
+    for (let i = 0; i < total; i++) { if (i) { await onward(p); await waitPhase(p, 'ask'); } await solve(p); }
+    await onward(p);
+    await waitPhase(p, 'result');
+    const text = await p.page.locator('.adv-play-report').innerText();
+    check(`${name}: 結果の題と、鬼の言葉。次の面は閉じているので「つぎの ステージ」は無い`, (await p.page.locator('h1').innerText()).includes(`${LAP_ONI_NAME} ステージ1 クリア！`) && text.includes('おてつき 0！ 鬼も びっくり！') && !text.includes('つぎの ステージ'), text);
+    await press(p, 'ちずへ');
+    check(`${name}: 面が開いた知らせは出ない`, !(await party(p)).includes(LAP_ONI_NAME));
+    await p.page.locator(`.adv-view[data-tier="${LAP_ONI}"] .adv-square[data-stage="1"] button[data-state="done"]`).waitFor();
+    await p.page.evaluate(ev => window.ADV_APP.commit(ev), { eid: 'oni2', ...clears('oni', 'pf', 2)[1] });
+    await toMap(p);
+    check(`${name}: 鬼ハードの2面をクリアすると、2面が開く`, await squares('done') === 1 && await squares('open') === 1 && await p.page.locator('.adv-square[data-stage="2"] [data-next], .adv-square[data-stage="2"][data-next], .adv-square[data-stage="2"] button[data-next]').count() > 0);
+    noError(p, name);
+    await p.close();
+  }
+  // 「うら」の「あたらしい」: はじめて1面以上になった時だけ。1度開いたら、面が増えても出ない
+  {
+    const p = await open('', { ...PHONE, reduced: true, storage: { ...lapOniAt(1), advcfg_lapplain_new: 'seen' } }), name = `${LAP_ONI_NAME} あたらしい`;
+    await toMap(p);
+    check(`${name}: 「うら」に印`, freshTiers(await tierState(p.page)).join() === 'other', await tierState(p.page));
+    await switchTier(p.page, LAP_ONI);
+    await p.page.evaluate(ev => window.ADV_APP.commit(ev), { eid: 'oni2', ...clears('oni', 'pf', 2)[1] });
+    await switchTier(p.page, 'stage');
+    // 鬼ハードの2面で開く 神ハードの印は出る。裏の側には出ない
+    const front = await tierState(p.page);
+    check(`${name}: 1度開いたら、面が増えても「うら」に出ない`, !front.other.fresh && front.list.filter(x => x.fresh).map(x => x.mode).join() === 'kami', front);
+    await switchTier(p.page, LAP_ONI);
+    const back = await tierState(p.page);
+    check(`${name}: 裏の窓の行にも出ない`, back.list.some(x => x.mode === LAP_ONI) && !back.list.some(x => x.fresh), back);
+    noError(p, name);
+    await p.close();
+    const shut = await open('', { ...PHONE, reduced: true, storage: { ...lapOniAt(0), advcfg_lapplain_new: 'seen' } });
+    await toMap(shut);
+    check(`${name}: 鬼ハードを1面もクリアしていない間は出ない`, freshTiers(await tierState(shut.page)).length === 0, await tierState(shut.page));
+    await shut.close();
+  }
+
   /* おうちの方へ: 遊べる裏の全部で、遊んだ裏だけが、記録の行・題・図鑑の あゆみに出る。決まりの段落は、いつも全部ある */
-  for (const [played, name] of [[MODE, NAME], [PLAIN, PLAIN_NAME]]) {
-    const p = await open('#parent', { ...PHONE, reduced: true, storage: saved({ lap: { dl: 2 }, mode: played }) }), other = played === MODE ? PLAIN_NAME : NAME, at = `おうちの方へ ${name}だけ遊んだ`;
+  for (const [played, name, land, landName, all] of [[MODE, NAME, 'dl', '分配の塔', 32], [PLAIN, PLAIN_NAME, 'dl', '分配の塔', 32], [LAP_ONI, LAP_ONI_NAME, 'pf', '素因数の森', 8]]) {
+    const p = await open('#parent', { ...PHONE, reduced: true, storage: saved({ lap: { [land]: 2 }, mode: played }) }), others = [NAME, PLAIN_NAME, LAP_ONI_NAME].filter(x => x !== name), at = `おうちの方へ ${name}だけ遊んだ`;
     await p.page.evaluate(() => window.ADV_APP.go('parent'));
     const rows = await p.page.locator('.adv-tbl--hard tbody tr').evaluateAll(list => list.map(tr => [...tr.children].map(c => c.textContent).join(' '))), text = (await p.page.locator('.adv-parent').textContent()).replace(/\s/g, '');
-    check(`${at}: 記録の行`, rows.filter(x => x.includes('裏')).join() === `${name} 分配の塔 2回 2/8 4/24`, rows);
+    check(`${at}: 記録の行`, rows.filter(x => x.includes('裏')).join() === `${name} ${landName} 2回 2/8 4/24`, rows);
     check(`${at}: 記録の題`, await p.page.getByRole('heading', { name: `ハード・鬼ハード・${name}の記録`, exact: true }).isVisible());
-    check(`${at}: 決まりの段落は、どちらの裏もある`, [NAME, PLAIN_NAME].every(x => text.includes(`「${x}」は、`)) && !/undefined|NaN|null/.test(text));
+    check(`${at}: 決まりの段落は、どの裏もある`, [NAME, PLAIN_NAME].every(x => text.includes(`「${x}」は、`)) && text.includes(`「${LAP_ONI_NAME}」は素因数の森だけで、鬼ハードをもう1周する遊び方です。ハードのボスをクリアすると、鬼ハードでクリアしたステージまで開きます。問題の数（5〜7問）と「いのち」（3・2・1こ）は、鬼ハードと同じです。`) && text.includes('（ステージ4からは、選んだ素数も見えません）。最後に残った素数は「素数だ！」で答えます。押すと、いのちが1つ減ります。') && !/undefined|NaN|null/.test(text));
     check(`${at}: 裏（ふつう）の開く条件・ふつうとの違い・まちがえてよい数・成績に入らない事`, ['その国のハードのボスをクリアすると、裏（ハード）と一緒に開きます', 'どのステージもふつうより大きい数が出ます', 'ふつうより2つ上のステージの大きさの問題が出ます（ステージ7とボスは、ふつうのいちばん難しい問題）', 'ステージ3までは、ふつうより問題が2問多く出ます', 'いっぱつで解けなくてもよいのは、素因数の森が3問（ボスは2問）、かけ算の峠・分配の塔・ことわざの里がステージ3まで2問、ステージ4から1問までです。そのうち、解き方を見てよいのは、ステージ6までは1問だけです', '苦手なところ・リベンジ・図鑑・札に入らないのは、裏（ハード）と同じです'].every(x => text.includes(x)), text.slice(text.indexOf(`「${PLAIN_NAME}」は`), text.indexOf(`「${PLAIN_NAME}」は`) + 600));
     await checkPage(p, at);
     await p.page.evaluate(() => window.ADV_APP.go('zukan'));
     await p.page.locator('#adv-tab-walk').click();
     const walk = (await p.page.locator('#adv-zukan-panel').innerText()).replace(/\s/g, '');
-    check(`${at}: 図鑑の あゆみ`, walk.includes(`${name}2/32`) && !walk.includes(other), walk);
+    check(`${at}: 図鑑の あゆみ`, walk.includes(`${name}2/${all}`) && !others.some(x => walk.includes(x)), walk);
     noError(p, at);
     await p.close();
   }
@@ -830,7 +930,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     check('おうちの方へ: 面ごとに要る いっぱつを言う', rules.includes('かけ算の峠・分配の塔・ことわざの里では、ハードより2つ上のステージの大きさの問題が出ます（ステージ7とボスは、いちばん難しい問題）。ステージ3まではハードより問題が2問多く、まちがえてよいのは1問までです。ステージ4からは、全問いっぱつでクリアです。') && rules.includes('かけ算の峠・分配の塔・ことわざの里のステージ7とボスは、1問でもまちがえると、そこで終わります'), rules.slice(rules.indexOf(`「${NAME}」は`), rules.indexOf(`「${NAME}」は`) + 400));
     check('おうちの方へ: 裏の文は、森・ほかの国・チャンス1回・記録の4つの段落', await p.page.locator('.adv-parent p').evaluateAll((list, head) => { const at = list.findIndex(x => x.textContent.startsWith(head)); return [1, 2, 3].map(i => list[at + i].textContent.slice(0, 5)); }, `「${NAME}」は`).then(heads => heads.join('|') === 'かけ算の峠|ステージ7|まちがえた'));
     check('おうちの方へ: 裏が開く条件・開いたら全部選べる事・前から遊んでいた国の事を言い、「はじめから」とは言わない', rules.includes(`「${NAME}」は、4つの国をもう1周する遊び方で、その国のハードのボスをクリアすると開きます。開いたら、8つのステージを全部選べます。前から裏を遊んでいた国では、今まで開いていたステージは、そのまま遊べます。`) && !/はじめから選べ|裏モード/.test(rules), rules.slice(rules.indexOf(`「${NAME}」は`), rules.indexOf(`「${NAME}」は`) + 200));
-    check('おうちの方へ: 遊び方の決まりの見出し', await p.page.getByRole('heading', { name: `ハード・鬼ハード・${NAME}・${PLAIN_NAME}`, exact: true }).isVisible());
+    check('おうちの方へ: 遊び方の決まりの見出し', await p.page.getByRole('heading', { name: `ハード・鬼ハード・${NAME}・${PLAIN_NAME}・${LAP_ONI_NAME}`, exact: true }).isVisible());
     check('おうちの方へ: 森の終わり方を言う', rules.includes('最後に残った素数は、押しても割れません。「素数だ！」で答えます。'), rules.slice(rules.indexOf(`「${NAME}」は`), rules.indexOf(`「${NAME}」は`) + 200));
     check('おうちの方へ: 森の問題の大きさを、どの面がハードより大きいかで言う', rules.includes('ステージ1・2・7とボスは、ハードより大きい数も出ます。ほかのステージは、ハードと同じ大きさです。'), rules.slice(rules.indexOf(`「${NAME}」は`), rules.indexOf(`「${NAME}」は`) + 260));
     check('おうちの方へ: 裏の決まり', text.includes('ステージ4からは、選んだ素数も見えません') && text.includes('ステージ7とボスは、1問につき答えられるのは1回だけ') && !/undefined|NaN|null/.test(text));

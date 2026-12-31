@@ -128,7 +128,7 @@
   };
   // 国の地図の遊び方。遊び方で変わる所は、全部この表から読む（戦いの画面も tierOf で読む）。並びは「あそびかた」の窓の順・鍵は play の mode と同じ
   //   lands・lives・make（遊べる国・いのちで戦うか・「つくる」問題か）は、持ち主の core の MODE_TABLE から、下で足す ／ who いのちで戦う相手の名前
-  //   late 前の遊び方が開くまで、地図の1行（つぎに開く物の鍵の文）に数えない。窓には、はじめから鍵つきで出る（前の遊び方と、開くステージは state の openRule。鍵の文は、どの遊び方も lockLine・lockTap がそこから作る） ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
+  //   late 前の遊び方が開くまで、地図の1行（つぎに開く物の鍵の文）に数えない。窓には、はじめから鍵つきで出る（前の遊び方は state の openRule、鍵の文は、どの遊び方も lockLine・lockTap が state の openNeed から作る） ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
   //   fresh 初めて開くまで「あたらしい」の印を出す物の、端末の鍵 ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
   const TIER_TABLE = {
     stage: { name: 'ふつう' },
@@ -157,6 +157,8 @@
   const lapAbout = mode => land => bindLines(CORE.stageRule({ mode, land, stage: 1 }).binds)[0];
   TIER_TABLE.lap2 = { name: '裏（ハード）', about: lapAbout('lap2'), sky: 'lap2' };
   TIER_TABLE.lapPlain = { name: '裏（ふつう）', about: lapAbout('lapPlain'), sky: 'lap2', fresh: 'advcfg_lapplain_new' };
+  // 裏（鬼ハード）。相手・開いた時の音・いのちの見せ方は鬼の物、空と色は裏の物
+  TIER_TABLE.lapOni = { ...TIER_TABLE.oni, name: '裏（鬼ハード）', about: lapAbout('lapOni'), sky: 'lap2', fresh: 'advcfg_laponi_new' };
   const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
   // 遊べる国・いのちで戦うか・「つくる」問題かを、core の表から写す。足すのは今ある行だけ（表にあっても、まだ遊べない遊び方や部品の無い遊び方の行は作らない）
   if (CORE) for (const mode of Object.keys(TIER_TABLE)) { const { lands, lives, make } = CORE.MODE_TABLE[mode]; Object.assign(TIER_TABLE[mode], { lands, lives, make }); }
@@ -1208,15 +1210,19 @@
   }
   // 閉じている物・森に無い鬼ハードは、ふつうに戻して見せる（覚えた値は残すので、森へ戻れば また鬼ハード）
   const mapTier = land => { const tier = wantedTier(); return tier === 'stage' || STATE.tierOpen(state(), tier, land) > 0 ? tier : 'stage'; };
-  // 閉じている遊び方の、開く条件の文。lockTap は押した時（どの国の話かも言う）、lockLine は地図の1行と 窓の行。文を作るのは、この2つだけ
+  // 閉じている遊び方の、開く条件の文。lockTap は押した時（どの国の話かも言う）、lockLine は地図の1行と 窓の行、lockSquare は閉じたマスの窓。文を作るのは、この3つだけで、次にクリアする所は どれも state の openNeed から
   function lockTap(tier, land) {
-    const { after, at } = STATE.openRule(tier);
-    return `${TIERS[tier]}は ${after === 'stage' ? LANDS[land].name : TIERS[after]}の ${stageName(at)}を クリアすると ひらくよ`;
+    const { mode, stage } = STATE.openNeed(state(), tier, land);
+    return `${TIERS[tier]}は ${mode === 'stage' ? LANDS[land].name : TIERS[mode]}の ${stageName(stage)}を クリアすると ひらくよ`;
   }
   function lockLine(tier, land) {
     if (tierOf(tier).late) return lockTap(tier, land);
-    const { after, at } = STATE.openRule(tier);
-    return `${after === 'stage' ? '' : `${TIERS[after]}の `}${stageName(at)}を クリアすると ${TIERS[tier]}が ひらくよ`;
+    const { mode, stage } = STATE.openNeed(state(), tier, land);
+    return `${mode === 'stage' ? '' : `${TIERS[mode]}の `}${stageName(stage)}を クリアすると ${TIERS[tier]}が ひらくよ`;
+  }
+  function lockSquare(tier, land, stage) {
+    const need = STATE.openNeed(state(), tier, land, stage);
+    return `${need.mode === tier ? 'まえの マス' : `${TIERS[need.mode]}の ${stageName(need.stage)}`}を クリアすると ひらくよ。`;
   }
   // 遊び方の切り替え。「あそびかた」のボタン（押すと えらぶ窓）と「おもて｜うら」の2つだけなので、遊び方が増えても地図の高さは変わらない
   // 裏かどうかと、裏の元の遊び方は、core の表の base から。窓に並べる順は TIERS の順（裏は、元の遊び方の順）
@@ -1227,8 +1233,8 @@
     return all.filter(tier => isBack(tier) === back && tierOf(tier).lands.includes(land)).sort((a, b) => place(a) - place(b));
   }
   let frontBefore = null;   // 「うら」へ移る前に見ていた表の遊び方。「おもて」で戻る。開いている間だけ覚える
-  // 元の遊び方が同じ裏。まだ遊べない（鬼・神など）か閉じていれば、開いている裏のうち、元の遊び方がいちばん上の物
-  const backOf = (land, now) => { const open = tiersIn(land, true).filter(tier => !isShut(tier, land)); return open.find(tier => modeOf(tier).base === now) || open[open.length - 1]; };
+  // 元の遊び方が同じ裏。まだ遊べない（神など）か閉じていれば、元がハードの裏。それも閉じていれば、開いている裏の先頭
+  const backOf = (land, now) => { const open = tiersIn(land, true).filter(tier => !isShut(tier, land)), from = base => open.find(tier => modeOf(tier).base === base); return from(now) || from('ura') || open[0]; };
   const frontOf = (land, now) => [frontBefore, modeOf(now).base].find(tier => tiersIn(land, false).includes(tier) && !isShut(tier, land)) || 'stage';
   // focus は、描き直した後にフォーカスを置く所
   function moveTier(tier, land, focus) {
@@ -1318,19 +1324,19 @@
   }
   // ハード・鬼ハードの、どんな問題か（段は core の stageRule の物）と、クリアの決まり
   const NO_HINT_ART = '見た目の ヒントは ないよ';
-  // 鬼ハードの分。国 → 文を作る口（鬼を遊べる国には、ここに行が要る）
+  // 鬼ハードと、その裏の分。国 → 文を作る口（鬼を遊べる国には、ここに行が要る）。れいの数は、その遊び方の作り手から
   const ONI_LINE = {
-    pf: stage => `れい  ${Math.max(...Array.from({ length: 12 }, (_, i) => CORE.genOniQuestion(stage, CORE.makeRng(100 * stage + i), { recent: [] }, 'pf').n))}。${NO_HINT_ART}`
+    pf: (stage, tier) => `れい  ${Math.max(...Array.from({ length: 12 }, (_, i) => CORE.genOniQuestion(stage, CORE.makeRng(100 * stage + i), { recent: [] }, 'pf', tier).n))}。${NO_HINT_ART}`
   };
   function tierLine(tier, land, stage, { ds }) {
-    if (tier === 'oni') return ONI_LINE[land](stage);
+    if (CORE.makeName(tier) === 'oni') return ONI_LINE[land](stage, tier);
     if (tierOf(tier).make) return KAMI.kamiStage(stage, CORE.makeName(tier)).line;
     return `${stageLine(land, Math.max(...ds))}${land === 'pf' ? `。${NO_HINT_ART}` : ''}`;
   }
   function tierRule(tier, { total, needFirst, maxShown, shields, lives, binds }) {
-    if (tierOf(tier).lives) return [`${total}問 ぜんぶ ときぬくと クリア`, lives === 1 ? 'いのちは 1こ。おてつき 1回で おしまい' : `いのちは ${lives}こ。おてつき 1回で 1こ われるよ`];
     const all = binds && !binds.once && needFirst === total ? ['ぜんぶ 1回で 正解すると クリア'] : [];
-    const more = binds ? [...bindLines(binds, maxShown === 0, true), ...(binds.blind ? [END_BRIEF, PACE_BRIEF] : []), `${tierOf(tier).name}は ずかんに 入らないよ`] : [], { once } = binds || {};
+    const more = binds && !tierOf(tier).make ? [...bindLines(binds, maxShown === 0, true), ...(binds.blind ? [END_BRIEF, PACE_BRIEF] : []), `${tierOf(tier).name}は ずかんに 入らないよ`] : [], { once } = binds || {};
+    if (tierOf(tier).lives) return [`${total}問 ぜんぶ ときぬくと クリア`, lives === 1 ? 'いのちは 1こ。おてつき 1回で おしまい' : `いのちは ${lives}こ。おてつき 1回で 1こ われるよ`, ...more];   // 「つくる」問題の しばりは、窓の側で足す（makeLines）
     if (shields) return [`ボスは ${total}問中 ${needFirst}問 いっぱつ ＋ まもりで クリア`, `まもりは ${shields}まい。${once ? '1回 まちがえると' : 'とき方を 見ると'} 1まい われるよ`, ...(once && maxShown ? ['まもりが なくなったら おしまい'] : []), ...more];
     if (once) return [`${total}問中 ${needFirst}問 いっぱつで クリア`, ...(maxShown ? [`まちがえて いいのは ${maxShown}問まで`] : []), ...more];
     return [`${total}問中 ${needFirst}問 いっぱつで クリア`, ...all, ...more, maxShown ? `とき方を 見て いいのは ${maxShown}問まで` : 'とき方を 見たら、クリアには ならないよ'];
@@ -1442,7 +1448,7 @@
       const line = h('p', { class: 'adv-sheet-line' }, room ? rt(tierLine(tier, land, stage, rule)) : tierLine(tier, land, stage, rule));
       return [
         h('h2', { id: 'adv-dialog-title' }, rt(`${TIERS[tier]} ${stageName(stage)}`)), ...(room ? [h('p', { class: 'adv-sheet-room' }, rt(room))] : []),
-        ...(locked ? [line, h('p', {}, 'まえの マスを クリアすると ひらくよ。')] : [
+        ...(locked ? [line, h('p', {}, rt(lockSquare(tier, land, stage), [TIERS[tier]]))] : [
           starRow(mine.stars), limits.length ? book : null, h('p', { class: 'adv-sheet-rule' }, tierRule(tier, rule).concat(limits).map((t, i) => h(i ? 'span' : 'b', {}, t))), line,
           mine.stars === 3 ? h('p', { class: 'adv-note' }, '★3を 取った 後は、けいけんちは はんぶん') : null,
           limits.length ? null : book].filter(Boolean)),   // 書を ここでしか読めない段は、下のボタンに かくれない上の方に置く
@@ -1479,9 +1485,9 @@
       const stars = starsOf(sum.tiers, tier, land);
       // この国の中で次に押すマス。全部クリアした国では、いちばん先のマスに相棒が立つだけにする
       const target = normal ? landTarget(land) : null, open = normal ? s.lands[land].open : STATE.tierOpen(s, tier, land);
-      // 全部の面が開いた遊び方（裏（ハード））では、いちばん先（ボス）でなく、まだクリアしていない いちばん小さい面
-      const isLeft = i => !STATE.tierStage(s, tier, land, i).clears, wide = !normal && open === BOSS && STATE.openRule(tier).all;
-      const nextStage = target ? target.stage : normal ? 0 : (wide && STAGES.find(isLeft)) || (isLeft(open) ? open : 0);
+      // 面がまとめて開く遊び方（裏）では、いちばん先でなく、開いている中の、まだクリアしていない いちばん小さい面
+      const isLeft = i => !STATE.tierStage(s, tier, land, i).clears, rule = normal ? {} : STATE.openRule(tier), wide = (open === BOSS && rule.all) || rule.upto;
+      const nextStage = target ? target.stage : normal ? 0 : (wide && STAGES.find(i => i <= open && isLeft(i))) || (isLeft(open) ? open : 0);
       const standing = nextStage || open;
       box.dataset.land = land;
       if (!normal) box.dataset.tier = tier;
@@ -1870,6 +1876,7 @@
     zkami: () => ({ name: MAKE_NAMES.zkami, line: '数を つくっても、できあがるまで 見えないよ。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     lap2: r => ({ name: TIERS.lap2, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
     lapPlain: r => ({ name: TIERS.lapPlain, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
+    lapOni: r => ({ name: TIERS.lapOni, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
     speedOni: r => ({ name: `${ART.RIVALS[r.rival].name}の「鬼」`, line: 'ほんきの はやさで きょうそう できるよ', picture: ART.oniMark() }),
     speedKami: r => ({ name: `${ART.RIVALS[r.rival].name}の 「神」`, line: '数が 式で 出る きょうそうだよ', picture: ART.kami({ mood: 'happy' }) }),
     speedZettai: r => ({ name: `${ART.RIVALS[r.rival].name}の 「絶対神」`, line: 'のこりの 数が さいごまで 見えない きょうそうだよ', picture: ART.kami({ mood: 'happy' }) })

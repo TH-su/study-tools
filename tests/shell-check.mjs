@@ -1197,10 +1197,12 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await side(p, 'おもて').click();
     check('おもて: もう一度押しても変わらない', await tierOf(p) === 'oni' && await kept(p) === 'oni');
     await side(p, 'うら').click();
-    check('うら: 元の遊び方が合う裏の無い 鬼ハードの地図からは 裏（ハード）', await tierOf(p) === 'lap2');
+    check('うら: 鬼ハードの地図からは 裏（鬼ハード）', await tierOf(p) === 'lapOni' && await kept(p) === 'lapOni');
     await side(p, 'おもて').click();
     check('おもて: うらへ移る前に見ていた遊び方へ戻る', await tierOf(p) === 'oni' && await kept(p) === 'oni');
+    await switchTier(p.page, 'kami');
     await side(p, 'うら').click();
+    check('うら: 元の遊び方が合う裏の無い 神ハードの地図からは 裏（ハード）', await tierOf(p) === 'lap2');
     await openMap(p, 'mul');
     check('おもて: 裏が閉じている国では ふつうの地図・覚えた値は残る', await tierOf(p) === 'stage' && await kept(p) === 'lap2');
     await openMap(p, 'pf');
@@ -1214,6 +1216,17 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await side(p, 'うら').click();
     check('ちからだめしの地図: うらへ移れる（ふつうの裏）', await tierOf(p) === 'lapPlain');
     check('おもて・うら: エラー0', p.log.errors.length === 0, p.log.errors);
+    await p.close();
+  }
+  // 裏（鬼ハード）がまだ閉じている時（鬼ハードを1面もクリアしていない）の、鬼ハードの地図の「うら」
+  {
+    const p = await open('', { storage: { adv_state_v1: hardRecord(...TOP.filter(([mode]) => mode !== 'oni')) }, reduced: true });
+    await openMap(p, 'pf');
+    await switchTier(p.page, 'oni');
+    await side(p, 'うら').click();
+    check('うら: 裏（鬼ハード）が閉じている時は、鬼ハードの地図から 裏（ハード）', await tierOf(p) === 'lap2');
+    check('うら: 閉じている 裏（鬼ハード）を窓で押すと、次にクリアする所を言う', await switchTier(p.page, 'lapOni') === '裏（鬼ハード）は 鬼ハードの ステージ1を クリアすると ひらくよ' && await tierOf(p) === 'lap2');
+    check('うら（閉じた 裏（鬼ハード））: エラー0', p.log.errors.length === 0, p.log.errors);
     await p.close();
   }
   // 裏だけ開いていて、ハードは閉じた国（前から裏を1回遊んでいた記録）の「おもて」
@@ -1280,11 +1293,14 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     const p = await open('', { storage: { adv_state_v1: hardRecord(...TOP) }, reduced: true });
     await openMap(p, 'pf');
     const front = await tierState(p.page);
-    check('あたらしい: 表では「あそびかた」のボタンと、窓の神ハードの行。「うら」にも付く（裏（ふつう）を まだ開いていない）', front.mark && front.other.fresh && front.list.filter(x => x.fresh).map(x => x.mode).join() === 'kami', front);
+    check('あたらしい: 表では「あそびかた」のボタンと、窓の神ハードの行。「うら」にも付く（裏（ふつう）と 裏（鬼ハード）を まだ開いていない）', front.mark && front.other.fresh && front.list.filter(x => x.fresh).map(x => x.mode).join() === 'kami', front);
     await checkPage(p, 'あたらしいの印がある地図');
     await side(p, 'うら').click();
     const back = await tierState(p.page);
-    check('あたらしい: 裏では「おもて」だけ', !back.mark && back.other.fresh && !back.list.some(x => x.fresh), back);
+    check('あたらしい: 裏（ふつう）を開いた後の裏では、「おもて」と、ボタンと 裏（鬼ハード）の行', back.mark && back.other.fresh && back.list.filter(x => x.fresh).map(x => x.mode).join() === 'lapOni', back);
+    await switchTier(p.page, 'lapOni');
+    const opened = await tierState(p.page);
+    check('あたらしい: 裏を全部開いたら、「おもて」だけ', !opened.mark && opened.other.fresh && !opened.list.some(x => x.fresh), opened);
     await switchTier(p.page, 'kami');
     const seen = await tierState(p.page);
     check('あたらしい: 開いたら、どこからも消える', !seen.mark && !seen.other.fresh && !seen.list.some(x => x.fresh), seen);
@@ -1336,7 +1352,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await p.close();
   }
   // よるの色・ふりがな無し。字と地の差は 4.5 以上
-  for (const sky of ['day', 'night']) for (const furigana of [true, false]) for (const mode of ['stage', 'ura', 'oni', 'kami', 'lap2', 'lapPlain']) {
+  for (const sky of ['day', 'night']) for (const furigana of [true, false]) for (const mode of ['stage', 'ura', 'oni', 'kami', 'lap2', 'lapPlain', 'lapOni']) {
     const at = `色 ${sky} ${mode} ふりがな${furigana ? 'あり' : 'なし'}`, state = JSON.parse(hardRecord(...TOP));
     Object.assign(state.settings, { sky, furigana });
     const p = await open('', { width: 320, height: 844, storage: { adv_state_v1: JSON.stringify(state), advcfg_tier: mode }, reduced: true });

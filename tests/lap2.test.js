@@ -76,7 +76,7 @@ test('記録: 形。足りない所は黙って埋め、合わない値は既定
   assert.equal('lap2' in s.tiers, false, 'ハードを遊んだだけでは、裏の項目はできない');
 });
 
-test('記録: 裏を遊んでいない間は、前の版と1文字も同じ記録・知らせ・指紋。神の記録の形も同じ。summary で増えるのは tiers.lap2（と、その後の版の tiers.zkami・lapPlain）だけ', { skip }, () => {
+test('記録: 裏を遊んでいない間は、前の版と1文字も同じ記録・知らせ・指紋。神の記録の形も同じ。summary で増えるのは tiers.lap2（と、その後の版の tiers.zkami・lapPlain・lapOni）だけ', { skip }, () => {
   const OLD = before('state'), deps = oldDeps(), rng = CORE.makeRng(20261229), pick = list => list[Math.floor(rng() * list.length)];
   const landOf = mode => (['oni', 'kami'].includes(mode) ? 'pf' : pick(LANDS));
   const make = [
@@ -95,7 +95,7 @@ test('記録: 裏を遊んでいない間は、前の版と1文字も同じ記�
     a = x.state; b = y.state;
     if (i % 25) continue;
     assert.equal(SYNC.fingerprint(b), before('sync').fingerprint(a, deps));
-    const now2 = STATE.summary(b, now, D), { lap2, zkami, lapPlain, ...tiers } = now2.tiers;
+    const now2 = STATE.summary(b, now, D), { lap2, zkami, lapPlain, lapOni, ...tiers } = now2.tiers;
     assert.deepEqual({ ...now2, tiers }, OLD.summary(a, now, deps));
     assert.equal(JSON.stringify(STATE.validateState(viaJson(b), D)), JSON.stringify(OLD.validateState(viaJson(a), deps)));
   }

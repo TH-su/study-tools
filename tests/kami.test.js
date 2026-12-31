@@ -611,7 +611,7 @@ test('遊び方の決まり: いのちで戦うか（core の表と、面の決�
   const [, body] = source.match(/\n(  const TIER_TABLE = \{[\s\S]*?)\n  const tierOf = /) || [];
   assert.ok(body, 'adventure-app.js に TIER_TABLE が見つからない');
   const table = new Function('root', 'STATE', 'ART', 'LANDS', `${body}\nreturn TIER_TABLE;`)({ ADV_KAMI: KAMI }, STATE, {}, {});
-  assert.deepEqual(Object.keys(table), ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2', 'lapPlain']);
+  assert.deepEqual(Object.keys(table), ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2', 'lapPlain', 'lapOni']);
   const s = runAll(fresh(), toKami());
   for (const mode of Object.keys(table)) {
     const { lives } = CORE.MODE_TABLE[mode];

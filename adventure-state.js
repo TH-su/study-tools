@@ -90,10 +90,12 @@
 // tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（表 SPEED_TIERS に無い強さは、開いていない・0勝0敗。speedOniOf(state, i) は鬼の分）
 // tierOpen(state, tier, land) → どのステージまで開いているか（0 は閉じている）。記録に持たず、そのつど上から順に決める:
 //   裏（ハード）・裏（ふつう）は、その国のハードのボスをクリアしていれば 全部の面（裏のクリアの数は見ない）
+//   裏（鬼ハード）は、その国のハードのボスをクリアしていれば、鬼ハードでクリアした最大の番号まで（自分のクリアの数は見ない）
 //   その遊び方でクリアした面があれば、最大の番号＋1（ボスの条件を足す前から裏を遊んでいた国も、これで続きが開く）
 //   まだ1面もクリアしていなければ、ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先を、絶対神は 神ハードの ZKAMI_OPEN_AT（2）から先をクリアしていれば 1。裏は、1回でも終えていれば 1（条件を足す前から遊んでいた国の、開いていた面を閉じない）。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く。神・絶対神は、自分の勝ち負けの記録があれば、それだけでも開いている
 // heldStages(state, key) → 置き場 key（TIER_EXTRAS の鍵）にある、全部の国のステージ [{stars, clears, plays}…]。遊べるかに関係なく読む。無い・形の合わない所があっても落ちない
-// openRule(tier) → はじめて開く条件 {after 前の遊び方（null は はじめから開いている）, at そこの このステージをクリアしたら, all 開いたら全部の面が開く遊び方にだけ付く true} か null（条件の無い遊び方＝閉じている）。画面の鍵の文と、地図の立つ所が使う
+// openRule(tier) → はじめて開く条件 {after 前の遊び方（null は はじめから開いている）, at そこの このステージをクリアしたら, all 開いたら全部の面が開く遊び方にだけ付く true, upto この遊び方でクリアした面まで開く物にだけ付く、その名前} か null（条件の無い遊び方＝閉じている）。地図の立つ所が使う
+// openNeed(state, tier, land, stage?) → その面（省くと1面）を開けるために、次にクリアする所 {mode, stage} か null（もう開いている・条件の無い遊び方）。画面の鍵の文は、どれもここから作る
 // keepTiers(incoming, mine) → 前の版の窓が tiers を捨てて保存した物（incoming）に、同じ記録で経験値が同じか多い時だけ mine の tiers を写して返す。tiers はあって「ある時だけの項目」が無い時は、同じ条件で、無い項目だけを写す。ほかは incoming のまま
 // restoreTiers(state, [記録か null…]) → 残っている物から、tiers ごと → 「ある時だけの項目」を1つずつ、の順で戻した物。戻す物が無ければ state のまま（store が使う）
 // carryTiers(state, mine, shape, deps?) → 形の番号 shape の版が書いたクラウドの記録に、その版が知らない「ある時だけの項目」だけを、この端末の mine から載せた物。載せる物が無ければ state のまま（sync が、聞かずに取り込む時だけ使う）
@@ -166,7 +168,7 @@
     { key: 'speedZettai', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
     { key: LAP2, since: 4, copy: 'adv_tiers_v4', shape: 'stages', lands: LANDS },
     { key: ZKAMI, since: 5, copy: 'adv_tiers_v5', shape: 'stages', lands: LANDS },
-    // ここから下は、裏（ふつう）の lapPlain のほかは、置き場だけ（遊び方は、まだ遊べない）
+    // ここから下は、裏（ふつう）の lapPlain と 裏（鬼ハード）の lapOni のほかは、置き場だけ（まだ遊べない）
     { key: 'oniRest', mode: 'oni', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: ['mul', 'dl', 'kj'] },
     { key: 'kamiRest', mode: KAMI, since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: ['mul', 'dl', 'kj'] },
     { key: 'lapPlain', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },
@@ -185,7 +187,8 @@
     [KAMI]: { after: 'oni', at: KAMI_OPEN_AT },
     [ZKAMI]: { after: KAMI, at: ZKAMI_OPEN_AT },
     [LAP2]: { after: 'ura', at: LAP2_OPEN_AT, all: true, played: true },
-    lapPlain: { after: 'ura', at: LAP2_OPEN_AT, all: true }
+    lapPlain: { after: 'ura', at: LAP2_OPEN_AT, all: true },
+    lapOni: { after: 'ura', at: LAP2_OPEN_AT, upto: 'oni' }   // 前の2つの後ろに置く（ハードのボスの回の知らせは、先の1件だけ）
   };
   // 対戦の上の強さ（記録の側。経験値の倍率・相手の速さ・見せ方は adventure-speed.js の UPPER）
   //   key 記録の場所 ／ after 開く条件の元（その強さで1回勝つと開く。null は、ふつうの記録 speed.rivals。null でない強さは、自分の勝ち負けの記録があれば、それだけでも開いている） ／ halfWins 経験値が半分になる、勝った回数
@@ -1003,6 +1006,13 @@
     const rule = own(OPEN_RULES, tier);
     return rule ? { after: rule.after, at: rule.at, ...(rule.all ? { all: true } : {}), ...(rule.upto ? { upto: rule.upto } : {}) } : null;
   }
+  // 閉じている面を開けるために、次にクリアする所 {mode 遊び方, stage 面}（もう開いていれば null）。鍵の文は、どれもここから作る
+  function openNeed(state, tier, land, stage = 1) {
+    const rule = own(OPEN_RULES, tier), open = tierOpen(state, tier, land);
+    if (!rule || stage <= open) return null;
+    if (rule.upto && firstOpen(state, tier, land)) return { mode: rule.upto, stage };   // 門は開いていて、そろえる遊び方の その面が まだ
+    return open > 0 ? { mode: tier, stage: open } : { mode: rule.after, stage: rule.at };
+  }
   // どのステージまで開いているか（0 は閉じている）。記録に持たず、いつもここで決める
   function tierOpen(state, tier, land) {
     if (!isTier(tier, land)) return 0;
@@ -1197,7 +1207,7 @@
 
   const api = {
     newState, validateState, dayKey, addDays, dayDiff, applyEvent,
-    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, restoreTiers, carryTiers, slotOf, tierStage, heldStages, tierOpen, openRule, speedTierOf, speedOniOf, TIER_EXTRAS, SPEED_TIERS, keeps, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ZKAMI_OPEN_AT, ONI_HALF_WINS
+    summary, nextTarget, reviewDue, cardRank, rankName, weakList, isRivalOpen, secrets, keepTiers, restoreTiers, carryTiers, slotOf, tierStage, heldStages, tierOpen, openRule, openNeed, speedTierOf, speedOniOf, TIER_EXTRAS, SPEED_TIERS, keeps, QUESTS, NAME_MAX, SECRET_AT, STUCK_AT, BOSS_ASSIST_AT, DETOUR_AT, BOSS_DETOUR_AT, URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ZKAMI_OPEN_AT, ONI_HALF_WINS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_STATE = api;

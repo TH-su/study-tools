@@ -17,7 +17,7 @@ const BEFORE = require('./before-slots.js'), { before, skip } = BEFORE;
 const PUBLIC = require('./before.js')('d1b94c32dd694234daf8a5a4ea1792398697160f'), LAST = require('./before-lap2.js');
 
 const STAGES = [1, 2, 3, 4, 5, 6, 7, 8], CTX = { kotowaza: KOTOWAZA };
-const SLOTS = ['oniRest', 'kamiRest', 'lapPlain', 'lapOni', 'lapKami', 'lapZkami'], REST = ['mul', 'dl', 'kj'], EMPTY = SLOTS.filter(key => key !== 'lapPlain'), ODD = ['constructor', '__proto__', 'toString', '', null, undefined];
+const SLOTS = ['oniRest', 'kamiRest', 'lapPlain', 'lapOni', 'lapKami', 'lapZkami'], REST = ['mul', 'dl', 'kj'], EMPTY = SLOTS.filter(key => !['lapPlain', 'lapOni'].includes(key)), ODD = ['constructor', '__proto__', 'toString', '', null, undefined];
 const viaJson = v => JSON.parse(JSON.stringify(v));
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const D = { tz: 540 }, T0 = '2026-12-29', at = day => Date.parse(day + 'T03:00:00Z');
@@ -29,8 +29,8 @@ const oldDeps = () => ({ tz: 540, state: before('state'), core: before('core'), 
 const same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), why);   // 並びまで同じ
 
 /* ---------- 前の版と1字も同じ ---------- */
-// まとめを比べる時に外すのは、後から遊べるようになった tiers.lapPlain（前の版には無い）と、tiers.lap2 の open（裏の開いている面の数）だけ。裏（ハード）に開く条件を足したので、裏を遊んでいない国で 1 → 0 に変わる（新しい数は lapopen.test.js が見る）
-const withoutPlain = sum => { const { lapPlain, ...tiers } = sum.tiers; return { ...sum, tiers }; };
+// まとめを比べる時に外すのは、後から遊べるようになった tiers.lapPlain・tiers.lapOni（前の版には無い）と、tiers.lap2 の open（裏の開いている面の数）だけ。裏（ハード）に開く条件を足したので、裏を遊んでいない国で 1 → 0 に変わる（新しい数は lapopen.test.js が見る）
+const withoutPlain = sum => { const { lapPlain, lapOni, ...tiers } = sum.tiers; return { ...sum, tiers }; };
 const withoutLapOpen = full => { const sum = withoutPlain(full); return { ...sum, tiers: { ...sum.tiers, lap2: Object.fromEntries(Object.entries(sum.tiers.lap2).map(([land, { open, ...rest }]) => [land, rest])) } }; };
 // 架空の記録を、前の版で作る
 function oldRecords() {
@@ -66,7 +66,7 @@ test('前と同じ: ありえない出来事（遊べない国・知らない遊
     }
     assert.deepEqual(SLOTS.filter(key => key in b.tiers), []);
   }
-  for (const what of ['runEnd zkami pf true', 'runEnd oni mul false', 'answer kami kj false', 'runEnd lapOni pf false', 'runEnd constructor pf false', 'runEnd lap2 dl true']) assert.ok(tried.has(what), what);
+  for (const what of ['runEnd zkami pf true', 'runEnd oni mul false', 'answer kami kj false', 'runEnd lapKami pf false', 'runEnd constructor pf false', 'runEnd lap2 dl true']) assert.ok(tried.has(what), what);
   for (const what of ['ura', 'oni', 'kami', 'zkami', 'uraStage', 'zkamiStage', 'lap2Stage']) assert.ok(told.has(what), what);
 });
 test('前と同じ: 6つの遊び方の 遊べる国の8つの面で、始める前の決まり・問題の列・途中・まとめが1字も同じ。遊べない国は、同じ文で始められない', { skip }, () => {
@@ -123,7 +123,7 @@ test('表: いま遊べる国', () => {
     zkami: 'pf',
     lap2: ALL,
     lapPlain: ALL,
-    lapOni: '',
+    lapOni: 'pf',
     lapKami: '',
     lapZkami: ''
   });
@@ -151,7 +151,7 @@ test('表のつなぎ: 遊べる国のある遊び方には、開く条件があ
   const text = read('adventure-app.js').match(/const UNLOCKS = (\{[\s\S]*?\n  \});/);
   assert.ok(text, 'adventure-app.js の UNLOCKS の書き方が変わった');
   const names = Object.keys(new Function(`return ${text[1]};`)()), open = Object.keys(CORE.MODE_TABLE).filter(mode => mode !== 'stage' && CORE.MODE_TABLE[mode].lands.length);
-  assert.deepEqual(open, ['ura', 'oni', 'kami', 'zkami', 'lap2', 'lapPlain']);
+  assert.deepEqual(open, ['ura', 'oni', 'kami', 'zkami', 'lap2', 'lapPlain', 'lapOni']);
   for (const mode of open) {
     assert.ok(STATE.openRule(mode), `${mode}: 開く条件`);
     if (STATE.openRule(mode).after !== null) assert.ok(names.includes(mode), `${mode}: 知らせの名前`);
@@ -166,7 +166,8 @@ test('表: 開く条件は、前の遊び方と面の数で渡る。条件の無
   assert.deepEqual(['ura', 'oni', 'kami', 'zkami'].map(STATE.openRule), [{ after: 'stage', at: 2 }, { after: 'ura', at: 2 }, { after: 'oni', at: 2 }, { after: 'kami', at: 2 }]);
   assert.deepEqual(STATE.openRule('lap2'), { after: 'ura', at: 8, all: true });   // all は、開いたら全部の面が開く印（地図の立つ所が使う）。前は after が null（はじめから開いている）。その国のハードのボスで開く形に変わった
   assert.deepEqual(STATE.openRule('lapPlain'), { after: 'ura', at: 8, all: true });
-  for (const mode of ['stage', 'tower', 'lapOni', 'lapKami', 'lapZkami', ...ODD]) assert.equal(STATE.openRule(mode), null, String(mode));
+  assert.deepEqual(STATE.openRule('lapOni'), { after: 'ura', at: 8, upto: 'oni' });   // upto は、この遊び方でクリアした面まで開く印
+  for (const mode of ['stage', 'tower', 'lapKami', 'lapZkami', ...ODD]) assert.equal(STATE.openRule(mode), null, String(mode));
 });
 test('表: ちからだめしで ステージ3へ飛びこえた国でも、クリアが無くてもハードが開く', () => {
   const s = STATE.applyEvent(STATE.newState(at(T0), 'x', D), end({ mode: 'trial', land: 'dl', stage: 3 }), at(T0), D).state;
@@ -224,10 +225,10 @@ const tab = (st, deps = D, store = STORE) => { const s = store.create({ ...deps,
 const depsOf = version => ({ tz: 540, state: version.before('state'), core: version.before('core'), speed: version.before('speed') });
 const VERSIONS = [['絶対神まで（番号 5）', BEFORE, 5], ['公開中の版（番号 4）', PUBLIC, 4], ['その1つ前（番号 3）', LAST, 3]], skipAll = skip || PUBLIC.skip || LAST.skip;
 
-test('置き場の入った記録: 出来事を書く・読み直す・控えから戻す・書き出して読み込む、のどれでも中身が1字も変わらない。まとめは、遊べる裏（ふつう）の行のほかは、置き場が無い時と同じ', () => {
+test('置き場の入った記録: 出来事を書く・読み直す・控えから戻す・書き出して読み込む、のどれでも中身が1字も変わらない。まとめは、遊べる裏（ふつう・鬼ハード）の行のほかは、置き場が無い時と同じ', () => {
   const plain = runAll(fresh(), played()), full = slotted(plain), want = JSON.stringify(only(full));
   same(withoutPlain(STATE.summary(full, at(T0), D)), withoutPlain(STATE.summary(plain, at(T0), D)));
-  assert.deepEqual(Object.keys(STATE.summary(full, at(T0), D).tiers), ['ura', 'oni', 'speedOni', 'kami', 'speedKami', 'speedZettai', 'lap2', 'zkami', 'lapPlain']);
+  assert.deepEqual(Object.keys(STATE.summary(full, at(T0), D).tiers), ['ura', 'oni', 'speedOni', 'kami', 'speedKami', 'speedZettai', 'lap2', 'zkami', 'lapPlain', 'lapOni']);
   const next = runAll(full, played());
   assert.equal(JSON.stringify(only(next)), want);
   same({ ...next, tiers: { ...next.tiers, ...Object.fromEntries(SLOTS.map(key => [key, undefined])) } }, runAll(plain, played().map((ev, i) => ({ ...ev, eid: next.applied.at(i - played().length) }))), 'ほかの記録は、置き場が無い時と同じに進む');
