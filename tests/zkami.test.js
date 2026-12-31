@@ -14,7 +14,7 @@ const STATE = require('../adventure-state.js');
 const STORE = require('../adventure-store.js');
 const SYNC = require('../adventure-sync.js');
 const KOTOWAZA = require('../kotowaza-data.js');
-const { before, skip } = require('./before-zkami.js');
+const { before, skip, news } = require('./before-zkami.js');
 
 const STAGES = [1, 2, 3, 4, 5, 6, 7, 8];
 const viaJson = v => JSON.parse(JSON.stringify(v));
@@ -88,8 +88,9 @@ test('記録: 絶対神を遊んでいない間は、前の版と同じ記録・
       const mode = pick(['stage', 'stage', 'ura', 'ura', 'oni', 'kami', 'lap2']), land = ['oni', 'kami'].includes(mode) ? 'pf' : pick(['pf', 'pf', 'mul', 'dl', 'kj']);
       const ev = end({ mode, land, stage: 1 + Math.floor(rng() * 4), cleared: rng() < 0.8, stars: 1 + Math.floor(rng() * 3) });
       const x = OLD.applyEvent(a, ev, at(T0) + i * 1000, deps), y = STATE.applyEvent(b, ev, at(T0) + i * 1000, D);
+      const later = news(y.rewards, b, y.state);   // 後から遊べるようになった国の知らせも除く
       const opened = ev.mode === 'kami' && !STATE.tierOpen(b, 'zkami', 'pf') && STATE.tierOpen(y.state, 'zkami', 'pf') > 0;   // 増える知らせは、神のステージ2（から先）の初めてのクリアで絶対神が開いた時の1つだけ
-      assert.deepEqual([y.applied, y.rewards.filter(r => r.what === 'zkami'), y.rewards.filter(r => r.what !== 'zkami'), y.state], [x.applied, opened ? [{ type: 'unlock', what: 'zkami', land: 'pf' }] : [], x.rewards, x.state], JSON.stringify(ev));
+      assert.deepEqual([y.applied, y.rewards.filter(r => r.what === 'zkami'), y.rewards.filter(r => r.what !== 'zkami' && !later.includes(r)), y.state], [x.applied, opened ? [{ type: 'unlock', what: 'zkami', land: 'pf' }] : [], x.rewards, x.state], JSON.stringify(ev));
       a = x.state; b = y.state;
     }
   }
@@ -120,7 +121,7 @@ test('記録: 神のステージ2のクリアで開き、知らせが1回だけ�
 test('国: 記録の置き場は4つ、遊べるのは森だけ。ほかの国では、鬼と同じに閉じていて、終わりも答えも断る。まとめの国も森だけ', () => {
   assert.deepEqual([STATE.TIER_EXTRAS.find(x => x.key === 'zkami').lands, CORE.MODE_TABLE.zkami.lands], [CORE.LANDS, ['pf']]);
   for (const s of [fresh(), runAll(fresh(), toZkami()), runAll(fresh(), [...toZkami(), ...upTo('zkami', 8)])]) {
-    for (const land of ['mul', 'dl', 'kj']) for (const mode of ['zkami', 'oni']) {
+    for (const mode of ['zkami', 'oni']) for (const land of CORE.LANDS.filter(l => !CORE.MODE_TABLE[mode].lands.includes(l))) {
       assert.deepEqual([STATE.tierOpen(s, mode, land), STATE.tierStage(s, mode, land, 1)], [0, { stars: 0, clears: 0, plays: 0 }], `${mode} ${land}`);
       const q = { land, d: 1 };
       for (const ev of [end({ mode, land }), end({ mode, land, cleared: false, stars: 0 }), { type: 'answer', eid: 'c' + (++ids), mode, land, d: 1, solvedBy: 'first', q }]) {
@@ -130,7 +131,7 @@ test('国: 記録の置き場は4つ、遊べるのは森だけ。ほかの国�
       assert.equal(CORE.stageRule({ mode, land, stage: 1 }), null);
     }
     const { zkami, oni } = STATE.summary(s, at(T0), D).tiers;
-    assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [['pf'], ['pf']]);
+    assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [['pf'], CORE.MODE_TABLE.oni.lands]);
   }
 });
 test('国: 後の版がほかの国に書いた絶対神の記録を、消さずに持ち続ける（保存・控え・クラウドの読み直し）。森だけの記録も読める', () => {

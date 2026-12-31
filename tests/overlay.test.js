@@ -143,7 +143,7 @@ test('つなぎ: 上の数え方は、じかに渡す書き方のどれを1つ�
 });
 test('遊べない組（表の遊べる国に無い国の全部）は、8つの面のどれも、始める前の決まりが null で、始められない', () => {
   const closed = MODES.flatMap(mode => CORE.LANDS.filter(land => !CORE.MODE_TABLE[mode].lands.includes(land)).map(land => ({ mode, land })));
-  for (const mode of ['lapOni', 'lapKami', 'lapZkami', 'oni', 'kami', 'zkami']) assert.ok(closed.some(room => room.mode === mode && room.land === 'mul'), mode);
+  assert.ok(closed.length > 0, '遊べない組が、表から取れている');   // いま遊べる国そのものは、slots.test.js の「いま遊べる国」が見る
   for (const room of closed) for (const stage of STAGES) for (const level of LEVELS) {
     const params = { ...room, stage, level };
     assert.equal(CORE.stageRule(params), null, JSON.stringify(params));

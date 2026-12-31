@@ -12,7 +12,7 @@ const STATE = require('../adventure-state.js');
 const STORE = require('../adventure-store.js');
 const SYNC = require('../adventure-sync.js');
 const KOTOWAZA = require('../kotowaza-data.js');
-const { before, skip } = require('./before-lap2.js');
+const { before, skip, news, trim } = require('./before-lap2.js');
 
 const { LANDS } = CORE, STAGES = [1, 2, 3, 4, 5, 6, 7, 8];
 const viaJson = v => JSON.parse(JSON.stringify(v));
@@ -76,7 +76,7 @@ test('記録: 形。足りない所は黙って埋め、合わない値は既定
   assert.equal('lap2' in s.tiers, false, 'ハードを遊んだだけでは、裏の項目はできない');
 });
 
-test('記録: 裏を遊んでいない間は、前の版と1文字も同じ記録・知らせ・指紋。神の記録の形も同じ。summary で増えるのは tiers.lap2（と、その後の版の tiers.zkami・lapPlain）だけ', { skip }, () => {
+test('記録: 裏を遊んでいない間は、前の版と1文字も同じ記録・知らせ・指紋。神の記録の形も同じ。summary で増えるのは、後から遊べるようになった遊び方と国の行だけ', { skip }, () => {
   const OLD = before('state'), deps = oldDeps(), rng = CORE.makeRng(20261229), pick = list => list[Math.floor(rng() * list.length)];
   const landOf = mode => (['oni', 'kami'].includes(mode) ? 'pf' : pick(LANDS));
   const make = [
@@ -91,12 +91,12 @@ test('記録: 裏を遊んでいない間は、前の版と1文字も同じ記�
     // 後の版で増えた知らせは2つだけ: 神のクリアで「絶対神が ひらいた」と、ハードのボスの初めてのクリアで「裏（ハード）が ひらいた」（裏の開く条件を足したため）。比べる時にだけ除き、出るべき時に出ている事をここで確かめる
     const isNew = r => r.type === 'unlock' && ['zkami', 'lap2'].includes(r.what), beaten = ev.type === 'runEnd' && ev.mode === 'ura' && ev.stage === 8 && ev.cleared && !STATE.tierStage(b, 'ura', ev.land, 8).clears, opened = ev.mode === 'kami' && !STATE.tierOpen(b, 'zkami', 'pf') && STATE.tierOpen(y.state, 'zkami', 'pf') > 0;
     assert.deepEqual(y.rewards.filter(isNew), opened ? [{ type: 'unlock', what: 'zkami', land: 'pf' }] : beaten ? [{ type: 'unlock', what: 'lap2', land: ev.land }] : []);
-    assert.equal(JSON.stringify({ ...y, rewards: y.rewards.filter(r => !isNew(r)) }), JSON.stringify(x), JSON.stringify(ev));
+    const later = news(y.rewards, b, y.state);   // 後から遊べるようになった国の知らせも除く
+    assert.equal(JSON.stringify({ ...y, rewards: y.rewards.filter(r => !isNew(r) && !later.includes(r)) }), JSON.stringify(x), JSON.stringify(ev));
     a = x.state; b = y.state;
     if (i % 25) continue;
     assert.equal(SYNC.fingerprint(b), before('sync').fingerprint(a, deps));
-    const now2 = STATE.summary(b, now, D), { lap2, zkami, lapPlain, ...tiers } = now2.tiers;
-    assert.deepEqual({ ...now2, tiers }, OLD.summary(a, now, deps));
+    assert.deepEqual(trim(STATE.summary(b, now, D)), OLD.summary(a, now, deps));
     assert.equal(JSON.stringify(STATE.validateState(viaJson(b), D)), JSON.stringify(OLD.validateState(viaJson(a), deps)));
   }
   assert.deepEqual([Object.keys(b.tiers), Object.keys(b.tiers.kami)], [['ura', 'oni', 'speedOni', 'kami', 'speedKami', 'speedZettai'], ['pf']]);
