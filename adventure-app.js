@@ -164,14 +164,13 @@
   const TIERS = Object.freeze(Object.fromEntries(Object.entries(TIER_TABLE).map(([mode, t]) => [mode, t.name])));
   // しばり（core の binds。問題 q の印も同じ名前）を、子どもの言葉で。無い物は出さない
   // brief は、始める前の窓の短い形（下のボタンに かくれる行をへらす）
-  function bindLines({ blind, nolist, nohint, once }, noSpare = false, brief = false) {
-    const think = brief ? '' : '。あたまの 中で おぼえて とこう';
-    return [
-      blind ? `${nolist ? 'わった あとの 数も、えらんだ 素数も' : 'わった あとの 数は'} 見えないよ${think}` : null,
-      nohint ? `まちがえても ヒントは 出ないよ${brief ? '' : '。じぶんの 力だけで とこう'}` : null,
-      once ? `チャンスは 1回。${noSpare ? '1問でも まちがえたら、そこで おしまい' : 'まちがえたら、つぎの 問題へ すすむよ'}` : null
-    ].filter(Boolean);
-  }
+  // しばりの名前 → 文（並びが、出す順）。nolist は、blind の文が いっしょに言う
+  const BIND_LINES = {
+    blind: ({ nolist }, noSpare, brief) => `${nolist ? 'わった あとの 数も、えらんだ 素数も' : 'わった あとの 数は'} 見えないよ${brief ? '' : '。あたまの 中で おぼえて とこう'}`,
+    nohint: (_, noSpare, brief) => `まちがえても ヒントは 出ないよ${brief ? '' : '。じぶんの 力だけで とこう'}`,
+    once: (_, noSpare) => `チャンスは 1回。${noSpare ? '1問でも まちがえたら、そこで おしまい' : 'まちがえたら、つぎの 問題へ すすむよ'}`
+  };
+  const bindLines = (binds, noSpare = false, brief = false) => Object.keys(BIND_LINES).filter(name => binds[name]).map(name => BIND_LINES[name](binds, noSpare, brief));
   // 「つくる」問題の しばり（絶対神ハード）を、始める前の窓の言葉で。無い物は出さない。hinted は、二乗の差が ほかの種類に まざる面（二乗の差だけの面は、面の一言が言う）
   const MAKE_BLIND = 'つくった 数は、「できた！」を おすまで 見えないよ';
   const makeLines = ({ blind, nobook }, hinted) => [

@@ -162,7 +162,13 @@ await runChecks(async ({ open, check }) => {
   }
 
   /* えらぶ窓に並ぶ物。国 × 記録の形で、行・鍵・文・★の数が決まりどおりか。決まりから手で書いた物 */
-  const FRONT = { pf: ['stage', 'ura', 'oni', 'kami', 'zkami'], mul: ['stage', 'ura'], dl: ['stage', 'ura'], kj: ['stage', 'ura'] }, BACK = ['lapPlain', 'lap2'];   // 裏は、元の遊び方の順
+  const FRONT = {
+    pf: ['stage', 'ura', 'oni', 'kami', 'zkami'],
+    mul: ['stage', 'ura'],
+    dl: ['stage', 'ura'],
+    kj: ['stage', 'ura']
+  };
+  const BACK = ['lapPlain', 'lap2'];   // 裏は、元の遊び方の順
   //   steps クリアした面 ／ tried 1回遊んで届かなかった遊び方 ／ open 開いている遊び方 ／ line 地図の1行（見る国だけ） ／ stars ★の数（1面で2こ。書いていない物は 0）
   const SHAPES = {
     '何もしていない': { steps: () => [], open: ['stage'], stars: {} },

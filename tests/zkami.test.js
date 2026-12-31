@@ -120,7 +120,7 @@ test('記録: 神のステージ2のクリアで開き、知らせが1回だけ�
 test('国: 記録の置き場は4つ、遊べるのは森だけ。ほかの国では、鬼と同じに閉じていて、終わりも答えも断る。まとめの国も森だけ', () => {
   assert.deepEqual([STATE.TIER_EXTRAS.find(x => x.key === 'zkami').lands, CORE.MODE_TABLE.zkami.lands], [CORE.LANDS, ['pf']]);
   for (const s of [fresh(), runAll(fresh(), toZkami()), runAll(fresh(), [...toZkami(), ...upTo('zkami', 8)])]) {
-    for (const land of ['mul', 'dl', 'kj']) for (const mode of ['zkami', 'oni']) {
+    for (const mode of ['zkami', 'oni']) for (const land of CORE.LANDS.filter(l => !CORE.MODE_TABLE[mode].lands.includes(l))) {
       assert.deepEqual([STATE.tierOpen(s, mode, land), STATE.tierStage(s, mode, land, 1)], [0, { stars: 0, clears: 0, plays: 0 }], `${mode} ${land}`);
       const q = { land, d: 1 };
       for (const ev of [end({ mode, land }), end({ mode, land, cleared: false, stars: 0 }), { type: 'answer', eid: 'c' + (++ids), mode, land, d: 1, solvedBy: 'first', q }]) {
@@ -130,7 +130,7 @@ test('国: 記録の置き場は4つ、遊べるのは森だけ。ほかの国�
       assert.equal(CORE.stageRule({ mode, land, stage: 1 }), null);
     }
     const { zkami, oni } = STATE.summary(s, at(T0), D).tiers;
-    assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [['pf'], ['pf']]);
+    assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [['pf'], CORE.MODE_TABLE.oni.lands]);
   }
 });
 test('国: 後の版がほかの国に書いた絶対神の記録を、消さずに持ち続ける（保存・控え・クラウドの読み直し）。森だけの記録も読める', () => {

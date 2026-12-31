@@ -254,12 +254,14 @@
     return list.flatMap((p, i) => (p ** count > cap ? [] : productsOf(list.slice(i), count - 1, cap / p).map(rest => [p, ...rest])));
   }
   // 森の鬼の、ステージごとの、種類 → 因数の組の一覧（many は個数ごとに分けて並べる）。表だけで決まるので、1度作ったら使い回す
-  const oniPools = [];
-  function oniPool(stage) {
-    if (oniPools[stage]) return oniPools[stage];
+  // 控えの鍵は「遊び方:国:面」。ほかの遊び方や国の数が、先に作った方に混ざらないように
+  const oniPools = {};
+  function oniPool(mode, stage) {
+    const key = `${mode}:pf:${stage}`;
+    if (oniPools[key]) return oniPools[key];
     const { pair, many, prime } = ONI_RULES.pf[stage], keys = pfKeysFor(MAX_D), from = p => keys.filter(k => k >= p), counts = [];
     for (let n = many.count[0]; n <= many.count[1]; n++) counts.push(productsOf(from(many.from), n, many.cap));
-    return (oniPools[stage] = {
+    return (oniPools[key] = {
       three: [from(THREE_FROM).map(p => [3, p])], pair: [productsOf(from(pair.from), 2, pair.cap)], many: counts,
       prime: [creaturePrimes(keys[keys.length - 1]).filter(p => p <= prime.cap).map(p => [p])]
     });
@@ -296,9 +298,9 @@
   }
   const genRepeat = (base, stage, d, rng) => makePf(d, pick(rng, pickWeighted(rng, repeatPool(base, stage, d))));
   // 森の鬼の1問。quiet は鬼の問題の印。割れる素数を教えず、同じキーの連打を おてつきに数えない（pfAct）
-  function genOniPf(stage, rng) {
+  function genOniPf(stage, rng, ctx, mode) {
     const kind = pickWeighted(rng, Object.entries(ONI_RULES.pf[stage].mix).map(([name, rate]) => [rate, name]));
-    return Object.assign(makePf(MAX_D, pick(rng, pick(rng, oniPool(stage)[kind]))), { hints: false, quiet: true });
+    return Object.assign(makePf(MAX_D, pick(rng, pick(rng, oniPool(mode, stage)[kind]))), { hints: false, quiet: true });
   }
 
   // その段の問題の因数に、素数 p が出ることがあるか（genPf・drawFactors と同じ表から決める）
@@ -720,14 +722,18 @@
     return drawFresh(() => MAKERS[land](clampD(d), rng, ctx), ctx);
   }
   const genRepeatQuestion = (base, stage, d, rng, ctx) => drawFresh(() => genRepeat(base, stage, clampD(d), rng), ctx);
-  // 鬼の問題の作り方。国 → make(stage, rng, ctx) その国の1問 ／ hint いつも同じヒントの文（省くと、問題が持つ文のまま）
+  // 鬼の問題の作り方。国 → make(stage, rng, ctx, mode) その国の1問 ／ ds(stage) 段（クリアのおまけも、この段で決まる） ／ hint いつも同じヒントの文（省くと、問題が持つ文のまま）
   const ONI_HANDS = {
-    pf: { make: genOniPf, hint: '小さい 素数から じゅんに たしかめよう' }   // どの数でも同じ文（数の種類が分からないように）
+    pf: { make: genOniPf, ds: () => [MAX_D], hint: '小さい 素数から じゅんに たしかめよう' }   // hint は、どの数でも同じ文（数の種類が分からないように）
   };
-  function genOniQuestion(stage, rng, ctx, land = 'pf') {
-    if (!(ONI_RULES[land] || [])[stage]) throw new Error(`鬼ハードに無いステージです: ${land} ${stage}`);
-    const { make, hint } = ONI_HANDS[land];
-    return drawFresh(() => Object.assign(make(stage, rng, ctx), hint ? { hint } : null), ctx);
+  // その国の鬼の、面の決まりと作り方。ONI_RULES と ONI_HANDS の両方に行がある時だけ（片方でも無ければ null。その国は始められない）
+  const oniRow = (land, stage) => (ONI_HANDS[land] && ONI_RULES[land] && ONI_RULES[land][stage] ? { ...ONI_RULES[land][stage], ...ONI_HANDS[land] } : null);
+  // mode は、鬼の問題を出す遊び方（鬼か、その裏）
+  function genOniQuestion(stage, rng, ctx, land = 'pf', mode = 'oni') {
+    const row = oniRow(land, stage);
+    if (!row) throw new Error(`鬼ハードに無いステージです: ${land} ${stage}`);
+    const { make, hint } = row;
+    return drawFresh(() => Object.assign(make(stage, rng, ctx, mode), hint ? { hint } : null), ctx);
   }
   function drawFresh(make, ctx) {
     const recent = (ctx && ctx.recent) || [];
@@ -871,7 +877,9 @@
   const MODE_TABLE = Object.freeze({
     stage: modeRow(null, LANDS, { record: true, zukan: true }),
     ura: modeRow(null, LANDS, { record: true, zukan: true }),
-    oni: modeRow(null, ['pf'], { lives: true, zukan: true }),
+    oni: modeRow(null, [   // 国は1行に1つ（国を足す差分が、別の行になるように）
+      'pf',
+    ], { lives: true, zukan: true }),
     kami: modeRow(null, ['pf'], MAKING),
     zkami: modeRow(null, ['pf'], MAKING),
     lap2: modeRow('ura', LANDS),
@@ -995,10 +1003,11 @@
       };
     },
     oni({ land, stage }) {
-      if (!isStageNo(stage) || !ONI_RULES[land]) return {};
-      const { questions, lives } = ONI_RULES[land][stage], boss = stage === BOSS_STAGE;
+      const row = isStageNo(stage) ? oniRow(land, stage) : null, boss = stage === BOSS_STAGE;
+      if (!row) return {};
+      const { questions, lives } = row, ds = row.ds(stage);
       return {
-        total: questions, maxShown: 0, ds: [MAX_D], boss, lives, bonus: clearBonus({ d: MAX_D, boss }) * ONI_BONUS_MUL,
+        total: questions, maxShown: 0, ds, boss, lives, bonus: clearBonus({ d: Math.max(...ds), boss }) * ONI_BONUS_MUL,
         stars: lifeStars, plainArt: true
       };
     },

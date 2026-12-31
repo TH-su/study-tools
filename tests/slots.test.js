@@ -112,6 +112,22 @@ test('表: 遊べる国には必ず記録の置き場がある（ふつうは ti
   assert.ok(!Object.isFrozen(CORE.LANDS), '国の並び（CORE.LANDS）は、前と同じ物のまま');
   assert.deepEqual([STATE.slotOf('stage', 'pf'), STATE.slotOf('oni', 'pf'), STATE.slotOf('ura', 'kj'), STATE.slotOf('zkami', 'dl'), STATE.slotOf('kami', 'pf')], [null, 'oni', 'ura', 'zkami', 'kami']);
 });
+// 国や遊び方を足す時に、この行だけを直す（閉じた組は、ほかの試験が表から作る）
+test('表: いま遊べる国', () => {
+  const now = Object.fromEntries(Object.entries(CORE.MODE_TABLE).map(([mode, { lands }]) => [mode, lands.join()])), ALL = 'pf,mul,dl,kj';
+  assert.deepEqual(now, {
+    stage: ALL,
+    ura: ALL,
+    oni: 'pf',
+    kami: 'pf',
+    zkami: 'pf',
+    lap2: ALL,
+    lapPlain: ALL,
+    lapOni: '',
+    lapKami: '',
+    lapZkami: ''
+  });
+});
 test('表: 「ふつう」のほかは、どの遊び方の どの国にも記録の置き場が1つだけある。鬼と神の森のほかは、別の鍵', () => {
   const pairs = STATE.TIER_EXTRAS.filter(row => row.shape === 'stages').flatMap(row => row.lands.map(land => `${row.mode || row.key} ${land}`)), first = [...CORE.LANDS.map(land => `ura ${land}`), 'oni pf'];
   const want = Object.keys(CORE.MODE_TABLE).filter(mode => mode !== 'stage').flatMap(mode => CORE.LANDS.map(land => `${mode} ${land}`));
@@ -240,8 +256,9 @@ test('置き場の入った記録: 壊れた中身は、その置き場だけを
     assert.deepEqual([r.fixed, r.state.tiers[key][lands[0]].stages[2], Object.keys(r.state.tiers[key]), only(r.state, others)], [[`tiers.${key}.${lands[0]}.2.stars`, `tiers.${key}.${lands[0]}.2.plays`], { stars: 0, clears: 1, plays: 0 }, lands, only(full, others)]);
   }
 });
-test('まだ遊べない: 鬼・神・絶対神の森のほか・裏の3つ・置き場の名前は、終わりも答えも断り、閉じていて、始められない（置き場に記録があっても）', () => {
-  const plain = runAll(fresh(), played()), closed = [...['oni', 'kami', 'zkami'].flatMap(mode => REST.map(land => [mode, land])), ...EMPTY.flatMap(mode => CORE.LANDS.map(land => [mode, land]))];
+test('まだ遊べない: 表の遊べる国に無い組の全部と、置き場の名前は、終わりも答えも断り、閉じていて、始められない（置き場に記録があっても）', () => {
+  const plain = runAll(fresh(), played()), closed = [...Object.keys(CORE.MODE_TABLE).flatMap(mode => CORE.LANDS.filter(land => !CORE.MODE_TABLE[mode].lands.includes(land)).map(land => [mode, land])), ...['oniRest', 'kamiRest'].flatMap(mode => CORE.LANDS.map(land => [mode, land]))];
+  assert.ok(closed.length > 8, '遊べない組が、表から取れている');   // 8 は、置き場の名前の分
   for (const s of [fresh(), plain, slotted(plain)]) for (const [mode, land] of closed) {
     const q = { land, d: 1 }, why = `${mode} ${land}`;
     for (const ev of [end({ mode, land }), end({ mode, land, cleared: false, stars: 0 }), { type: 'answer', eid: 's' + (++ids), mode, land, d: 1, solvedBy: 'first', q }, { type: 'answer', eid: 's' + (++ids), mode, land, d: 1, solvedBy: 'shown', q }]) {

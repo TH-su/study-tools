@@ -3,6 +3,9 @@
 // 「ふつうの遊び方が1つも変わっていない」は、足す前の版（before-hard.js が git から読む）と、同じ種で比べる。
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const Module = require('node:module');
+const path = require('node:path');
 const CORE = require('../adventure-core.js');
 const SPEED = require('../adventure-speed.js');
 const STATE = require('../adventure-state.js');
@@ -212,8 +215,9 @@ test('経験値は、いちばん上の相棒で 全部いっぱつ・キラ2問
   }
 });
 
+const shutLands = mode => CORE.LANDS.filter(land => !CORE.MODE_TABLE[mode].lands.includes(land));   // その遊び方を、まだ遊べない国
 test('始められない遊び方は断る・stageRule は null', () => {
-  for (const bad of [{ mode: 'oni', land: 'mul', stage: 1 }, { mode: 'oni', land: 'pf', stage: 9 }, { mode: 'oni', land: 'pf' }, { mode: 'ura', land: 'x', stage: 1 }, { mode: 'ura', land: 'pf', stage: 0 }, { mode: 'ura', land: 'pf', stage: '1' }, { mode: 'toString', land: 'pf', stage: 1 }]) {
+  for (const bad of [...[...shutLands('oni'), 'x'].map(land => ({ mode: 'oni', land, stage: 1 })), { mode: 'oni', land: 'pf', stage: 9 }, { mode: 'oni', land: 'pf' }, { mode: 'ura', land: 'x', stage: 1 }, { mode: 'ura', land: 'pf', stage: 0 }, { mode: 'ura', land: 'pf', stage: '1' }, { mode: 'toString', land: 'pf', stage: 1 }]) {
     assert.throws(() => CORE.startRun(bad), JSON.stringify(bad));
     assert.equal(CORE.stageRule(bad), null);
   }
@@ -226,6 +230,27 @@ test('始められない遊び方は断る・stageRule は null', () => {
   assert.deepEqual(CORE.stageRule({ mode: 'oni', land: 'pf', stage: 8 }), { total: 7, needFirst: null, maxShown: 0, ds: [12], boss: true, shields: null, lives: 1 });
   assert.deepEqual(CORE.stageRule({ mode: 'ura', land: 'pf', stage: 8, level: 10 }), { total: 10, needFirst: 9, maxShown: 1, ds: [10, 11, 12], boss: true, shields: 2, lives: null });
   assert.deepEqual(CORE.stageRule({ mode: 'stage', land: 'pf', stage: 2 }), { total: 10, needFirst: 5, maxShown: 3, ds: [2], boss: false, shields: null, lives: null });
+});
+
+// 国の行は2つの表（ONI_RULES 面の決まり ／ ONI_HANDS 作り方・段・ヒント）に分かれている。そろっている事と、片方を書き忘れた時に落ちずに断る事
+test('鬼の国の表: 遊べる国の全部で、8つの面の決まりと問題が出る。片方の表の行が欠けた国は、始められず、文つきで断る', () => {
+  const { lands } = CORE.MODE_TABLE.oni;
+  assert.ok(lands.length > 0);
+  for (const land of lands) for (const stage of STAGES) {
+    const rule = CORE.stageRule({ mode: 'oni', land, stage }), q = CORE.genOniQuestion(stage, CORE.makeRng(stage), { kotowaza: KOTOWAZA }, land);
+    assert.ok(rule && rule.total > 0 && rule.lives > 0 && rule.ds.length > 0, `${land} ${stage}`);
+    assert.deepEqual([q.land, rule.ds.includes(q.d)], [land, true], `${land} ${stage}`);
+  }
+  const file = path.join(__dirname, '..', 'adventure-core.js'), source = fs.readFileSync(file, 'utf8');
+  for (const table of ['ONI_RULES', 'ONI_HANDS']) {
+    const cut = source.replace(new RegExp(`(\\n  const ${table} = \\{\\n    )pf:`), '$1gone:'), m = new Module(file);
+    assert.notEqual(cut, source, `${table} の書き方が変わった`);
+    m.filename = file;
+    m.require = id => require(id.startsWith('.') ? path.join(__dirname, '..', id) : id);
+    m._compile(cut, file);
+    assert.equal(m.exports.stageRule({ mode: 'oni', land: 'pf', stage: 1 }), null, table);
+    assert.throws(() => m.exports.genOniQuestion(1, CORE.makeRng(1), {}), /鬼ハードに無いステージです: pf 1/, table);
+  }
 });
 
 /* ---------- いのち ---------- */
@@ -569,8 +594,8 @@ test('state: リベンジの印は、保存して読み直しても残る・知�
 
 test('state: 形の合わないハード・鬼の出来事は、何も変えない', () => {
   const s = deepFreeze(opened());
-  for (const ev of [end({ mode: 'oni', land: 'mul' }), end({ stage: 9 }), end({ stage: undefined }), end({ land: undefined }), end({ mode: 'oni', stage: 0 }), end({ mode: 'constructor' }),
-    answer({ mode: 'oni', land: 'mul', q: undefined }), answer({ d: 13 }), answer({ solvedBy: R, q: null }), vs({ rival: 8 }), vs({ shards: -1 }), vs({ mode: 'x' })]) {
+  for (const ev of [...[...shutLands('oni'), 'x'].flatMap(land => [end({ mode: 'oni', land }), answer({ mode: 'oni', land, q: undefined })]), end({ stage: 9 }), end({ stage: undefined }), end({ land: undefined }), end({ mode: 'oni', stage: 0 }), end({ mode: 'constructor' }),
+    answer({ d: 13 }), answer({ solvedBy: R, q: null }), vs({ rival: 8 }), vs({ shards: -1 }), vs({ mode: 'x' })]) {
     const r = apply(s, ev);
     assert.deepEqual([r.applied, r.rewards], [false, []], JSON.stringify(ev));
     assert.equal(r.state, s);

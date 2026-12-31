@@ -1001,7 +1001,7 @@
   // 開く条件を、画面の文のために渡す
   function openRule(tier) {
     const rule = own(OPEN_RULES, tier);
-    return rule ? { after: rule.after, at: rule.at, ...(rule.all ? { all: true } : {}) } : null;
+    return rule ? { after: rule.after, at: rule.at, ...(rule.all ? { all: true } : {}), ...(rule.upto ? { upto: rule.upto } : {}) } : null;
   }
   // どのステージまで開いているか（0 は閉じている）。記録に持たず、いつもここで決める
   function tierOpen(state, tier, land) {

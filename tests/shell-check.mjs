@@ -1121,8 +1121,8 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await openMap(p, 'mul');
     said.push(await switchTier(p.page, 'ura'));
     check('切り替え: 鍵を押した時の文は、どの国の話かまで言う', said.join() === '鬼ハードは ハードの ステージ2を クリアすると ひらくよ,ハードは 素因数の森の ステージ2を クリアすると ひらくよ,ハードは かけ算の峠の ステージ2を クリアすると ひらくよ', said);
-    const mul = await tierState(p.page);
-    check('切り替え: 森のほかの国は表の2つと裏', mul.list.map(x => x.mode).join() === 'stage,ura' && mul.other.locked, mul);
+    const mul = await tierState(p.page), here = Object.keys(CORE.MODE_TABLE).filter(mode => !CORE.MODE_TABLE[mode].lap && CORE.MODE_TABLE[mode].lands.includes('mul'));
+    check('切り替え: 森のほかの国は、その国で遊べる表の物だけと裏', mul.list.map(x => x.mode).join() === here.join() && mul.other.locked, mul);
     await p.page.evaluate(() => window.ADV_APP.go('home'));
     check('ホーム: 開いていない時は ハードの★を出さない', await p.page.locator('.adv-land-tiers').count() === 0);
     check('切り替え（閉）: エラー0', p.log.errors.length === 0, p.log.errors);
@@ -1151,8 +1151,10 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await p.page.keyboard.press('Escape');
     await reload(p);
     check('切り替え: 再読み込みで残る', await viewOf(p) === 'map' && await tierOf(p) === 'oni');
-    await openMap(p, 'mul');
-    check('切り替え: 鬼ハードの無い国では ふつう', await tierOf(p) === 'stage');
+    for (const land of CORE.LANDS.filter(l => !CORE.MODE_TABLE.oni.lands.includes(l))) {
+      await openMap(p, land);
+      check(`切り替え: 鬼ハードの無い国では ふつう ${land}`, await tierOf(p) === 'stage');
+    }
     await openMap(p, 'pf');
     check('切り替え: 森へ戻ると 鬼ハード', await tierOf(p) === 'oni');
     await p.page.evaluate(() => window.ADV_APP.go('map', { land: 'pf', trial: true }));

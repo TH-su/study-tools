@@ -152,14 +152,15 @@
   }
   const speedLines = ({ tiers, rivalsOpen }) => Object.entries(root.ADV_STATE.SPEED_TIERS).filter(([strength, { key }]) => tiers[key] && (strength === 'oni' || tiers[key].some(r => r.open || r.wins + r.losses))).map(([strength, { key }]) => h('p', {}, speedLine(strength, tiers[key].map((r, i) => ({ ...r, open: r.open && rivalsOpen[i] })))));
 
+  const landsOf = mode => root.ADV_CORE.MODE_TABLE[mode].lands;   // その遊び方を遊べる国。まとめ（summary().tiers）にも、この国の分だけがある
   // ハード・鬼ハード・裏・対戦の上の強さの記録。終えた回数は、届かなかった回も数える。裏は、遊んだ遊び方の、遊んだ国だけ
   function hardStats({ tiers, rivalsOpen }) {
     const row = (name, l, t) => [[name + ' ', h('span', { class: 'adv-chunk' }, landName(l))], ...(t.open || t.plays ? [`${t.plays}回`, `${t.cleared}/${root.ADV_CORE.RULES.STAGES}`, `${t.stars}/${t.starsMax}`] : ['—', '—', '—'])];
-    const lap = laps().flatMap(mode => LANDS.filter(l => tiers[mode][l].plays).map(l => ({ mode, l }))), played = laps().filter(mode => lap.some(x => x.mode === mode)), names = played.length ? ['ハード・鬼ハード', ...played.map(mode => A.tiers[mode])].join('・') : 'ハードと鬼ハード';
+    const lap = laps().flatMap(mode => landsOf(mode).filter(l => tiers[mode][l].plays).map(l => ({ mode, l }))), played = laps().filter(mode => lap.some(x => x.mode === mode)), names = played.length ? ['ハード・鬼ハード', ...played.map(mode => A.tiers[mode])].join('・') : 'ハードと鬼ハード';
     return h('section', {},
       h('h2', {}, `${names}の記録`),
       table(`${names}の、終えた回数・クリアしたステージ・★`, ['遊び方', '終えた回数', 'クリア', '★'],
-        [...LANDS.map(l => row('ハード', l, tiers.ura[l])), ...root.ADV_CORE.MODE_TABLE.oni.lands.map(l => row('鬼ハード', l, tiers.oni[l])), row('神ハード', 'pf', tiers.kami.pf), row('絶対神ハード', 'pf', tiers.zkami.pf), ...lap.map(({ mode, l }) => row(A.tiers[mode], l, tiers[mode][l]))], 'adv-tbl--hard'),
+        [...LANDS.map(l => row('ハード', l, tiers.ura[l])), ...landsOf('oni').map(l => row('鬼ハード', l, tiers.oni[l])), row('神ハード', 'pf', tiers.kami.pf), row('絶対神ハード', 'pf', tiers.zkami.pf), ...lap.map(({ mode, l }) => row(A.tiers[mode], l, tiers[mode][l]))], 'adv-tbl--hard'),
       h('p', { class: 'adv-note' }, '「—」は、まだ開いていない遊び方です。'),
       speedLines({ tiers, rivalsOpen }));
   }
@@ -181,11 +182,12 @@
     const others = LANDS.filter(l => l !== 'pf').map(landName).join('・'), firstRule = rule('lap2', 'mul', 1), more = firstRule.total - rule('ura', 'mul', 1).total;
     const allFrom = Array.from({ length: last }, (_, i) => i + 1).find(stage => (r => r.needFirst === r.total)(rule('lap2', 'mul', stage)));
     const wideIn = (mode, base) => Array.from({ length: last - 1 }, (_, i) => i + 1).filter(stage => root.ADV_CORE.lapWidth(base, stage, rule(mode, 'pf', stage).ds[0]).wide), wide = wideIn('lap2', 'ura');   // 森の、裏だけ数の幅が広い面（ボスも広い）
-    const livesOf = mode => [...new Set(Array.from({ length: last }, (_, i) => rule(mode, 'pf', i + 1).lives))].join('・'), lives = livesOf('oni');
+    const livesOf = mode => [...new Set(landsOf(mode).flatMap(l => Array.from({ length: last }, (_, i) => rule(mode, l, i + 1).lives)))].join('・'), lives = livesOf('oni');
+    const onlyIn = mode => (landsOf(mode).length === LANDS.length ? '4つの国で遊べ' : `${landsOf(mode).map(landName).join('・')}だけで`);
     return [
       h('p', {}, `慣れた子のための、任意の遊び方です。「ハード」は、その国のステージ${URA_OPEN_AT - 1}をクリアすると開きます。問題が難しくなり、クリアに要る「いっぱつ」も増え、ステージでは解き方を見るとクリアになりません。`),
       h('p', {}, `要る「いっぱつ」は、${LANDS.map(l => `${landName(l)}が${need(rule('ura', l, 1))}`).join('、')}です。ボスは、どの国も${need(rule('ura', 'pf', last))}です。`),
-      h('p', {}, `「鬼ハード」は${landName('pf')}だけで、ハードのステージ${ONI_OPEN_AT}をクリアすると開きます。全部の問題を解ききるとクリアです。1回まちがえるごとに「いのち」（ステージの番号が進むほど少なく、${lives}こ）が1つ減り、無くなると終わります。なかなかクリアできない難しさにしてあります。`),
+      h('p', {}, `「鬼ハード」は${onlyIn('oni')}、ハードのステージ${ONI_OPEN_AT}をクリアすると開きます。全部の問題を解ききるとクリアです。1回まちがえるごとに「いのち」（ステージの番号が進むほど少なく、${lives}こ）が1つ減り、無くなると終わります。なかなかクリアできない難しさにしてあります。`),
       root.ADV_KAMI ? h('p', {}, `「神ハード」も${landName('pf')}だけで、鬼ハードのステージ${KAMI_OPEN_AT}をクリアすると開きます。素数の札を置いて、条件に合う数を「つくる」遊び方で、最小公倍数・最大公約数・平方数・約数の個数などの考え方を使います。考え方は、始める前に「ひでんの書」で読めます。いのち（${livesOf('kami')}こ）とクリアの決まりは、鬼ハードと同じです。`) : null,
       root.ADV_KAMI ? h('p', {}, `「絶対神ハード」は、神ハードのステージ${ZKAMI_OPEN_AT}をクリアすると開く、その上の段です。問題の種類は神ハードと同じですが、つくった数が「できた！」を押すまで見えないので、暗算で確かめる必要があります。二乗の差のヒントと「おしい」の知らせはなく、「ひでんの書」は始める前にだけ読めます。いのちは${livesOf('zkami')}こです。クリアできなくて当たり前の難しさにしてあります。`) : null,
       h('p', {}, `「${LAP_NAME}」は、4つの国をもう1周する遊び方で、その国のハードのボスをクリアすると開きます。開いたら、${last}つのステージを全部選べます。前から裏を遊んでいた国では、今まで開いていたステージは、そのまま遊べます。${landName('pf')}では、割った後の数を画面に出さないので、暗算して覚えておく必要があります（ステージ${firstBind('nolist')}からは、選んだ素数も見えません）。最後に残った素数は、押しても割れません。「素数だ！」で答えます。ステージ${wide.join('・')}とボスは、ハードより大きい数も出ます。ほかのステージは、ハードと同じ大きさです。`),
@@ -919,9 +921,9 @@
             met || isNext ? h('span', { class: 'adv-note' }, rt(p.text)) : null));
       })));
   }
-  // 裏の歩み。遊び方ごとに、4つの国の合計（1回も遊んでいない裏は出さない）
+  // 裏の歩み。遊び方ごとに、遊べる国の合計（1回も遊んでいない裏は出さない）
   function lapList(tiers, mode) {
-    const rows = LANDS.map(land => tiers[mode][land]), sum = key => rows.reduce((n, r) => n + r[key], 0);
+    const rows = landsOf(mode).map(land => tiers[mode][land]), sum = key => rows.reduce((n, r) => n + r[key], 0);
     return !sum('plays') ? null : h('section', { class: 'adv-walk' },
       h('h2', {}, rt(A.tiers[mode]), h('span', {}, `${sum('cleared')}/${rows.length * root.ADV_CORE.RULES.STAGES}`)),
       h('p', {}, 'あつめた ', art(root.ADV_ART.star(true, 'ほし'), 'adv-inline'), ` ${sum('stars')}/${sum('starsMax')}`));
