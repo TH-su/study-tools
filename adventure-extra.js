@@ -170,7 +170,7 @@
     return [
       h('p', {}, `「${PLAIN_NAME}」は、ふつうのステージをもう1周する遊び方で、その国のハードのボスをクリアすると、${LAP_NAME}と一緒に開きます。開いたら、${last}つのステージを全部選べます。画面に出さない物・最後の素数の答え方・1問に1回だけの面は、${LAP_NAME}と同じです。まちがえてもヒントは出ず、続けてまちがえてもやさしくなりません。ふつうより難しく、${LAP_NAME}よりはやさしくしてあります。`),
       h('p', {}, `${landName('pf')}では、使う素数はふつうと同じで、${wide.length === last - 1 ? 'どのステージも' : `ステージ${wide.join('・')}とボスは`}ふつうより大きい数が出ます。${others}では、ふつうより2つ上のステージの大きさの問題が出ます（ステージ${firstBind('once')}とボスは、ふつうのいちばん難しい問題）。ステージ${same - 1}までは、ふつうより問題が${more}問多く出ます。`),
-      h('p', {}, `まちがえてよいのは、${landName('pf')}が${spare(at('pf', 1))}問（ボスは${spare(at('pf', last))}問）、${others}がステージ${same - 1}まで${spare(first)}問、ステージ${same}から${spare(at('mul', same))}問までです。苦手なところ・リベンジ・図鑑・札に入らないのは、${LAP_NAME}と同じです。`)];
+      h('p', {}, `いっぱつで解けなくてもよいのは、${landName('pf')}が${spare(at('pf', 1))}問（ボスは${spare(at('pf', last))}問）、${others}がステージ${same - 1}まで${spare(first)}問、ステージ${same}から${spare(at('mul', same))}問までです。そのうち、解き方を見てよいのは、ステージ${firstBind('once') - 1}までは${at('pf', 1).maxShown}問だけです。苦手なところ・リベンジ・図鑑・札に入らないのは、${LAP_NAME}と同じです。`)];
   }
   function hardRules() {
     const { stageRule, RULES } = root.ADV_CORE, { URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ZKAMI_OPEN_AT } = root.ADV_STATE;

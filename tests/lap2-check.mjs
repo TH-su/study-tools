@@ -808,7 +808,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     check(`${at}: 記録の行`, rows.filter(x => x.includes('裏')).join() === `${name} 分配の塔 2回 2/8 4/24`, rows);
     check(`${at}: 記録の題`, await p.page.getByRole('heading', { name: `ハード・鬼ハード・${name}の記録`, exact: true }).isVisible());
     check(`${at}: 決まりの段落は、どちらの裏もある`, [NAME, PLAIN_NAME].every(x => text.includes(`「${x}」は、`)) && !/undefined|NaN|null/.test(text));
-    check(`${at}: 裏（ふつう）の開く条件・ふつうとの違い・まちがえてよい数・成績に入らない事`, ['その国のハードのボスをクリアすると、裏（ハード）と一緒に開きます', 'どのステージもふつうより大きい数が出ます', 'ふつうより2つ上のステージの大きさの問題が出ます（ステージ7とボスは、ふつうのいちばん難しい問題）', 'ステージ3までは、ふつうより問題が2問多く出ます', 'まちがえてよいのは、素因数の森が3問（ボスは2問）、かけ算の峠・分配の塔・ことわざの里がステージ3まで2問、ステージ4から1問までです', '苦手なところ・リベンジ・図鑑・札に入らないのは、裏（ハード）と同じです'].every(x => text.includes(x)), text.slice(text.indexOf(`「${PLAIN_NAME}」は`), text.indexOf(`「${PLAIN_NAME}」は`) + 600));
+    check(`${at}: 裏（ふつう）の開く条件・ふつうとの違い・まちがえてよい数・成績に入らない事`, ['その国のハードのボスをクリアすると、裏（ハード）と一緒に開きます', 'どのステージもふつうより大きい数が出ます', 'ふつうより2つ上のステージの大きさの問題が出ます（ステージ7とボスは、ふつうのいちばん難しい問題）', 'ステージ3までは、ふつうより問題が2問多く出ます', 'いっぱつで解けなくてもよいのは、素因数の森が3問（ボスは2問）、かけ算の峠・分配の塔・ことわざの里がステージ3まで2問、ステージ4から1問までです。そのうち、解き方を見てよいのは、ステージ6までは1問だけです', '苦手なところ・リベンジ・図鑑・札に入らないのは、裏（ハード）と同じです'].every(x => text.includes(x)), text.slice(text.indexOf(`「${PLAIN_NAME}」は`), text.indexOf(`「${PLAIN_NAME}」は`) + 600));
     await checkPage(p, at);
     await p.page.evaluate(() => window.ADV_APP.go('zukan'));
     await p.page.locator('#adv-tab-walk').click();

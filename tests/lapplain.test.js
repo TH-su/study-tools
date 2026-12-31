@@ -61,8 +61,8 @@ test('決まり: 2問続けて落としても やさしくならない。ヒン�
     assert.deepEqual(CORE.runSummary(run).items, { primes: {}, kiraPrimes: [], cards: [], missed: [] });
   }
 });
-test('森: 使えるキーは ふつうの同じ面と同じ。同じ素数を2回以上使う数だけが、面ごとの幅の中で出る。種類は問題数の10倍以上で、1回の中で同じ数は出ない', () => {
-  const caps = [3500, 1000, 1000, 2000, 3500, 5000, 10000, 10000];
+test('森: 使えるキーは ふつうの同じ面と同じ。同じ素数を2回以上使う数だけが、面ごとの幅の中で出る。種類は問題数の10倍以上（1面だけ5倍以上。使う素数が 2・3・5 だけで、10倍にすると2面より手数が多くなるため）で、1回の中で同じ数は出ない', () => {
+  const caps = [1500, 1000, 1000, 2000, 3500, 5000, 10000, 10000];
   for (const stage of STAGES) {
     const rng = CORE.makeRng(stage), seen = new Set(), { total } = rule('pf', stage);
     for (let i = 0; i < 600; i++) {
@@ -77,8 +77,17 @@ test('森: 使えるキーは ふつうの同じ面と同じ。同じ素数を2�
       }
       assert.equal(new Set(run.results.map(r => r.q.n)).size, total);
     }
-    assert.ok(seen.size >= total * 10, `${stage}面 ${seen.size}種類`);
+    assert.ok(seen.size >= total * (stage === 1 ? 5 : 10), `${stage}面 ${seen.size}種類`);
   }
+});
+test('森: 1面は、2面より手数が多くも、数が大きくもない（素数の個数の平均と、数の中央値）。素数の個数は、裏（ハード）の1面のいちばん多い個数を超えない', () => {
+  const draw = (mode, stage) => { const rng = CORE.makeRng(11), run = CORE.startRun({ mode, land: 'pf', stage }); return Array.from({ length: 800 }, () => CORE.runNextQuestion(run, rng, CTX).q); };
+  const sizes = list => list.map(q => q.factors.length), mean = list => sizes(list).reduce((a, b) => a + b, 0) / list.length, middle = list => list.map(q => q.n).sort((a, b) => a - b)[list.length / 2];
+  const first = draw(MODE, 1), second = draw(MODE, 2);
+  assert.ok(mean(first) <= mean(second), `個数の平均 ${mean(first)}・${mean(second)}`);
+  assert.ok(middle(first) <= middle(second), `数の中央値 ${middle(first)}・${middle(second)}`);
+  assert.ok(Math.max(...sizes(first)) <= CORE.lap2Width(1, 1).count[1]);
+  assert.ok(CORE.lapWidth('stage', 1, 1).count[1] <= CORE.lap2Width(1, 1).count[1]);
 });
 test('森: 裏（ハード）の数の幅（lap2Width）は、元の遊び方を渡せる口（lapWidth）を出しても、全部の面と段で前の版と同じ', { skip }, () => {
   for (const stage of STAGES) for (let d = 1; d <= CORE.RULES.D_MAX; d++) {
@@ -194,14 +203,15 @@ test('公開中の版: 裏（ふつう）の記録を読んで、遊んで送り
 });
 
 /* ---------- 難しさの線 ---------- */
+// 率の表は `hard-rates.mjs plain` が2000回で出す。ここは線の固定だけなので、面・国・手は全部のまま、回数を少なくする
 test('難しさ: 4つの国の全部の面で、裏（ハード）≦ 裏（ふつう）＜ ふつう（クリア率）。全部いっぱつの遊び手は必ずクリアできる', async t => {
   const { forestRate, landRate } = await import('./hard-rates.mjs'), pct = v => `${(v * 100).toFixed(1)}%`;
   const line = (where, base, mine, hard) => { t.diagnostic(`${where}: ふつう ${pct(base)}・裏（ふつう） ${pct(mine)}・裏（ハード） ${pct(hard)}`); assert.ok(hard <= mine && mine < base, where); };
   for (const stage of STAGES) {
-    for (const who of ['じょうず', 'ふつう']) line(`森 ${stage}面 ${who}`, forestRate('stage', stage, who, 400), forestRate(MODE, stage, who, 400, 'stage'), forestRate('lap2', stage, who, 400, 'ura'));
+    for (const who of ['じょうず', 'ふつう']) line(`森 ${stage}面 ${who}`, forestRate('stage', stage, who, 150), forestRate(MODE, stage, who, 150, 'stage'), forestRate('lap2', stage, who, 150, 'ura'));
     assert.equal(forestRate(MODE, stage, '完ぺき', 60, 'stage'), 1);
     for (const land of REST) {
-      line(`${land} ${stage}面`, landRate('stage', land, stage, 0.85, 'stage', 500), landRate(MODE, land, stage, 0.85, 'stage', 500), landRate('lap2', land, stage, 0.85, 'ura', 500));
+      line(`${land} ${stage}面`, landRate('stage', land, stage, 0.85, 'stage', 200), landRate(MODE, land, stage, 0.85, 'stage', 200), landRate('lap2', land, stage, 0.85, 'ura', 200));
       assert.equal(landRate(MODE, land, stage, 1, 'stage', 60), 1);
     }
   }
@@ -209,7 +219,7 @@ test('難しさ: 4つの国の全部の面で、裏（ハード）≦ 裏（ふ�
 test('森: 残りを計算しない解き手は、どの面もクリアできない（連打・決まった押し方の11手。線は裏（ハード）と同じ）。連打の得も無い', async () => {
   const { mashRate, guessRate, MASH_HANDS, GUESS_HANDS, mashLine } = await import('./hard-rates.mjs'), over = [];
   for (const stage of STAGES) {
-    const mash = MASH_HANDS.map(([way, gap]) => mashRate(stage, way, gap, 1000, MODE)), rates = [...mash, ...GUESS_HANDS.map(([way]) => guessRate(stage, way, 1000, MODE))];
+    const mash = MASH_HANDS.map(([way, gap]) => mashRate(stage, way, gap, 400, MODE)), rates = [...mash, ...GUESS_HANDS.map(([way]) => guessRate(stage, way, 400, MODE))];
     assert.ok(mash[2] <= mash[3], `${stage}面 連打の得`);
     rates.forEach((v, i) => { if (v >= mashLine(stage)) over.push(`${stage}面 ${i + 1}番目の手 ${v}`); });
   }

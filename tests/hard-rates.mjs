@@ -342,7 +342,8 @@ function lands() {
 }
 
 /* ---------- 裏（ふつう） ---------- */
-// 線: 裏（ハード）≦ 裏（ふつう）＜ ふつう（じょうず・ふつうの遊び手）。残りを計算しない手は、裏（ハード）と同じ線。出る数の種類は、問題数の10倍以上
+// 線: 裏（ハード）≦ 裏（ふつう）＜ ふつう（じょうず・ふつうの遊び手）。残りを計算しない手は、裏（ハード）と同じ線。出る数の種類は、問題数の10倍以上（1面だけ5倍以上。使う素数が 2・3・5 だけなので、10倍にすると2面より手数の多い問題になる）
+export const kindsLine = stage => (stage === 1 ? 5 : 10);
 const PLAIN = 'lapPlain';
 // その面で出る数の種類（出してみて数える。種類の多い面は、出しきれない分だけ少なく出る）
 export function numberKinds(mode, stage, count = 20000) {
@@ -355,7 +356,7 @@ function plain() {
   const names = ['じょうず', 'ふつう'], threes = [['stage', 'ふつう', 'stage'], [PLAIN, '裏（ふつう）', 'stage'], ['lap2', '裏（ハード）', 'ura']];
   table(`裏（ふつう）の森のクリア率（1ます ${RUNS}回）`, ['ステージ', '出る数の種類', ...names.flatMap(name => threes.map(([, label]) => `${label}・${name}`)), '裏（ふつう）・完ぺき'], STAGES.map(stage => {
     const kinds = numberKinds(PLAIN, stage), { total } = CORE.stageRule({ mode: PLAIN, land: 'pf', stage }), perfect = forestRate(PLAIN, stage, '完ぺき', RUNS, 'stage');
-    return [stageName(stage), String(kinds) + check(kinds >= total * 10, `森 ${stageName(stage)} 出る数 ${kinds}種類`), ...names.flatMap(name => {
+    return [stageName(stage), String(kinds) + check(kinds >= total * kindsLine(stage), `森 ${stageName(stage)} 出る数 ${kinds}種類`), ...names.flatMap(name => {
       const [base, v, lap] = threes.map(([mode, , seedAs]) => forestRate(mode, stage, name, RUNS, seedAs)), where = `森 ${PLAIN} ${stageName(stage)} ${name}`;
       return [pct(base), pct(v) + check(between(v, base, lap, where), `${where}: ふつう ${pct(base)}・裏（ふつう） ${pct(v)}・裏（ハード） ${pct(lap)}`), pct(lap)];
     }), pct(perfect) + check(perfect === 1, `森 ${PLAIN} ${stageName(stage)} 完ぺき ${pct(perfect)}`)];
