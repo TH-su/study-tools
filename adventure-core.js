@@ -261,7 +261,16 @@
       { questions: 7, lives: 1, ds: [12], lap: [13] }
     ],
     // 分配の塔（dl）
-    dl: null,
+    dl: [null,
+      { questions: 7, lives: 3, ds: [9, 10, 11], lap: [11, 12] },
+      { questions: 7, lives: 3, ds: [10, 11, 12], lap: [11, 12, 13] },
+      { questions: 7, lives: 3, ds: [11, 12], lap: [12, 13] },
+      { questions: 6, lives: 2, ds: [10, 11, 12], lap: [11, 12, 13] },
+      { questions: 6, lives: 2, ds: [11, 12], lap: [12, 13] },
+      { questions: 6, lives: 2, ds: [11, 12, 13], lap: [13] },
+      { questions: 5, lives: 1, ds: [11, 12], lap: [12, 13] },
+      { questions: 7, lives: 1, ds: [12, 13], lap: [13] }
+    ],
     // ことわざの里（kj）
     kj: null
   };
@@ -485,7 +494,8 @@
   const genMul = (d, rng) => makeMul(d, NUMBER_RULES.mul[d], rng);
   // 峠・分配の鬼の、いちばん上の段の上（段13）の数の範囲。問題の d は いちばん上の段のまま（形・経験値・残す形が、今までと同じになる）
   const MUL_DL_OVER = {
-    mul: { a: [301, 999], b: [301, 999] }   // 3けた×3けた の、大きい方
+    mul: { a: [301, 999], b: [301, 999] },   // 3けた×3けた の、大きい方
+    dl: { a: [52, 99], b: [21, 49] }         // ax+ab＝a(x+□) の、ab が4けた
   };
   // 面の行（ONI_RULES）から段を1つ引く（裏は lap の段）。返すのは [問題の d, 数の範囲の行]
   function mulDlLevel(land, stage, rng, mode) {
@@ -592,12 +602,15 @@
   ];
   const numbersIn = prompt => prompt.match(/[0-9]+/g).map(Number);
   // 段2から上は、答えの数が式の中にそのまま書いてある問題を出さない（段1だけは、形を覚えるために写す）
-  function genDl(d, rng) {
+  // rule は数の範囲の行（NUMBER_RULES.dl の同じ段の行と同じ形）
+  function makeDl(d, rule, rng) {
     for (;;) {
-      const [prompt, answer, explain, hint] = DL_MAKERS[d](rng, NUMBER_RULES.dl[d]);
+      const [prompt, answer, explain, hint] = DL_MAKERS[d](rng, rule);
       if (d === 1 || !numbersIn(prompt).includes(answer)) return { land: 'dl', d, prompt, answer, explain, hint };
     }
   }
+  const genDl = (d, rng) => makeDl(d, NUMBER_RULES.dl[d], rng);
+  const genOniDl = (stage, rng, ctx, mode) => makeDl(...mulDlLevel('dl', stage, rng, mode), rng);
   // 答えを出す計算の重さ。かけ算・わり算は、けた数どうしの積（後ろの0は数えない）。たし算・ひき算は、1けたにつき 0.1（ひく時は1けた分たす）
   const plainDigits = n => String(n).replace(/0+$/, '').length;
   const times = (a, b) => plainDigits(a) * plainDigits(b);
@@ -761,7 +774,7 @@
     // かけ算の峠（mul）
     mul: { make: genOniMul, ds: mulDlDs('mul') },
     // 分配の塔（dl）
-    dl: null,
+    dl: { make: genOniDl, ds: mulDlDs('dl') },
     // ことわざの里（kj）
     kj: null
   };
@@ -922,7 +935,7 @@
       // かけ算の峠（mul）の鬼
       mul: true,
       // 分配の塔（dl）の鬼
-      dl: false,
+      dl: true,
       // ことわざの里（kj）の鬼
       kj: false
     }), { lives: true, zukan: true }),
@@ -935,7 +948,7 @@
       // かけ算の峠（mul）の裏の鬼
       mul: true,
       // 分配の塔（dl）の裏の鬼
-      dl: false,
+      dl: true,
       // ことわざの里（kj）の裏の鬼
       kj: false
     }), { lives: true }),
@@ -995,7 +1008,7 @@
     // かけ算の峠（mul）
     mul: [null, ...Array(8).fill({ nohint: true })],
     // 分配の塔（dl）
-    dl: null,
+    dl: [null, ...Array(8).fill({ nohint: true })],
     // ことわざの里（kj）
     kj: null
   };

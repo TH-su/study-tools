@@ -1,5 +1,5 @@
 'use strict';
-// かけ算の峠（mul）の 鬼ハードと 裏（鬼ハード）の試験。前の版と問題の列が同じ事・決まりの表・出る問題の段・開く条件と知らせ・記録・でたらめの手。
+// かけ算の峠（mul）・分配の塔（dl）の 鬼ハードと 裏（鬼ハード）の試験。前の版と問題の列が同じ事・決まりの表・出る問題の段・開く条件と知らせ・記録・でたらめの手。
 // これを足す前の版（main の 9b9ea95）は before-oni-lands.js が git から読む。どの国も同じ決まり（開く面の全部の組・公開中の版との同期など）は laponi.test.js が、画面の流れは overlay-check.mjs が見る。
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -18,6 +18,16 @@ const LANDS = {
     form: /^[0-9]+×[0-9]+＝□$/, answer: ([a, b]) => a * b, most: 999999,
     fits: { 9: [[101, 999], [2, 9]], 10: [[101, 299], [11, 39]], 11: [[101, 999], [11, 99]], 12: [[101, 299], [101, 299]], 13: [[301, 999], [301, 999]] },
     level: q => (q.d < 12 ? q.d : numbers(q)[0] > 299 ? OVER : 12), check: (q, level) => numbers(q).every((n, i) => isIn(n, LANDS.mul.fits[level][i]))
+  },
+  // 分配の fits は、式に出てくる順の数の範囲（12・13 の2つ目は、ax＋N の N。答えの範囲は check で見る）
+  dl: {
+    oni: [[9, 10, 11], [10, 11, 12], [11, 12], [10, 11, 12], [11, 12], [11, 12, 13], [11, 12], [12, 13]],
+    lap: [[11, 12], [11, 12, 13], [12, 13], [11, 12, 13], [12, 13], [13], [12, 13], [13]],
+    form: /^([0-9]+\(x＋[0-9]+\)＝[0-9]+x＋□|[0-9]+\(x＋[0-9]+\)＋[0-9]+\(x＋[0-9]+\)＝[0-9]+x＋□|[0-9]+\([0-9]+x＋[0-9]+\)＝[0-9]+x＋□|([0-9]+)x＋[0-9]+＝\2\(x＋□\))$/, most: 9999,
+    answer: ([a, b, c, e], { d }) => ({ 9: a * b, 10: a * b + c * e, 11: a * c, 12: b / a })[d],
+    fits: { 9: [[12, 19], [7, 19]], 10: [[12, 19], [4, 12], [2, 9], [2, 9]], 11: [[13, 19], [2, 9], [12, 29]], 12: [[12, 24], [144, 936]], 13: [[52, 99], [1000, 9999]] },
+    level: q => (q.d < 12 ? q.d : numbers(q)[0] > 24 ? OVER : 12),
+    check: (q, level) => LANDS.dl.fits[level].every((range, i) => isIn(numbers(q)[i], range)) && (level !== OVER || isIn(q.answer, [21, 49])) && (level !== 12 || isIn(q.answer, [12, 39]))
   }
 };
 const NAMES = Object.keys(LANDS);
@@ -125,5 +135,15 @@ test('記録: 終わりは鬼・裏（鬼）の所だけに残り、ちから・
     for (const k of ['stats', 'rating', 'review', 'primes', 'marks', 'cards', 'lands']) assert.deepEqual(next[k], s[k], `${mode} ${land} ${k}`);
     const read = STATE.validateState(JSON.parse(JSON.stringify(next)), D);
     assert.deepEqual([read.fixed, JSON.stringify(read.state)], [[], JSON.stringify(next)]);
+  }
+});
+
+/* ---------- 難しさの線 ---------- */
+// 率の表は `hard-rates.mjs oniLands` が多い回数で出す。ここは線の固定だけなので、回数を少なくする
+test('難しさ: 完ぺきの遊び手は必ずクリアでき、でたらめに打つ手では ほとんどクリアできない', async () => {
+  const { calcRate, slipHand, wildHands, mashLine } = await import('./hard-rates.mjs');
+  for (const land of NAMES) for (const stage of STAGES) for (const mode of ['oni', 'lapOni']) {
+    assert.equal(calcRate(mode, land, stage, slipHand(0), 50), 1, `${mode} ${land} ${stage}面`);
+    for (const [label, hand] of wildHands(land)) { const v = calcRate(mode, land, stage, hand, 500); assert.ok(v < mashLine(stage), `${mode} ${land} ${stage}面 ${label} ${v}`); }
   }
 });

@@ -1373,8 +1373,8 @@
     pf: (stage, tier) => `れい  ${Math.max(...Array.from({ length: 12 }, (_, i) => CORE.genOniQuestion(stage, CORE.makeRng(100 * stage + i), { recent: [] }, 'pf', tier).n))}。${NO_HINT_ART}`,
     // かけ算の峠（mul）
     mul: (stage, tier) => mulDlLine('mul', stage, tier, q => q.answer),
-    // 分配の塔（dl）
-    dl: null,
+    // 分配の塔（dl）。答えの大きさと難しさが逆なので、計算の重さで選ぶ
+    dl: (stage, tier) => mulDlLine('dl', stage, tier, CORE.dlWeight),
     // ことわざの里（kj）
     kj: null
   };

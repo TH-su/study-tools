@@ -1,6 +1,6 @@
 // ハード・鬼ハード・裏モードと、素数スピードの「鬼」が、どのくらい難しいかの表を出す道具（試験ではない）。
 //   node tests/hard-rates.mjs            全部
-//   node tests/hard-rates.mjs forest     森だけ（ほかに lands 峠・分配・里 ／ plain 裏（ふつう）の4つの国 ／ lapOni 裏（鬼ハード） ／ speed 素数スピード）
+//   node tests/hard-rates.mjs forest     森だけ（ほかに lands 峠・分配・里 ／ plain 裏（ふつう）の4つの国 ／ lapOni 裏（鬼ハード） ／ oniLands 峠・分配の鬼ハードと その裏 ／ speed 素数スピード）
 // 模擬の遊び手に、core・speed の本物の口で遊ばせて数える。種を決めてあるので、何度回しても同じ表になる。
 // 遊び手の率は仮置き（材料は公開の素数当てゲームの実測で、大人も含む）。実機の手ざわりは、この表では分からない。
 // 満たす線を1つでも外れたら、その行を ✖ で出して終了コード 1。hard.test.js も、ここの数え方を借りる
@@ -477,6 +477,97 @@ function lapOni() {
   }));
 }
 
+/* ---------- 峠・分配の鬼ハードと、その裏 ---------- */
+// 線:
+//   じょうずの遊び手は、面が進むほどクリア率が下がる（鬼も裏も）。完ぺきは 100%
+//   じょうず・ふつうの遊び手は、同じ面で 裏（鬼）＜ 鬼。1問の手数の平均も、裏（鬼）の方が少なくない
+//   でたらめに打つ手は mashLine（1〜6面 5% 未満・7面から 2% 未満）
+// 遊び手は、計算の1手ごとに率 slip でまちがえる（森の遊び手の slip と同じ値。仮置き）。ヒントで直る分は数えない
+//   1問の手数: かけ算は、けたどうしの かけ算（くり上がる物は 1.5手・×1 は 0.5手・×0 は 0手）と、段を足す分（1段につき 答えのけた数÷10）。分配は core の dlWeight
+export const CALC_SLIP = { 完ぺき: 0, じょうず: PLAYERS.じょうず.slip, ふつう: PLAYERS.ふつう.slip };
+const digitsOf = n => [...String(n)].map(Number);
+const pairSteps = (x, y) => (x * y === 0 ? 0 : x === 1 || y === 1 ? 0.5 : x * y < 10 ? 1 : 1.5);
+export function mulSteps(q) {
+  const [a, b] = q.prompt.match(/[0-9]+/g).map(Number), [da, db] = [a, b].map(digitsOf), rows = Math.min(da.filter(Boolean).length, db.filter(Boolean).length);
+  return da.reduce((sum, x) => sum + db.reduce((s, y) => s + pairSteps(x, y), 0), 0) + (rows - 1) * String(a * b).length / 10;
+}
+export const calcSteps = q => (q.land === 'mul' ? mulSteps(q) : CORE.dlWeight(q));
+// 数を打つ国の1回。hand(q, rng, 何回目か) は打つ文字。いのちが残る間、合うまで答える（画面と同じに、まちがいを run.play.mistakes に数える）
+function playCalc(mode, land, stage, hand, rng) {
+  let run = CORE.startRun({ mode, land, stage });
+  while (!CORE.runSummary(run).done) {
+    run = CORE.runNextQuestion(run, rng, {});
+    for (let tries = 0; CORE.missesLeft(run) > 0 && !CORE.checkNumber(run.q, hand(run.q, rng, tries)).ok; tries++) run = { ...run, play: { ...run.play, mistakes: run.play.mistakes + 1 } };
+    run = CORE.runAnswer(run, { solvedBy: CORE.solvedByOf(run) });
+  }
+  return CORE.runSummary(run);
+}
+export function calcRate(mode, land, stage, hand, runs, seed = 0) {
+  const rng = CORE.makeRng(stage * 1000 + land.charCodeAt(0) * 7 + mode.length * 31 + seed);
+  let cleared = 0;
+  for (let i = 0; i < runs; i++) if (playCalc(mode, land, stage, hand, rng).cleared) cleared++;
+  return cleared / runs;
+}
+const wrongOf = q => String(q.answer + 1);
+// 1手ごとに slip でまちがえる遊び手
+export const slipHand = slip => (q, rng) => (rng() < (1 - slip) ** calcSteps(q) ? String(q.answer) : wrongOf(q));
+// でたらめに打つ手。どの手も、答えのけた数だけは合わせる
+const sameLength = (q, rng) => { const n = String(q.answer).length, low = n === 1 ? 0 : 10 ** (n - 1); return low + Math.floor(rng() * (10 ** n - low)); };
+export const WILD_HANDS = [
+  ['けた数だけ合わせて でたらめ', (q, rng) => String(sameLength(q, rng))],
+  ['けた数と 一の位を合わせて でたらめ', (q, rng) => { const v = sameLength(q, rng); return String(v - v % 10 + q.answer % 10); }]
+];
+// 分配だけの、3つ目の手。「ax＋N＝a(x＋□)」では、12〜49（10の倍数を除く。鬼と裏で出る答えの範囲）のうち、a にかけると一の位が N と合う数から選ぶ。ほかの形は、けた数と一の位の手と同じ
+const DIVIDE_FORM = /^([0-9]+)x＋([0-9]+)＝\1\(x＋□\)$/, ANSWERS = Array.from({ length: 38 }, (_, i) => i + 12).filter(b => b % 10 !== 0);
+function rangeHand(q, rng, tries) {
+  const m = DIVIDE_FORM.exec(q.prompt);
+  return m ? String(pickOne(ANSWERS.filter(b => (m[1] * b) % 10 === m[2] % 10), rng)) : WILD_HANDS[1][1](q, rng, tries);
+}
+export const wildHands = land => (land === 'dl' ? [...WILD_HANDS, ['答えの範囲（12〜49）と 一の位を合わせて でたらめ', rangeHand]] : WILD_HANDS);
+// 問題が出た直後に打った1字目が捨てられ、気づかずに「こたえる」を押す遊び手（1問につき率 drop で起きる。1回目の答えだけ）。答えの頭の1字が欠ける
+export const dropHand = (slip, drop) => (q, rng, tries) => (tries === 0 && rng() < drop ? String(q.answer).slice(1) : slipHand(slip)(q, rng));
+export const DROPS = [0.05, 0.10, 0.20];
+const ONI_PAIR = ['oni', 'lapOni'], CALC_RUNS = 20000, CALC_RUNS_LOW = 200000;
+// 率が LOW_RATE より低いますは、回数を増やす（回数は率だけで決める）
+function calcPair(land, stage, hand, seed) {
+  let pair = ONI_PAIR.map(mode => calcRate(mode, land, stage, hand, CALC_RUNS, seed));
+  if (Math.min(...pair) < LOW_RATE) pair = ONI_PAIR.map(mode => calcRate(mode, land, stage, hand, CALC_RUNS_LOW, seed));
+  return pair;
+}
+// その面の、1問の手数の平均
+export function meanSteps(mode, land, stage, count = 20000) {
+  const rng = CORE.makeRng(stage * 4243 + land.charCodeAt(0)), run = CORE.startRun({ mode, land, stage });
+  let sum = 0;
+  for (let i = 0; i < count; i++) sum += calcSteps(CORE.runNextQuestion(run, rng, {}).q);
+  return sum / count;
+}
+export const ONI_LANDS = CORE.MODE_TABLE.oni.lands.filter(land => ['mul', 'dl'].includes(land));
+function oniLands() {
+  for (const land of ONI_LANDS) {
+    const name = CORE.LAND_NAMES[land], laps = CORE.MODE_TABLE.lapOni.lands.includes(land), before = {};
+    table(`${name}の鬼ハードと 裏（鬼ハード）のクリア率（鬼→裏（鬼）。1ます ${CALC_RUNS}回、2% より低いますは ${CALC_RUNS_LOW}回）`, ['ステージ', 'じょうず', 'ふつう', '完ぺき', '1問の手数の平均'], STAGES.map(stage => {
+      const where = `${land} ${stageName(stage)}`, cells = Object.keys(CALC_SLIP).map((who, i) => {
+        const pair = calcPair(land, stage, slipHand(CALC_SLIP[who]), i), [oni, lap] = pair;
+        let ok = who === '完ぺき' ? oni === 1 && lap === 1 : harder(lap, oni, `鬼の国 ${where} ${who}`);
+        if (who === 'じょうず') {
+          ok = ok && ONI_PAIR.every((mode, k) => before[mode] === undefined || pair[k] < before[mode]);
+          ONI_PAIR.forEach((mode, k) => { before[mode] = pair[k]; });
+        }
+        return [who, arrow(pair) + check(ok, `鬼の国 ${where} ${who}: 鬼 ${pct(oni)}・裏（鬼） ${pct(lap)}`)];
+      });
+      const steps = ONI_PAIR.map(mode => meanSteps(mode, land, stage)), byName = Object.fromEntries(cells);
+      return [stageName(stage), byName.じょうず, byName.ふつう, byName.完ぺき, `${steps[0].toFixed(2)}→${steps[1].toFixed(2)}` + check(steps[1] >= steps[0], `鬼の国 ${where} 手数の平均: 鬼 ${steps[0].toFixed(2)}・裏（鬼） ${steps[1].toFixed(2)}`)];
+    }));
+    table(`${name}の鬼ハードと 裏（鬼ハード）の、でたらめに打つ手のクリア率（鬼→裏（鬼））`, ['ステージ', ...wildHands(land).map(([label]) => label)], STAGES.map(stage => [
+      stageName(stage), ...wildHands(land).map(([label, hand], i) => { const pair = ONI_PAIR.map(mode => calcRate(mode, land, stage, hand, CALC_RUNS, 50 + i)); return arrow(pair) + check(Math.max(...pair) < mashLine(stage), `鬼の国 ${land} ${stageName(stage)} ${label}: ${arrow(pair)}`); })
+    ]));
+    table(`参考: ${name}の鬼ハードで、問題が出た直後の1字目が捨てられた時のクリア率（線は無い。「起きる率」は、1問につき 頭の1字が欠けたまま答えてしまう率）`, ['ステージ', ...['完ぺき', 'じょうず'].flatMap(who => [`${who}・起きない`, ...DROPS.map(drop => `${who}・${pct(drop)}`)])], STAGES.map(stage => [
+      stageName(stage), ...['完ぺき', 'じょうず'].flatMap((who, i) => [0, ...DROPS].map(drop => pct(calcRate('oni', land, stage, dropHand(CALC_SLIP[who], drop), CALC_RUNS, 80 + i))))
+    ]));
+    if (!laps) say(`\n${name}の 裏（鬼ハード）は、まだ遊べない`);
+  }
+}
+
 /* ---------- 素数スピード ---------- */
 const WEIGHT = { 2: 0.7, 3: 1.0, 5: 0.7, 7: 1.8, 11: 2.2 };   // 素数の重さ（adventure-speed.js の説明の表の写し）
 export const weightOf = rem => {
@@ -566,7 +657,7 @@ function speed() {
 
 /* ---------- 入口 ---------- */
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const parts = { forest, lands, plain, lapOni, speed }, names = process.argv.slice(2);
+  const parts = { forest, lands, plain, lapOni, oniLands, speed }, names = process.argv.slice(2);
   const unknown = names.filter(name => !Object.prototype.hasOwnProperty.call(parts, name));
   if (unknown.length) {
     process.stderr.write(`知らない名前: ${unknown.join('・')}（使える名前: ${Object.keys(parts).join('・')}）\n`);
