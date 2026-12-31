@@ -1724,7 +1724,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
   // 開いた知らせ（札は1枚ずつ進め、帯は読み上げの文で読む）。結果の画面が止まらない
   for (const [name, list, params, want] of [
     ['ふつうのステージ2の後', [cleared('stage', 'pf', 1)], { mode: 'stage', land: 'pf', stage: 2 }, '素因数の森の ハードが ひらいたよ'],
-    ['ハードのステージ2の後', [...uraOpen('pf'), cleared('ura', 'pf', 1)], { mode: 'ura', land: 'pf', stage: 2 }, '鬼ハードが ひらいたよ']]) {
+    ['ハードのステージ2の後', [...uraOpen('pf'), cleared('ura', 'pf', 1)], { mode: 'ura', land: 'pf', stage: 2 }, '素因数の森の 鬼ハードが ひらいたよ']]) {
     const p = await calm(saved(...list));
     await go(p, params);
     await finish(p);
