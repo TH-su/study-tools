@@ -1,6 +1,6 @@
 // ハード・鬼ハード・裏モードと、素数スピードの「鬼」が、どのくらい難しいかの表を出す道具（試験ではない）。
 //   node tests/hard-rates.mjs            全部
-//   node tests/hard-rates.mjs forest     森だけ（ほかに lands 峠・分配・里 ／ plain 裏（ふつう）の4つの国 ／ lapOni 裏（鬼ハード） ／ speed 素数スピード）
+//   node tests/hard-rates.mjs forest     森だけ（ほかに lands 峠・分配・里 ／ plain 裏（ふつう）の4つの国 ／ lapOni 裏（鬼ハード） ／ speed 素数スピード ／ kj ことわざの里の鬼と裏（鬼ハード））
 // 模擬の遊び手に、core・speed の本物の口で遊ばせて数える。種を決めてあるので、何度回しても同じ表になる。
 // 遊び手の率は仮置き（材料は公開の素数当てゲームの実測で、大人も含む）。実機の手ざわりは、この表では分からない。
 // 満たす線を1つでも外れたら、その行を ✖ で出して終了コード 1。hard.test.js も、ここの数え方を借りる
@@ -564,9 +564,70 @@ function speed() {
     SPEED.ONI_BASE.map((_, i) => [who(i), ...bases.flatMap(h => [pct(winRate(i, 'hard', h)), pct(winRate(i, 'oni', h))])]));
 }
 
+/* ---------- ことわざの里の鬼と、その裏 ---------- */
+// 線: 鬼は面が進むほど下がり、どの面も同じ面のハードより低い。裏は鬼より低い（どれも計算の方で見る）。でたらめ（率0）は 0.5% 未満・全部分かる子（率1）は 100%。回した率は、計算から 2.5ポイント以内
+//   裏は、面が進むほど下がるとは限らない（2面→3面は、いのちが減る代わりに問題も減る）ので、線を置かない
+export const KJ_RATES = [0.70, 0.85, 0.95];
+const KJ_RUNS = 6000, KJ_GAP = 0.025, KJ_BLIND = 0.005, KJ_CHOICES = 4, KJ_LAP_CHOICES = 6;
+// 1手ごとに率 p で分かる。分からなければ、残りの選択肢を当てずっぽう。questions 問を、おてつき合計 lives 回未満で解ききる率
+function kjClear(questions, lives, choices, p) {
+  let left = Array.from({ length: lives }, (_, i) => (i ? 0 : 1));   // left[k] おてつき k 回で、ここまで来た率
+  for (let i = 0; i < questions; i++) {
+    const next = Array(lives).fill(0);
+    left.forEach((v, missed) => {
+      let still = v;
+      for (let tried = 0; missed + tried < lives; tried++) {
+        const hit = p + (1 - p) / (choices - tried);
+        next[missed + tried] += still * hit;
+        still *= 1 - hit;
+      }
+    });
+    left = next;
+  }
+  return left.reduce((a, b) => a + b, 0);
+}
+const kjRule = (mode, stage) => CORE.stageRule({ mode, land: 'kj', stage });
+export const kjLifeRate = (mode, stage, p) => { const { total, lives, binds } = kjRule(mode, stage); return kjClear(total, lives, binds && binds.six ? KJ_LAP_CHOICES : KJ_CHOICES, p); };
+// ハードは、解き方を見たら（同じ問題で2回まちがえたら）届かない。いっぱつでない問題が許す数（1問）までなので、おてつきは合計でその数まで
+export const kjHardRate = (stage, p) => { const { total, needFirst } = kjRule('ura', stage); return kjClear(total, total - needFirst + 1, KJ_CHOICES, p); };
+// 同じ手で、CORE を回す。おてつきは run.play.mistakes に入れる（いのちは、そこから数える）
+function solveKj(run, p, rng) {
+  const count = run.q.choices.length;
+  for (let now = run; ; now = { ...now, play: { ...now.play, mistakes: now.play.mistakes + 1 } }) {
+    const { mistakes } = now.play;
+    if (CORE.missesLeft(now) === 0) return CORE.runAnswer(now, { solvedBy: 'shown' });
+    if (rng() < p || rng() < 1 / (count - mistakes)) return CORE.runAnswer(now, { solvedBy: mistakes ? 'retry' : 'first' });
+  }
+}
+export function kjRunRate(mode, stage, p, runs = KJ_RUNS) {
+  const rng = CORE.makeRng(stage * 1009 + Math.round(p * 100) * 7 + mode.length);
+  let cleared = 0;
+  for (let i = 0; i < runs; i++) {
+    let run = CORE.startRun({ mode, land: 'kj', stage });
+    while (!CORE.runSummary(run).done) run = solveKj(CORE.runNextQuestion(run, rng, { kotowaza: KOTOWAZA }), p, rng);
+    if (CORE.runSummary(run).cleared) cleared++;
+  }
+  return cleared / runs;
+}
+function kj() {
+  const both = (calc, ran, ok, where) => `${pct(calc)}（${pct(ran)}）${check(ok && Math.abs(ran - calc) <= KJ_GAP, `里 ${where} 計算 ${pct(calc)}・回した ${pct(ran)}`)}`;
+  const modes = [['ura', 'ハード'], ['oni', '鬼'], [LAP_ONI, '裏']], calcOf = (mode, stage, p) => (mode === 'ura' ? kjHardRate(stage, p) : kjLifeRate(mode, stage, p));
+  const size = stage => { const { total, lives } = kjRule('oni', stage); return [stageName(stage), `${total}問・${lives}`]; };
+  table(`ことわざの里のクリア率。計算（回した率・1ます ${KJ_RUNS}回）`, ['ステージ', '鬼の問題・いのち', ...KJ_RATES.flatMap(p => modes.map(([, label]) => `${p.toFixed(2)} ${label}`))], STAGES.map(stage => [...size(stage), ...KJ_RATES.flatMap(p => modes.map(([mode, label]) => {
+    const v = calcOf(mode, stage, p), oni = calcOf('oni', stage, p);
+    const ok = mode === 'ura' || (mode === 'oni' ? v < calcOf('ura', stage, p) && (stage === 1 || v < calcOf('oni', stage - 1, p)) : v < oni);
+    return both(v, kjRunRate(mode, stage, p), ok, `${stageName(stage)} 率${p} ${label}`);
+  }))]));
+  const ends = [[0, 'でたらめ', v => v < KJ_BLIND], [1, '全部分かる', v => v === 1]];
+  table(`ことわざの里の、でたらめの手と 全部分かる手のクリア率。計算（回した率・1ます ${KJ_RUNS}回）`, ['ステージ', '鬼の問題・いのち', ...ends.flatMap(([, name]) => modes.slice(1).map(([, label]) => `${name} ${label}`))], STAGES.map(stage => [...size(stage), ...ends.flatMap(([p, name, fits]) => modes.slice(1).map(([mode, label]) => {
+    const ran = kjRunRate(mode, stage, p);
+    return both(calcOf(mode, stage, p), ran, fits(ran), `${stageName(stage)} ${name} ${label}`);
+  }))]));
+}
+
 /* ---------- 入口 ---------- */
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const parts = { forest, lands, plain, lapOni, speed }, names = process.argv.slice(2);
+  const parts = { forest, lands, plain, lapOni, speed, kj }, names = process.argv.slice(2);
   const unknown = names.filter(name => !Object.prototype.hasOwnProperty.call(parts, name));
   if (unknown.length) {
     process.stderr.write(`知らない名前: ${unknown.join('・')}（使える名前: ${Object.keys(parts).join('・')}）\n`);

@@ -27,7 +27,7 @@
 //     play は、1日の回数の上限に達していると始めず「きょうは ここまで」を出して false（宝箱 mode:'chest' は止めない）。
 //     speed は開ける（ずかんのように見るだけはできる）。対戦を始める前に speed の画面が summary().limitReached を見て止める。
 //     play から次へ移ると、履歴の play は次の画面に置き換わる（ブラウザの「戻る」で終わった戦いを始め直さない）。
-//     play のパラメータ: {mode:'stage'|'trial'|'chest', land, stage} ／ {mode:'ura'（ハード）|'oni'（鬼ハード。森だけ）, land, stage} ／ {mode:'tower', floor} ／ {mode:'review'}
+//     play のパラメータ: {mode:'stage'|'trial'|'chest', land, stage} ／ {mode:'ura'（ハード）|'oni'（鬼ハード。遊べる国は core の MODE_TABLE）, land, stage} ／ {mode:'tower', floor} ／ {mode:'review'}
 //     再読み込みで戻った時は {...session の params, mode, resume:true}。続きは session.get() から読む
 // state() ／ summary()                         今の記録 ／ ADV_STATE.summary の値（どちらも書き換えない）
 // nextStop() → {kind, land, stage, floor, practice, assist, detour, reason, params, text, how}   次の行き先。ことわざのデータが無い時は、別の開いている国を選ぶ。
@@ -170,6 +170,8 @@
   const BIND_LINES = {
     blind: ({ nolist }, noSpare, brief) => `${nolist ? 'わった あとの 数も、えらんだ 素数も' : 'わった あとの 数は'} 見えないよ${brief ? '' : '。あたまの 中で おぼえて とこう'}`,
     nohint: (_, noSpare, brief) => `まちがえても ヒントは 出ないよ${brief ? '' : '。じぶんの 力だけで とこう'}`,
+    // ことわざの里の裏（鬼ハード）
+    six: () => '6つの 中から えらぶよ',
     once: (_, noSpare) => `チャンスは 1回。${noSpare ? '1問でも まちがえたら、そこで おしまい' : 'まちがえたら、つぎの 問題へ すすむよ'}`
   };
   const bindLines = (binds, noSpare = false, brief = false) => Object.keys(BIND_LINES).filter(name => binds[name]).map(name => BIND_LINES[name](binds, noSpare, brief));
@@ -1331,8 +1333,13 @@
     mul: null,
     // 分配の塔（dl）
     dl: null,
-    // ことわざの里（kj）
-    kj: null
+    // ことわざの里（kj）。出る型の名前を、FORMS の並びで
+    kj: (stage, tier) => {
+      const ctx = { kotowaza: hasKotowaza() ? KOTOWAZA : [], recent: [] }, rng = CORE.makeRng(100 * stage), noHint = 'ヒントは 出ないよ';
+      if (!ctx.kotowaza.length) return noHint;   // データがまだ届いていない時は、型を言えない
+      const seen = new Set(Array.from({ length: 200 }, () => CORE.genOniQuestion(stage, rng, ctx, 'kj', tier).form));
+      return `${Object.keys(FORMS).filter(form => seen.has(form)).map(form => FORMS[form]).join('・')}。${noHint}`;
+    }
   };
   function tierLine(tier, land, stage, { ds }) {
     if (CORE.makeName(tier) === 'oni') return ONI_LINE[land](stage, tier);

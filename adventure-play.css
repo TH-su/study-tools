@@ -380,6 +380,11 @@ html[data-keys] .adv-play-key::after { display: block; }
   [data-tier^="lap"] .adv-play-report .adv-play-need:has(> i:nth-child(8)):not(:has(> i:nth-child(11))) { --adv-row: 4; max-width: calc(var(--adv-row) * clamp(30px, 10vw, 46px) + (var(--adv-row) - 1) * clamp(7px, 2.4vw, 14px) + 1px); margin-inline: auto; }
   [data-tier^="lap"] .adv-play-report .adv-play-need:has(> i:nth-child(9)):not(:has(> i:nth-child(11))) { --adv-row: 5; }
 }
+/* 里の鬼とその裏は、丸が12こまである。どの はばでも、8こからは同じくらいの2段に折る（8は4、9・10は5、11・12は6こで） */
+[data-land="kj"]:is([data-tier="oni"], [data-tier="lapOni"]) .adv-play-report .adv-play-need { --adv-row: 8; flex-wrap: wrap; max-width: calc(var(--adv-row) * clamp(30px, 10vw, 46px) + (var(--adv-row) - 1) * clamp(7px, 2.4vw, 14px) + 1px); margin-inline: auto; }
+[data-land="kj"]:is([data-tier="oni"], [data-tier="lapOni"]) .adv-play-report .adv-play-need:has(> i:nth-child(8)) { --adv-row: 4; }
+[data-land="kj"]:is([data-tier="oni"], [data-tier="lapOni"]) .adv-play-report .adv-play-need:has(> i:nth-child(9)) { --adv-row: 5; }
+[data-land="kj"]:is([data-tier="oni"], [data-tier="lapOni"]) .adv-play-report .adv-play-need:has(> i:nth-child(11)) { --adv-row: 6; }
 .adv-play-report .adv-play-need i { display: grid; place-items: center; width: clamp(30px, 10vw, 46px); height: clamp(30px, 10vw, 46px); border-width: 4px; }
 .adv-play-report .adv-play-need i[data-is="on"]::after { content: ""; width: 44%; height: 24%; margin-top: -12%; border: solid var(--adv-gold-ink); border-width: 0 0 5px 5px; transform: rotate(-45deg); }
 .adv-play-report .adv-play-need i:not([data-is="on"]) { border-style: dashed; }
