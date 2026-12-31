@@ -48,8 +48,8 @@
 [data-tier="kami"], .adv-dialog--kami { --adv-land: #0b6b80; --adv-land-ink: #0a5162; --adv-land-deep: #0a5c6e; --adv-ground: #fdf1c8; }
 /* 絶対神ハード（夜の空の 紺に、金の輪） */
 [data-tier="zkami"], .adv-dialog--zkami { --adv-land: #2b2f77; --adv-land-ink: #2b2f77; --adv-land-deep: #2b2f77; --adv-ground: #e4e3f5; }
-/* 裏（ハード）（色のぬけた もう1つの世界の 鉄色） */
-[data-tier="lap2"], .adv-dialog--lap2 { --adv-land: #465069; --adv-land-ink: #343d53; --adv-land-deep: #3b445b; --adv-ground: #dde1ea; }
+/* 裏の全部（lap2・lapPlain …。色のぬけた もう1つの世界の 鉄色） */
+[data-tier^="lap"], [class*="adv-dialog--lap"] { --adv-land: #465069; --adv-land-ink: #343d53; --adv-land-deep: #3b445b; --adv-ground: #dde1ea; }
 html[data-theme="night"] {
   color-scheme: dark;
   --adv-ink: #f2f4ff;
@@ -71,7 +71,7 @@ html[data-theme="night"] [data-tier="ura"], html[data-theme="night"] .adv-dialog
 html[data-theme="night"] [data-tier="oni"], html[data-theme="night"] .adv-dialog--oni { --adv-land-ink: #ffaca4; --adv-ground: #3a1019; }
 html[data-theme="night"] [data-tier="kami"], html[data-theme="night"] .adv-dialog--kami { --adv-land-ink: #8fe3f2; --adv-ground: #17323d; }
 html[data-theme="night"] [data-tier="zkami"], html[data-theme="night"] .adv-dialog--zkami { --adv-land-ink: #ffdf8a; --adv-ground: #1c1e47; }
-html[data-theme="night"] [data-tier="lap2"], html[data-theme="night"] .adv-dialog--lap2 { --adv-land-ink: #ccd4e8; --adv-ground: #262c3d; }
+html[data-theme="night"] [data-tier^="lap"], html[data-theme="night"] [class*="adv-dialog--lap"] { --adv-land-ink: #ccd4e8; --adv-ground: #262c3d; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--adv-paper); }

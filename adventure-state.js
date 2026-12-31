@@ -22,7 +22,7 @@
 //     primes その数の素因数（同じ素数が2つなら2つ並べる＝core の q.factors）
 //     mode は 'ura'（ハード）・'oni'（鬼ハード。land は 'pf' だけ）もある。どちらも ちから（rating）は動かさない（ハードでまちがえた問題は、リベンジで答えた時も動かさない）。鬼は、苦手な段（stats）とリベンジにも入れない
 //     mode 'kami'（神ハード。land は 'pf' だけ・d は 12）は、日の問題数だけに数える。段の成績・ちから・リベンジ・図鑑・印には入れない。鬼と神は q を見ない（省いてよい）
-//     mode 'zkami'（絶対神ハード。land は 'pf' だけ・d は 12）と 'lap2'（裏（ハード）。4つの国）も、神と同じ所にだけ入れる（ことわざの札にも入れない）
+//     mode 'zkami'（絶対神ハード。land は 'pf' だけ・d は 12）と 'lap2'・'lapPlain'（裏（ハード）・裏（ふつう）。4つの国）も、神と同じ所にだけ入れる（ことわざの札にも入れない）
 //     primes・kira・marks は、解き方を見せた時（shown）は数えない。marks は「その印を持つ生き物だったか」の真偽
 //     card   ことわざの見出し。正解した時（first・retry）だけ札に数える
 //   {type:'runEnd', eid:'<runId>:end', mode:'stage'|'trial'|'tower'|'review', land, stage, floor, cleared, stars, climb, xp, firstCount, comboMax, ms}
@@ -35,7 +35,7 @@
 //     stage・trial でクリアに届かなければ lands[land].fails を1つ増やし（ボスのほかの、どのステージでも）、その国で何かをクリアしたら 0 に戻す
 //     ボスに届かなければ lands[land].bossFails を1つ増やし、ボスをクリアしたら 0 に戻す（練習のクリアでは戻さない）。
 //     lands[land].practiced は、ボスに届かなかった後に、練習のステージ（ボスの1〜3つ手前）を1度でもクリアしたか（ボスをクリアしたら false に戻す）
-//   {type:'runEnd', …, mode:'ura'|'oni'|'kami'|'zkami'|'lap2', land, stage}   ハード・鬼・神・絶対神・裏の終わり。tiers に残し、経験値・日の数・連続日数・クエストはふつうの回と同じに進める。
+//   {type:'runEnd', …, mode:'ura'|'oni'|'kami'|'zkami'|'lap2'|'lapPlain', land, stage}   ハード・鬼・神・絶対神・裏の終わり。tiers に残し、経験値・日の数・連続日数・クエストはふつうの回と同じに進める。
 //     lands・last・tower・rating・speed は動かさない（次の行き先の勧め・たからばこ・塔のはじめの階は、ふつうの回だけで決まる。経験値で塔が開いた時だけは、はじめの階を合わせる）
 //   {type:'speedEnd', eid, mode:'vs', rival:0..7, strength, shards, won, stars, ms} ／ {…, mode:'solo', level:1..8, shards, ms}
 //     経験値はここで決める（vs は勝った時だけ）。solo も1日の回数と連続日数に数える（クエストの「1回 かとう」は vs だけ）
@@ -66,13 +66,14 @@
 //     神: {type:'stars',tier:'kami',…} {type:'unlock',what:'kami',land:'pf'}（鬼ハードのクリアで、神が開いた時）{…,what:'kamiStage',land,stage}。神を足す前に鬼をもうクリアしていた記録では、開いていても知らせは出ない
 //     絶対神: 神と同じ形で tier と what が 'zkami'・'zkamiStage'（神ハードのクリアで開く）
 //     裏（ハード）: {type:'stars',tier:'lap2',…} {…,what:'lap2',land}（その国のハードのボスの初めてのクリアで、全部の面が開いた時。1面ずつ進んでいた国でも、開いている面が増えれば出す）。もう全部開いていた国と、条件を足す前にボスをクリアしていた記録では出ない
+//     裏（ふつう）: 同じ形で tier が 'lapPlain'。裏（ハード）と同じボスで開くので、知らせは国ごとに1件だけ（tellOpened）。ふだんは what:'lap2'。裏（ハード）が もう全部開いていた国でだけ what:'lapPlain'
 //     ちからだめしで飛びこしてハードが開いた時は、開いていても知らせは出さない
 //
 // summary(state, now, deps?) → ホームが描く値
 //   {day, xp, level, into, need, title, form, unlocks:{speed,trial,tower,solo}, rivalsOpen:[8], reviewDue:n, reviewXpLeft:n,
 //    quests:[{id,text,progress,goal,done}], questAll, streak:{count,best,tickets,today,broken},
 //    today:{xp,solved,first,plays,ms}, next, limitReached, rank, weak, tiers}
-//   tiers は {ura:{pf,mul,dl,kj}, oni:{pf}, speedOni:[8], kami:{pf}, speedKami:[8], speedZettai:[8], lap2:{4つの国}, zkami:{pf}}。国ごとは {open（どのステージまで開いたか・0 は閉じている）, stars・starsMax（★の合計と満点）, cleared（クリアした所の数）, clears・plays（クリアと終えた回数の合計）}、
+//   tiers は {ura:{pf,mul,dl,kj}, oni:{pf}, speedOni:[8], kami:{pf}, speedKami:[8], speedZettai:[8], lap2:{4つの国}, zkami:{pf}, lapPlain:{4つの国}}。国ごとは {open（どのステージまで開いたか・0 は閉じている）, stars・starsMax（★の合計と満点）, cleared（クリアした所の数）, clears・plays（クリアと終えた回数の合計）}、
 //     speedOni・speedKami・speedZettai は speedTierOf と同じ形
 //   title・form は core の titleFor・companionFormFor の答えのまま。streak.today は今日の分が済んだか、broken は切れて 0 に見える時
 //   reviewXpLeft は、今日あと何回リベンジで経験値が入るか
@@ -82,12 +83,13 @@
 //   対戦の神・絶対神の記録は tiers.speedKami・tiers.speedZettai（中の形は speedOni と同じ）。kami と同じく、最初の1戦で作るまでは項目そのものが無い
 //   裏（ハード）の記録は tiers.lap2 ＝ {国:{stages:…}}（4つの国。中の形はハードと同じ）。これも、最初の裏の runEnd で作るまでは項目そのものが無い
 //   絶対神ハードの記録は tiers.zkami ＝ {国:{stages:…}}（置き場は4つの国・遊べるのは森だけ。中の形は神と同じ）。これも、最初の絶対神の runEnd で作るまでは項目そのものが無い
-//   tiers.oniRest・kamiRest（鬼・神の、森のほかの3つの国）と、lapPlain・lapOni・lapKami・lapZkami（裏の ふつう・鬼・神・絶対神。4つの国）は、置き場だけ。まだ遊べないので、この版が作る事は無く、ある時は中身を変えずに持ち続ける
+//   裏（ふつう）の記録は tiers.lapPlain（形も、作る時も、裏（ハード）と同じ）
+//   tiers.oniRest・kamiRest（鬼・神の、森のほかの3つの国）と、lapOni・lapKami・lapZkami（裏の 鬼・神・絶対神。4つの国）は、置き場だけ。まだ遊べないので、この版が作る事は無く、ある時は中身を変えずに持ち続ける
 //   こういう「ある時だけの項目」は、下の TIER_EXTRAS の表に1行ずつ書く。作る・読む・控える・戻す・クラウドから取り込む所は、全部この表を読む（store・sync も）
 // slotOf(mode, land) → その遊び方の、その国の記録を置く鍵（tiers の中の名前）か null。鍵があっても、遊べるとは限らない（遊べる国は core の MODE_TABLE の lands）
 // tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（表 SPEED_TIERS に無い強さは、開いていない・0勝0敗。speedOniOf(state, i) は鬼の分）
 // tierOpen(state, tier, land) → どのステージまで開いているか（0 は閉じている）。記録に持たず、そのつど上から順に決める:
-//   裏（ハード）は、その国のハードのボスをクリアしていれば 全部の面（裏のクリアの数は見ない）
+//   裏（ハード）・裏（ふつう）は、その国のハードのボスをクリアしていれば 全部の面（裏のクリアの数は見ない）
 //   その遊び方でクリアした面があれば、最大の番号＋1（ボスの条件を足す前から裏を遊んでいた国も、これで続きが開く）
 //   まだ1面もクリアしていなければ、ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先を、絶対神は 神ハードの ZKAMI_OPEN_AT（2）から先をクリアしていれば 1。裏は、1回でも終えていれば 1（条件を足す前から遊んでいた国の、開いていた面を閉じない）。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く。神・絶対神は、自分の勝ち負けの記録があれば、それだけでも開いている
 // heldStages(state, key) → 置き場 key（TIER_EXTRAS の鍵）にある、全部の国のステージ [{stars, clears, plays}…]。遊べるかに関係なく読む。無い・形の合わない所があっても落ちない
@@ -164,7 +166,7 @@
     { key: 'speedZettai', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
     { key: LAP2, since: 4, copy: 'adv_tiers_v4', shape: 'stages', lands: LANDS },
     { key: ZKAMI, since: 5, copy: 'adv_tiers_v5', shape: 'stages', lands: LANDS },
-    // ここから下は、置き場だけ（遊び方は、まだ遊べない）
+    // ここから下は、裏（ふつう）の lapPlain のほかは、置き場だけ（遊び方は、まだ遊べない）
     { key: 'oniRest', mode: 'oni', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: ['mul', 'dl', 'kj'] },
     { key: 'kamiRest', mode: KAMI, since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: ['mul', 'dl', 'kj'] },
     { key: 'lapPlain', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },
@@ -182,7 +184,8 @@
     oni: { after: 'ura', at: ONI_OPEN_AT },
     [KAMI]: { after: 'oni', at: KAMI_OPEN_AT },
     [ZKAMI]: { after: KAMI, at: ZKAMI_OPEN_AT },
-    [LAP2]: { after: 'ura', at: LAP2_OPEN_AT, all: true, played: true }
+    [LAP2]: { after: 'ura', at: LAP2_OPEN_AT, all: true, played: true },
+    lapPlain: { after: 'ura', at: LAP2_OPEN_AT, all: true }
   };
   // 対戦の上の強さ（記録の側。経験値の倍率・相手の速さ・見せ方は adventure-speed.js の UPPER）
   //   key 記録の場所 ／ after 開く条件の元（その強さで1回勝つと開く。null は、ふつうの記録 speed.rivals。null でない強さは、自分の勝ち負けの記録があれば、それだけでも開いている） ／ halfWins 経験値が半分になる、勝った回数
@@ -1010,8 +1013,15 @@
   }
   // 遊び方 tier のクリアで開く物（OPEN_RULES の after）の、その国でいま開いている面の数。クリアを記録に足す前に取っておき、足した後に増えていれば知らせる
   const opensAfter = (state, tier, land) => Object.keys(OPEN_RULES).filter(k => OPEN_RULES[k].after === tier).map(what => ({ what, open: tierOpen(state, what, land) }));
+  // 同じ条件で開く裏は、まとめて1件（OPEN_RULES の並びで、この回に面が増えた最初の物）
   function tellOpened(c, before, land) {
-    for (const { what, open } of before) if (tierOpen(c.s, what, land) > open) c.rewards.push({ type: 'unlock', what, land });   // 名前は、画面の UNLOCKS にも要る
+    const told = [];
+    for (const { what, open } of before) {
+      const { lap } = modeRow(what), { at } = OPEN_RULES[what];
+      if (tierOpen(c.s, what, land) <= open || (lap && told.includes(at))) continue;
+      if (lap) told.push(at);
+      c.rewards.push({ type: 'unlock', what, land });   // 名前は、画面の UNLOCKS にも要る
+    }
   }
   // 対戦の、強さ strength（null はふつう）の相手 i の記録。まだ無ければ undefined
   function duelsOf(state, strength, i) {

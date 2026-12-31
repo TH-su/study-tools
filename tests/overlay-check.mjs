@@ -55,7 +55,8 @@ const LOCKS = {
   oni: { need: ['ura', 2], line: 'ハードの ステージ2を クリアすると 鬼ハードが ひらくよ', tap: () => '鬼ハードは ハードの ステージ2を クリアすると ひらくよ', opens: 1 },
   kami: { need: ['oni', 2], line: '神ハードは 鬼ハードの ステージ2を クリアすると ひらくよ', tap: () => '神ハードは 鬼ハードの ステージ2を クリアすると ひらくよ', opens: 1 },
   zkami: { need: ['kami', 2], line: '絶対神ハードは 神ハードの ステージ2を クリアすると ひらくよ', tap: () => '絶対神ハードは 神ハードの ステージ2を クリアすると ひらくよ', opens: 1 },
-  lap2: { need: ['ura', BOSS], line: 'ハードの ボスを クリアすると 裏（ハード）が ひらくよ', tap: () => '裏（ハード）は ハードの ボスを クリアすると ひらくよ', opens: BOSS }
+  lap2: { need: ['ura', BOSS], line: 'ハードの ボスを クリアすると 裏（ハード）が ひらくよ', tap: () => '裏（ハード）は ハードの ボスを クリアすると ひらくよ', opens: BOSS },
+  lapPlain: { need: ['ura', BOSS], line: 'ハードの ボスを クリアすると 裏（ふつう）が ひらくよ', tap: () => '裏（ふつう）は ハードの ボスを クリアすると ひらくよ', opens: BOSS }
 };
 // [遊び方, 何面まで（配列なら、その面だけ）] の順にクリアした記録。tried は、1面を1回遊んで届かなかった遊び方
 function clearedUpTo(land, steps, tried) {
@@ -74,9 +75,11 @@ function openedAll(top) {
   for (const { mode, land } of PLAYABLE) for (let stage = 1; stage <= (mode === 'ura' ? BOSS : top); stage++) s = STATE.applyEvent(s, { type: 'runEnd', eid: `all:${mode}:${land}:${stage}`, mode, land, stage, cleared: true, stars: 2, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 }, now).state;
   return JSON.stringify(s);
 }
-const NAMES = { stage: 'ふつう', ura: 'ハード', oni: '鬼ハード', kami: '神ハード', zkami: '絶対神ハード', lap2: '裏（ハード）' };
+const NAMES = { stage: 'ふつう', ura: 'ハード', oni: '鬼ハード', kami: '神ハード', zkami: '絶対神ハード', lap2: '裏（ハード）', lapPlain: '裏（ふつう）' };
+// 同じ条件で開く遊び方のうち、先に並ぶ物。両方とも閉じている時、地図の1行と「うら」を押した文は、この1つの事を言う
+const firstOf = mode => Object.keys(LOCKS).find(m => LOCKS[m].need.join() === LOCKS[mode].need.join());
 // その遊び方より前に並ぶ遊び方を開く所まで（地図の1行は、閉じている最初の1つの事を言うため）
-const pathTo = (mode, land) => Object.keys(LOCKS).slice(0, Object.keys(LOCKS).indexOf(mode)).filter(m => CORE.MODE_TABLE[m].lands.includes(land)).map(m => LOCKS[m].need);
+const pathTo = (mode, land) => Object.keys(LOCKS).slice(0, Object.keys(LOCKS).indexOf(mode)).filter(m => CORE.MODE_TABLE[m].lands.includes(land) && firstOf(m) !== firstOf(mode)).map(m => LOCKS[m].need);
 
 await runChecks(async ({ open, check }) => {
   const noError = (p, name) => check(`${name}: ページのエラー0・外への通信0`, p.log.errors.length === 0 && p.log.outside.length === 0, p.log);
@@ -137,7 +140,7 @@ await runChecks(async ({ open, check }) => {
   /* 遊べる組 × 閉じた記録・開いた記録で、地図を開く */
   check('地図: 遊び方の全部に、鍵の見本がある', Object.keys(LOCKS).join() === [...new Set(PLAYABLE.map(x => x.mode))].filter(mode => mode !== 'stage').join(), Object.keys(LOCKS));
   for (const { mode, land, row } of PLAYABLE.filter(x => x.mode !== 'stage')) for (const isOpen of [false, true]) {
-    const { need, line, tap, opens } = LOCKS[mode], at = `地図 ${mode} ${land} ${isOpen ? '開' : '閉'}`, before = pathTo(mode, land);
+    const { need, opens } = LOCKS[mode], { line, tap } = LOCKS[firstOf(mode)], at = `地図 ${mode} ${land} ${isOpen ? '開' : '閉'}`, before = pathTo(mode, land);
     // 閉じた記録は、条件の1つ手前まで
     const steps = [...before, [need[0], need[1] - (isOpen ? 0 : 1)]];
     const p = await open('', { ...PHONE, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo(land, steps), advcfg_tier: mode } }), words = css => p.page.locator(css).last().textContent({ timeout: 3000 }).catch(() => '');
@@ -159,16 +162,17 @@ await runChecks(async ({ open, check }) => {
   }
 
   /* えらぶ窓に並ぶ物。国 × 記録の形で、行・鍵・文・★の数が決まりどおりか。決まりから手で書いた物 */
-  const FRONT = { pf: ['stage', 'ura', 'oni', 'kami', 'zkami'], mul: ['stage', 'ura'], dl: ['stage', 'ura'], kj: ['stage', 'ura'] }, BACK = ['lap2'];
-  //   steps クリアした面 ／ tried 1回遊んで届かなかった遊び方 ／ open 開いている遊び方 ／ stars ★の数（1面で2こ。書いていない物は 0）
+  const FRONT = { pf: ['stage', 'ura', 'oni', 'kami', 'zkami'], mul: ['stage', 'ura'], dl: ['stage', 'ura'], kj: ['stage', 'ura'] }, BACK = ['lapPlain', 'lap2'];   // 裏は、元の遊び方の順
+  //   steps クリアした面 ／ tried 1回遊んで届かなかった遊び方 ／ open 開いている遊び方 ／ line 地図の1行（見る国だけ） ／ stars ★の数（1面で2こ。書いていない物は 0）
   const SHAPES = {
     '何もしていない': { steps: () => [], open: ['stage'], stars: {} },
     'ハードまで': { steps: () => [['stage', 2]], open: ['stage', 'ura'], stars: { stage: 4 } },
-    '全部開いた': { steps: land => [['stage', 8], ['ura', 8], ...(land === 'pf' ? [['oni', 2], ['kami', 2], ['zkami', 3]] : []), ['lap2', 1]], open: ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2'], stars: { stage: 16, ura: 16, oni: 4, kami: 4, zkami: 6, lap2: 2 } },
-    '裏だけ遊んだ': { steps: () => [], tried: 'lap2', open: ['stage', 'lap2'], stars: {} }
+    '全部開いた': { steps: land => [['stage', 8], ['ura', 8], ...(land === 'pf' ? [['oni', 2], ['kami', 2], ['zkami', 3]] : []), ['lap2', 1], ['lapPlain', 2]], open: ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2', 'lapPlain'], stars: { stage: 16, ura: 16, oni: 4, kami: 4, zkami: 6, lap2: 2, lapPlain: 4 } },
+    '昔の決まりで裏（ハード）が開いた': { steps: () => [['stage', 2], ['ura', 3], ['lap2', 2]], open: ['stage', 'ura', 'oni', 'lap2'], stars: { stage: 4, ura: 6, lap2: 4 }, line: land => (land === 'pf' ? null : LOCKS.lapPlain.line) },
+    '裏（ハード）だけ遊んだ': { steps: () => [], tried: 'lap2', open: ['stage', 'lap2'], stars: {} }
   };
   const starsIn = text => { const m = text.match(/(\d+)\/24$/); return m ? Number(m[1]) : text; };   // 数の全部を取り出す（後ろだけ見ると、16 も 6 に見える）
-  for (const land of CORE.LANDS) for (const [shape, { steps, tried, open: opened, stars }] of Object.entries(SHAPES)) {
+  for (const land of CORE.LANDS) for (const [shape, { steps, tried, open: opened, stars, line }] of Object.entries(SHAPES)) {
     const at = `えらぶ窓 ${land} ${shape}`, p = await open('', { ...PHONE, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo(land, steps(land), tried) } });
     await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
     const rowsOk = (list, modes, now) => list.map(x => x.mode).join() === modes.join() && list.every(x => {
@@ -176,11 +180,13 @@ await runChecks(async ({ open, check }) => {
       return x.name === NAMES[x.mode] && x.locked === shut && x.current === (x.mode === now) && x.lock === (shut ? LOCKS[x.mode].line : '') && (shut ? x.stars === '' && x.icon : starsIn(x.stars) === (stars[x.mode] || 0));
     });
     const front = await tierState(p.page), backShut = !opened.includes('lap2');
+    if (line && line(land)) check(`${at}: 地図の1行は、残っている 裏（ふつう）の事`, front.line === line(land), front.line);
     check(`${at}: 表の行・鍵・開く条件・★の数`, front.side === 'おもて' && rowsOk(front.list, FRONT[land], 'stage'), front);
     check(`${at}: 「うら」の鍵`, front.other.name === 'うら' && front.other.locked === backShut && front.other.icon === backShut, front.other);
     for (const mode of [...FRONT[land], ...BACK].filter(m => !opened.includes(m))) {
-      const said = await switchTier(p.page, mode);
-      check(`${at}: 閉じている ${mode} は、押しても移らず、条件を言う`, said === LOCKS[mode].tap(land) && await p.page.locator('.adv-view[data-tier]').count() === 0, said);
+      // 裏が1つでも開いていれば、「うら」で そこへ移り、閉じている裏は窓の行を押す
+      const said = await switchTier(p.page, mode), viaSheet = BACK.includes(mode) && !backShut, now = await p.page.evaluate(() => document.querySelector('.adv-view').dataset.tier || 'stage');
+      check(`${at}: 閉じている ${mode} は、押しても移らず、条件を言う`, said === LOCKS[backShut && BACK.includes(mode) ? 'lap2' : mode].tap(land) && now === (viaSheet ? 'lap2' : 'stage'), [said, now]);
     }
     if (!backShut) {
       await switchTier(p.page, 'lap2');
@@ -191,26 +197,27 @@ await runChecks(async ({ open, check }) => {
     await p.close();
   }
 
-  /* 切り替えた先の地図。6つの遊び方の全部へ、窓と「おもて｜うら」で行き、空・相手の絵・面の開き・★が、その遊び方の物か */
+  /* 切り替えた先の地図。7つの遊び方の全部へ、窓と「おもて｜うら」で行き、空・相手の絵・面の開き・★が、その遊び方の物か */
   //   [空（null は時刻の空）, 相手の絵の作り方, クリア, 開いている, とじている, ★]
   const MAPS = {
     stage: [null, () => window.ADV_ART.boss('pf', 'idle'), 3, 1, 4, 6], ura: ['yuu', () => window.ADV_ART.boss('pf', 'happy'), 8, 0, 0, 16], oni: ['oni', () => window.ADV_ART.oni({ mood: 'idle' }), 2, 1, 5, 4],
-    kami: ['kami', () => window.ADV_ART.kami({ mood: 'idle' }), 4, 1, 3, 8], zkami: ['zkami', () => window.ADV_ART.kami({ mood: 'idle' }), 1, 1, 6, 2], lap2: ['lap2', () => window.ADV_ART.boss('pf', 'idle'), 5, 3, 0, 10]
+    kami: ['kami', () => window.ADV_ART.kami({ mood: 'idle' }), 4, 1, 3, 8], zkami: ['zkami', () => window.ADV_ART.kami({ mood: 'idle' }), 1, 1, 6, 2], lap2: ['lap2', () => window.ADV_ART.boss('pf', 'idle'), 5, 3, 0, 10], lapPlain: ['lap2', () => window.ADV_ART.boss('pf', 'idle'), 6, 2, 0, 12]
   };
   {
-    const p = await open('', { ...PHONE, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo('pf', [['stage', 3], ['ura', 8], ['oni', 2], ['kami', 4], ['zkami', 1], ['lap2', 5]]) } });
+    const p = await open('', { ...PHONE, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo('pf', [['stage', 3], ['ura', 8], ['oni', 2], ['kami', 4], ['zkami', 1], ['lap2', 5], ['lapPlain', 6]]) } });
     await p.page.evaluate(() => window.ADV_APP.go('map', { land: 'pf' }));
     // どの2つの間も1回は通る順
-    for (const mode of ['ura', 'oni', 'kami', 'zkami', 'lap2', 'zkami', 'stage', 'lap2', 'ura', 'kami', 'stage', 'oni', 'lap2', 'stage']) {
+    for (const mode of ['ura', 'oni', 'kami', 'zkami', 'lap2', 'zkami', 'stage', 'lap2', 'ura', 'kami', 'stage', 'oni', 'lap2', 'stage', 'lapPlain', 'lap2', 'lapPlain', 'stage']) {
       const [sky, foe, done, isOpen, shut, stars] = MAPS[mode], said = await switchTier(p.page, mode);
       const want = await p.page.evaluate(src => { const box = document.createElement('div'); box.innerHTML = new Function(`return (${src})()`)(); return box.innerHTML; }, String(foe));
       const got = await p.page.evaluate(() => {
         const count = s => document.querySelectorAll(`.adv-square-btn[data-state="${s}"]`).length;
-        return { mode: document.querySelector('.adv-view').dataset.tier || 'stage', sky: document.querySelector('.adv-vista').dataset.sky, foe: document.querySelector('.adv-square-boss').innerHTML, squares: [count('done'), count('open'), count('locked')], stars: document.querySelector('.adv-head-stars').textContent };
+        return { mode: document.querySelector('.adv-view').dataset.tier || 'stage', color: getComputedStyle(document.querySelector('.adv-view')).getPropertyValue('--adv-land').trim(), sky: document.querySelector('.adv-vista').dataset.sky, foe: document.querySelector('.adv-square-boss').innerHTML, squares: [count('done'), count('open'), count('locked')], stars: document.querySelector('.adv-head-stars').textContent };
       });
       const { foe: _, ...brief } = got;
       check(`切り替えた先 ${mode}: 空・面の開き・★`, said === '' && got.mode === mode && (sky ? got.sky === sky : ['asa', 'hiru', 'yuu', 'yoru'].includes(got.sky)) && got.squares.join() === [done, isOpen, shut].join() && starsIn(got.stars) === stars, brief);
       check(`切り替えた先 ${mode}: 相手の絵`, got.foe === want);
+      if (BACK.includes(mode)) check(`切り替えた先 ${mode}: 裏の 鉄色`, got.color === '#465069', got.color);
     }
     noError(p, '切り替えた先');
     await p.close();
@@ -234,7 +241,7 @@ await runChecks(async ({ open, check }) => {
   const STEP_BY_STEP = [[0, 1, 1], [3, 4, 4], [7, 8, 8], [8, 8, 0], [[5], 6, 6], [[1, 8], 8, 0]];   // 後ろの2つは、前の版の窓などが書いた、間のぬけた記録
   const ALL_OPEN = [[0, 1, 1], [3, 4, 4], [7, 8, 8], [8, 8, 0], [[1, 2, 5], 3, 3], [[8], 1, 1]];
   const PLACES = PLAYABLE.filter(({ mode }) => mode !== 'stage').flatMap(({ mode, land }) => [
-    ...(mode === 'lap2' ? ALL_OPEN : STEP_BY_STEP).map(row => ({ mode, land, steps: [...pathTo(mode, land), LOCKS[mode].need], row })),
+    ...(BACK.includes(mode) ? ALL_OPEN : STEP_BY_STEP).map(row => ({ mode, land, steps: [...pathTo(mode, land), LOCKS[mode].need], row })),
     ...(mode === 'lap2' ? STEP_BY_STEP.slice(1, 5).map(row => ({ mode, land, steps: pathTo(mode, land), row, note: '（ハードのボスはまだ。前から遊んでいた国）' })) : [])   // 0面は、閉じている
   ]);
   for (const { mode, land, steps, row: [done, stand, next], note = '' } of PLACES) {
@@ -273,7 +280,7 @@ await runChecks(async ({ open, check }) => {
     const from = chars.map(c => c[0]).join('').indexOf(w), lines = chars.slice(from, from + w.length).map(c => c[1]);
     return from >= 0 && Math.max(...lines) - Math.min(...lines) < 8;
   }, word);
-  for (const { mode, land } of [{ mode: 'stage', land: 'pf' }, { mode: 'ura', land: 'pf' }, { mode: 'lap2', land: 'pf' }]) for (const furigana of [true, false]) for (const [width, fontScale] of [[320, 1], [360, 1], [375, 1], [390, 1], [430, 1], [320, 2], [390, 2]]) {
+  for (const { mode, land } of [{ mode: 'stage', land: 'pf' }, { mode: 'ura', land: 'pf' }, { mode: 'lap2', land: 'pf' }, { mode: 'lapPlain', land: 'pf' }]) for (const furigana of [true, false]) for (const [width, fontScale] of [[320, 1], [360, 1], [375, 1], [390, 1], [430, 1], [320, 2], [390, 2]]) {
     const params = { mode, land, stage: 2 }, state = JSON.parse(RECORD), at = `折り返し ${mode} 幅${width} 文字${fontScale}倍 ふりがな${furigana ? 'あり' : 'なし'}`;
     state.settings.furigana = furigana;
     const p = await open('', { width, height: 844, fontScale, reduced: true, storage: { ...withRun(params, finished(params, true), true), adv_state_v1: JSON.stringify(state) } });

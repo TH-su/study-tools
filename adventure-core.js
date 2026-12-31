@@ -61,10 +61,10 @@
 //   towerPass(floor) → その階の通過に要る、いっぱつの数（番人の階はその分こみ）
 //   towerStartFloor(r) → ちからに合う階（r は4つの国のちからの平均）。state が、塔が開いた時と回が終わるたびに、ここまで引き上げる
 //   MODE_TABLE → 国の地図の遊び方の表 {遊び方: {base, lands, lives, make, needsKami, lap, record, zukan}}（凍結。意味は表の上）。遊べる国・いのちで戦うか・記録に入れるか などの持ち主は、ここだけ（state と画面も読む）
-//     lapPlain・lapOni・lapKami・lapZkami は、記録の置き場だけがあって、まだ遊べない（lands が空。stageRule は null、startRun は投げる）
+//     lapOni・lapKami・lapZkami は、記録の置き場だけがあって、まだ遊べない（lands が空。stageRule は null、startRun は投げる）
 //   makeName(mode) → 神の部品（adventure-kami.js の kamiStage・MAKE_RULES など）へ渡す遊び方の名前。裏は元の遊び方の名前、ほかは そのまま。画面もこれを通す
 //   遊び方ごとの決まり（問題の数・クリアの線・段・いのち・まもり・おまけ・★）は、中の表 PLANS に1つにまとめてある。鬼の数の種類と いのちは ONI_RULES
-//     裏（MODE_TABLE に base がある遊び方）は PLANS に無い。元の遊び方の決まりに、表 LAP_RULES の裏の決まりを重ねて作る（lapPlan。元の遊び方の しばりは残して、裏の しばりを足す）。今 LAP_RULES にあるのは、元がハードの裏（lap2）だけ
+//     裏（MODE_TABLE に base がある遊び方）は PLANS に無い。元の遊び方の決まりに、表 LAP_RULES の裏の決まりを重ねて作る（lapPlan。元の遊び方の しばりは残して、裏の しばりを足す）。今 LAP_RULES にあるのは、元がハードの裏（lap2）と、元がふつうの裏（lapPlain）
 //   mode 'ura' はハード（4つの国・stage 1〜8）、'oni' は鬼ハード（land は 'pf' だけ・stage 1〜8）。ふつうの 'stage' とは別の遊び方で、記録も別（state の tiers）
 //     ハード: 段は 5〜11・ボスは 10〜12。要る いっぱつは 森8・峠5・分配5・里9・ボス9 で、解き方を見たら届かない。ボスの まもりは 相棒のちからの数−2。
 //       ヒントを先に出さない・続けてまちがえても やさしくしない・assist は効かない
@@ -77,11 +77,12 @@
 //     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: ハードの決まりに、表 LAP_RULES.ura を重ねた物。森の段・問題数・要る いっぱつ（1〜6面）はハードと同じ（数の幅は、1・2・7面とボスだけ裏の表 LAP2_WIDTH）。ほかの国は、2つ上の面の段の問題（LAP2_DS_REST）で、1〜3面は問題がハードより2問多く、落としてよいのは1問（LAP2_MORE）。4面からは問題数がハードと同じで、全部いっぱつが要る。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
 //       blind 割った後の数を見せない（同じ素数を2回以上使う数だけを出す。genRepeat） ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
 //       once の面（7・8面）は、しばりの表に書いた数まで落としてよく、こえたら その場で終わる（needFirst は 問題数 − その数）。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
-//   stageRule({ mode:'stage'|'ura'|'oni'|'kami'|'zkami'|'lap2', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数。しばりのある面だけ binds（{blind:true, …}）も持つ
-//   longestRun(only) → 1回で答える問題の、いちばん多い数（全部の遊び方の中で。今は 裏の里の12問。only(mode) で遊び方をしぼれる） ／ lap2Width(stage, d) → 裏の森の数の幅 {cap 上限, count:[少, 多] 素数の個数, wide 裏だけの幅か}（使う素数は段 d の物） ／ lap2Line(land, stage, ハードの決まり＋once) → 裏のクリアの線（試験も使う）
+//     裏（ふつう）（mode 'lapPlain'。4つの国）: ふつうの決まりに、表 LAP_RULES.stage を重ねた物。しばり・問題数は裏（ハード）と同じで、落としてよい数と 見てよい解き方が 1問ずつ多い。森の段は ふつうと同じ（数の幅は、どの面も裏の表 PLAIN_WIDTH）、ほかの国は ふつうの2つ上の面の段（PLAIN_DS_REST）。やさしくする事・ヒントは無い
+//   stageRule({ mode:'stage'|'ura'|'oni'|'kami'|'zkami'|'lap2'|'lapPlain', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数。しばりのある面だけ binds（{blind:true, …}）も持つ
+//   longestRun(only) → 1回で答える問題の、いちばん多い数（全部の遊び方の中で。今は 裏の里の12問。only(mode) で遊び方をしぼれる） ／ lapWidth(元の遊び方, stage, d) → 裏の森の数の幅 {cap 上限, count:[少, 多] 素数の個数, wide 裏だけの幅か}（使う素数は段 d の物。lap2Width(stage, d) は元がハードの分） ／ lap2Line(land, stage, ハードの決まり＋once) → 裏のクリアの線（試験も使う）
 //   missLimit(run) → 今の問題で、この回数まちがえたら解き方を見せる ／ missesLeft(run) → あと何回まちがえられるか ／ solvedByOf(run) → 今の問題の solvedBy
 //     どれも run.play.mistakes から毎回数える。今の問題が無い時は null
-//   startRun({ mode:'stage'|'ura'|'oni'|'kami'|'zkami'|'lap2'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
+//   startRun({ mode:'stage'|'ura'|'oni'|'kami'|'zkami'|'lap2'|'lapPlain'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
 //     level は今のレベル（相棒のちからを決める。省くと 1）。assist は「やさしい回」（ステージだけ。全部の問題でヒントを先に出し、★は1まで）
 //     replayHalf（経験値を半分にする）は、その遊び方（ふつう・ハード・鬼・神・裏）の★が もう3の時に true を渡す
 //     questions はリベンジの問題（前から REVIEW_QUESTIONS 問だけを使う）
@@ -269,6 +270,12 @@
   //   1・2面: 段の幅だと数が106・162種類しか無く、形が少ないので、決まった押し方で当たる
   //   7面・ボス: 段の幅だと、鬼と同じくらいのクリア率になる（tests/hard-rates.mjs の表で決めた）
   const LAP2_WIDTH = { 1: { cap: 1700, count: [2, 6] }, 2: { cap: 2000, count: [2, 6] }, 7: { cap: 100000, count: [5, 8] }, 8: { cap: 100000, count: [5, 8] } };
+  // 元がふつうの裏の森だけの、数の幅。使う素数とキーは段の物。値は、作れる数が問題数の10倍以上になり、割れる素数の顔ぶれだけで使い方が分からない所（tests/hard-rates.mjs の表で決めた）
+  //   1面: 使う素数が 2・3・5 だけなので、上限も個数も ここまで広げないと 100種類にならない
+  const PLAIN_WIDTH = {
+    1: { cap: 3500, count: [2, 10] }, 2: { cap: 1000, count: [2, 7] }, 3: { cap: 1000, count: [3, 7] }, 4: { cap: 2000, count: [3, 7] },
+    5: { cap: 3500, count: [3, 7] }, 6: { cap: 5000, count: [3, 7] }, 7: { cap: 10000, count: [4, 7] }, 8: { cap: 10000, count: [4, 7] }
+  };
   // base は元の遊び方。裏だけの幅の表は、元の遊び方ごとに LAP_RULES の width が持つ
   const lapWidth = (base, stage, d) => { const { width } = LAP_RULES[base], { cap, count } = width[stage] || PF_RULES[d]; return { cap, count, wide: stage in width }; };
   const lap2Width = (stage, d) => lapWidth('ura', stage, d);
@@ -861,7 +868,7 @@
     kami: modeRow(null, ['pf'], MAKING),
     zkami: modeRow(null, ['pf'], MAKING),
     lap2: modeRow('ura', LANDS),
-    lapPlain: modeRow('stage', []),
+    lapPlain: modeRow('stage', LANDS),
     lapOni: modeRow('oni', [], { lives: true }),
     lapKami: modeRow('kami', [], MAKING),
     lapZkami: modeRow('zkami', [], MAKING)
@@ -902,6 +909,16 @@
     return { total: all, needFirst: land === 'pf' ? needFirst : early ? needFirst + LAP2_MORE : all, maxShown, shields };
   }
 
+  // 元がふつうの裏（mode は 'lapPlain'）の決まり。使うのは、下の LAP_RULES.stage だけ。裏（ハード）との差は、落としてよい数と 見てよい解き方が 1問ずつ多い事と、問題の段・数の幅だけ
+  const oneMore = binds => binds.map(b => (b && b.once !== undefined ? { ...b, once: b.once + 1 } : b));
+  const PLAIN_BINDS = oneMore(LAP2_BINDS), PLAIN_BINDS_REST = oneMore(LAP2_BINDS_REST);
+  // 森のほかの、出す段。LAP2_DS_REST と同じ決め方で、ふつうの2つ上の面の段（いちばん上は、ふつうのボスの段）
+  const PLAIN_DS_REST = [null, [3], [4], [5], [6], [7], [7, 8], [8], [8]];
+  function plainLine(land, stage, from) {
+    const line = lap2Line(land, stage, { ...from, needFirst: URA_NEED_FIRST[land], maxShown: 0 });
+    return from.once === undefined ? { ...line, needFirst: line.needFirst - 1, maxShown: 1 } : line;
+  }
+
   const lifeStars = (firstCount, total) => (firstCount === total ? 3 : 2);   // いのちの遊び方と、裏の★
   // 裏の決まりの表。鍵は元の遊び方（MODE_TABLE の base）。元の決まりに重ねる物だけを書く（重ね方は lapPlan）。行の無い遊び方の裏は、始められない
   //   binds(国) 面ごとの しばり（値が true でない once は、落としてよい問題の数） ／ ds(国) 面ごとの出す段（null は、元の遊び方と同じ段）
@@ -910,6 +927,10 @@
     ura: {
       binds: land => (land === 'pf' ? LAP2_BINDS : LAP2_BINDS_REST), ds: land => (land === 'pf' ? null : LAP2_DS_REST),
       line: lap2Line, width: LAP2_WIDTH, stars: lifeStars
+    },
+    stage: {
+      binds: land => (land === 'pf' ? PLAIN_BINDS : PLAIN_BINDS_REST), ds: land => (land === 'pf' ? null : PLAIN_DS_REST),
+      line: plainLine, width: PLAIN_WIDTH, stars: lifeStars
     }
   };
 
@@ -981,7 +1002,7 @@
     review: ({ questions }) => ({ total: questions.length, needFirst: questions.length })
   };
   // 裏の決まり。元の遊び方の決まりは planOf から取り（遊べる国・相棒のちからも、元の遊び方と同じに効く）、そこへ重ねる
-  //   元のまま boss・lives・easier・toGo・plainArt ／ 表から total・needFirst・maxShown・shields（line）、ds、stars ／ binds は、元の しばりに表の しばりを足す ／ bonus は、重ねた段で計算し直す
+  //   元のまま boss・lives ／ どの裏でも同じ easier（やさしくしない）・toGo（あと何問を渡す）・plainArt（絵で答えを見せない） ／ 表から total・needFirst・maxShown・shields（line）、ds、stars ／ binds は、元の しばりに表の しばりを足す ／ bonus は、重ねた段で計算し直す
   //   面の番号の外は、元の遊び方が決まりを返しても（'stage' は返す）、ここで止める
   //   review・zukan は、外側の planOf が裏の行（MODE_TABLE）の値にする
   function lapPlan(run) {
@@ -990,7 +1011,8 @@
     const limits = rule.binds(land)[stage], ds = (rule.ds(land) || [])[stage] || from.ds;
     return {
       ...from, ...rule.line(land, stage, { ...from, once: limits.once }), ds, bonus: clearBonus({ d: Math.max(...ds), boss: from.boss }),
-      binds: { ...from.binds, ...Object.fromEntries(Object.keys(limits).map(name => [name, true])) }, stars: rule.stars
+      binds: { ...from.binds, ...Object.fromEntries(Object.keys(limits).map(name => [name, true])) }, stars: rule.stars,
+      toGo: true, easier: false, plainArt: true
     };
   }
   // 遊べない国は、ここで閉じる（中の表も神の部品も呼ばない）。'stage' だけは、前から国を見ていないので そのまま
@@ -1169,7 +1191,7 @@
     genQuestion, genOniQuestion, questionKey, questionRef, questionFromRef,
     pfStart, pfAct, LAST_PRIME_HINT, pfSolution, checkNumber, dlWeight, firstMeet,
     xpForAnswer, clearBonus, totalForLevel, levelFromXp, titleFor, companionFormFor, unlocksAt, updateRating, perks, withPerk, nextMilestone,
-    startRun, runNextQuestion, runAnswer, runSummary, stageRule, lap2Line, lap2Width, longestRun, missLimit, missesLeft, solvedByOf, towerD, isGuardFloor, towerPass, towerStartFloor
+    startRun, runNextQuestion, runAnswer, runSummary, stageRule, lap2Line, lapWidth, lap2Width, longestRun, missLimit, missesLeft, solvedByOf, towerD, isGuardFloor, towerPass, towerStartFloor
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_CORE = api;

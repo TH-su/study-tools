@@ -1,6 +1,6 @@
 // ハード・鬼ハード・裏モードと、素数スピードの「鬼」が、どのくらい難しいかの表を出す道具（試験ではない）。
 //   node tests/hard-rates.mjs            全部
-//   node tests/hard-rates.mjs forest     森だけ（ほかに lands 峠・分配・里 ／ speed 素数スピード）
+//   node tests/hard-rates.mjs forest     森だけ（ほかに lands 峠・分配・里 ／ plain 裏（ふつう）の4つの国 ／ speed 素数スピード）
 // 模擬の遊び手に、core・speed の本物の口で遊ばせて数える。種を決めてあるので、何度回しても同じ表になる。
 // 遊び手の率は仮置き（材料は公開の素数当てゲームの実測で、大人も含む）。実機の手ざわりは、この表では分からない。
 // 満たす線を1つでも外れたら、その行を ✖ で出して終了コード 1。hard.test.js も、ここの数え方を借りる
@@ -341,6 +341,38 @@ function lands() {
   table(`峠・分配・里の裏モードのクリア率（1ます ${RUNS}回）`, ['国', 'ステージ', ...rates.flatMap(p => [`${p.toFixed(2)} ハード`, `${p.toFixed(2)} 裏`])], lapRows('lap2', 'ハード'));
 }
 
+/* ---------- 裏（ふつう） ---------- */
+// 線: 裏（ハード）≦ 裏（ふつう）＜ ふつう（じょうず・ふつうの遊び手）。残りを計算しない手は、裏（ハード）と同じ線。出る数の種類は、問題数の10倍以上
+const PLAIN = 'lapPlain';
+// その面で出る数の種類（出してみて数える。種類の多い面は、出しきれない分だけ少なく出る）
+export function numberKinds(mode, stage, count = 20000) {
+  const rng = CORE.makeRng(stage * 4243), run = CORE.startRun({ mode, land: 'pf', stage }), seen = new Set();
+  for (let i = 0; i < count; i++) seen.add(CORE.runNextQuestion(run, rng, {}).q.n);
+  return seen.size;
+}
+const between = (plain, base, lap, where) => harder(plain, base, where) && lap <= plain;
+function plain() {
+  const names = ['じょうず', 'ふつう'], threes = [['stage', 'ふつう', 'stage'], [PLAIN, '裏（ふつう）', 'stage'], ['lap2', '裏（ハード）', 'ura']];
+  table(`裏（ふつう）の森のクリア率（1ます ${RUNS}回）`, ['ステージ', '出る数の種類', ...names.flatMap(name => threes.map(([, label]) => `${label}・${name}`)), '裏（ふつう）・完ぺき'], STAGES.map(stage => {
+    const kinds = numberKinds(PLAIN, stage), { total } = CORE.stageRule({ mode: PLAIN, land: 'pf', stage }), perfect = forestRate(PLAIN, stage, '完ぺき', RUNS, 'stage');
+    return [stageName(stage), String(kinds) + check(kinds >= total * 10, `森 ${stageName(stage)} 出る数 ${kinds}種類`), ...names.flatMap(name => {
+      const [base, v, lap] = threes.map(([mode, , seedAs]) => forestRate(mode, stage, name, RUNS, seedAs)), where = `森 ${PLAIN} ${stageName(stage)} ${name}`;
+      return [pct(base), pct(v) + check(between(v, base, lap, where), `${where}: ふつう ${pct(base)}・裏（ふつう） ${pct(v)}・裏（ハード） ${pct(lap)}`), pct(lap)];
+    }), pct(perfect) + check(perfect === 1, `森 ${PLAIN} ${stageName(stage)} 完ぺき ${pct(perfect)}`)];
+  }));
+  table('裏（ふつう）の森の、残りを計算しない解き手のクリア率', ['ステージ', ...MASH_HANDS.map(([, , label]) => label), ...GUESS_HANDS.map(([, label]) => label)], STAGES.map(stage => {
+    const mash = MASH_HANDS.map(([way, gap]) => mashRate(stage, way, gap, RUNS, PLAIN)), [, , silent, once] = mash, labels = [...MASH_HANDS.map(([, , label]) => label), ...GUESS_HANDS.map(([, label]) => label)];
+    if (silent > once) misses.push(`裏（ふつう） 連打の得 ${stageName(stage)} ${pct(silent)}・1回ずつ ${pct(once)}`);
+    return [stageName(stage), ...[...mash, ...GUESS_HANDS.map(([way]) => guessRate(stage, way, RUNS, PLAIN))].map((v, i) => pct(v) + check(v < mashLine(stage), `裏（ふつう） 残りを計算しない解き手 ${stageName(stage)} ${labels[i]} ${pct(v)}`))];
+  }));
+  const rows = [];
+  for (const land of ['mul', 'dl', 'kj']) for (const stage of STAGES) rows.push([CORE.LAND_NAMES[land], stageName(stage), ...LAND_P.flatMap(p => {
+    const [base, v, lap] = threes.map(([mode, , seedAs]) => landRate(mode, land, stage, p, seedAs)), where = `${land} ${PLAIN} ${stageName(stage)} いっぱつ率${p}`;
+    return [pct(base), pct(v) + check(p === 1 ? v === 1 : between(v, base, lap, where), `${where}: ふつう ${pct(base)}・裏（ふつう） ${pct(v)}・裏（ハード） ${pct(lap)}`), pct(lap)];
+  })]);
+  table(`裏（ふつう）の峠・分配・里のクリア率（1ます ${RUNS}回）`, ['国', 'ステージ', ...LAND_P.flatMap(p => threes.map(([, label]) => `${p.toFixed(2)} ${label}`))], rows);
+}
+
 /* ---------- 素数スピード ---------- */
 const WEIGHT = { 2: 0.7, 3: 1.0, 5: 0.7, 7: 1.8, 11: 2.2 };   // 素数の重さ（adventure-speed.js の説明の表の写し）
 export const weightOf = rem => {
@@ -430,7 +462,7 @@ function speed() {
 
 /* ---------- 入口 ---------- */
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const parts = { forest, lands, speed }, names = process.argv.slice(2);
+  const parts = { forest, lands, plain, speed }, names = process.argv.slice(2);
   const unknown = names.filter(name => !Object.prototype.hasOwnProperty.call(parts, name));
   if (unknown.length) {
     process.stderr.write(`知らない名前: ${unknown.join('・')}（使える名前: ${Object.keys(parts).join('・')}）\n`);

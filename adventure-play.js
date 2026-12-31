@@ -263,7 +263,7 @@
   /* ---------- あそびかた ---------- */
   const HOW_KEY = 'advcfg_howto';
   let howNow = [];   // 端末に書けなかった分。開いている間は2度出さない
-  // 裏の説明は ふつうと違うので、見た印を、裏の遊び方ごとに分ける（元がハードの裏は lap2:pf）
+  // 裏の説明は ふつうと違うので、見た印を、裏の遊び方ごとに分ける（裏（ハード）は lap2:pf）
   const LAPS = Object.keys(C.MODE_TABLE).filter(mode => C.MODE_TABLE[mode].lap), howMark = (mode, land) => (LAPS.includes(mode) ? `${mode}:${land}` : land);
   const HOW_MARKS = C.LANDS.flatMap(land => [land, ...LAPS.map(mode => howMark(mode, land))]);
   function seenHow() {
@@ -1234,7 +1234,7 @@
     const lack = sum.needFirst - sum.firstCount;
     const name = params.stage ? stageName(params.stage) : '', boss = params.stage === BOSS_STAGE;
     const words = {
-      // ハードと裏（ハード）
+      // ハードと裏（ハード）・裏（ふつう）
       hard: () => {
         if (sum.escaped) return ['ボスは にげていった', 'とき方は 見たね。もう一度 ちょうせんしよう'];
         const { first, shown } = sum.toGo, tier = A.tiers[mode], { binds } = C.stageRule({ mode, land: params.land, stage: params.stage });
