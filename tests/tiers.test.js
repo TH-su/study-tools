@@ -13,7 +13,7 @@ const STATE = require('../adventure-state.js');
 const STORE = require('../adventure-store.js');
 const SYNC = require('../adventure-sync.js');
 const KOTOWAZA = require('../kotowaza-data.js');
-const { before, skip } = require('./before-speedkami.js');
+const { before, skip, news, trim } = require('./before-speedkami.js');
 
 const viaJson = v => JSON.parse(JSON.stringify(v));
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
@@ -53,6 +53,7 @@ test('記録: 今までの遊び方の出来事を何百も続けても、前の
   };
   let a = OLD.newState(at(T0), 'x', deps), b = fresh();
   // 新しく増えた知らせは3つだけ: 鬼に初めて勝った時の「神が ひらいた」と、神ハードのクリアで「絶対神ハードが ひらいた」と、ハードのボスの初めてのクリアで「裏（ハード）が ひらいた」（裏の開く条件を足したため）。前の版は どれも知らないので、比べる時にだけ除き、出るべき時に出ている事をここで確かめる
+  // 後から遊べるようになった国の知らせ（news）も、比べる時にだけ除く
   const isNew = r => r.type === 'unlock' && ['speedKami', 'zkami', 'lap2'].includes(r.what), told = [];
   const seen = new Set();
   for (let i = 0; i < 700; i++) {
@@ -63,13 +64,14 @@ test('記録: 今までの遊び方の出来事を何百も続けても、前の
     const beaten = ev.type === 'runEnd' && ev.mode === 'ura' && ev.stage === 8 && ev.cleared && !STATE.tierStage(b, 'ura', ev.land, 8).clears;
     assert.deepEqual(y.rewards.filter(isNew), firstOni ? [{ type: 'unlock', what: 'speedKami', rival: ev.rival }] : opened ? [{ type: 'unlock', what: 'zkami', land: 'pf' }] : beaten ? [{ type: 'unlock', what: 'lap2', land: ev.land }] : [], where);
     if (firstOni) told.push(ev.rival);
-    assert.equal(JSON.stringify([y.applied, y.rewards.filter(r => !isNew(r)), y.state]), JSON.stringify([x.applied, x.rewards, x.state]), where);
+    const later = news(y.rewards, b, y.state);
+    assert.equal(JSON.stringify([y.applied, y.rewards.filter(r => !isNew(r) && !later.includes(r)), y.state]), JSON.stringify([x.applied, x.rewards, x.state]), where);
     a = x.state; b = y.state;
     if (y.applied) seen.add([ev.type, ev.mode, ev.strength].join());
     if (i % 25 === 0) {
       assert.equal(SYNC.fingerprint(b), before('sync').fingerprint(a, deps));
-      const { speedKami, speedZettai, lap2, zkami, lapPlain, lapOni, ...tiers } = STATE.summary(b, now, D).tiers, was = OLD.summary(a, now, deps);
-      assert.deepEqual({ ...STATE.summary(b, now, D), tiers }, was);
+      const sum = trim(STATE.summary(b, now, D)), { speedKami, speedZettai, ...tiers } = sum.tiers, was = OLD.summary(a, now, deps);
+      assert.deepEqual({ ...sum, tiers }, was);
       assert.deepEqual([speedKami.length, speedZettai.length], [8, 8]);
       assert.equal(JSON.stringify(STATE.validateState(viaJson(b), D)), JSON.stringify(OLD.validateState(viaJson(a), deps)));
     }

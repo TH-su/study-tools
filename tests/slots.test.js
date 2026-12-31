@@ -12,12 +12,13 @@ const STATE = require('../adventure-state.js');
 const STORE = require('../adventure-store.js');
 const SYNC = require('../adventure-sync.js');
 const KOTOWAZA = require('../kotowaza-data.js');
-const BEFORE = require('./before-slots.js'), { before, skip } = BEFORE;
+const OPEN_LANDS = require('./open-lands.js');
+const BEFORE = require('./before-slots.js'), { before, skip, isNew, news, trim } = BEFORE;
 // この版を出す前に公開していた版と、その1つ前（形の番号 4・3）
 const PUBLIC = require('./before.js')('d1b94c32dd694234daf8a5a4ea1792398697160f'), LAST = require('./before-lap2.js');
 
 const STAGES = [1, 2, 3, 4, 5, 6, 7, 8], CTX = { kotowaza: KOTOWAZA };
-const SLOTS = ['oniRest', 'kamiRest', 'lapPlain', 'lapOni', 'lapKami', 'lapZkami'], REST = ['mul', 'dl', 'kj'], EMPTY = SLOTS.filter(key => !['lapPlain', 'lapOni'].includes(key)), ODD = ['constructor', '__proto__', 'toString', '', null, undefined];
+const SLOTS = ['oniRest', 'kamiRest', 'lapPlain', 'lapOni', 'lapKami', 'lapZkami'], REST = ['mul', 'dl', 'kj'], EMPTY = SLOTS.filter(key => !(OPEN_LANDS[key] || []).length), ODD = ['constructor', '__proto__', 'toString', '', null, undefined];
 const viaJson = v => JSON.parse(JSON.stringify(v));
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const D = { tz: 540 }, T0 = '2026-12-29', at = day => Date.parse(day + 'T03:00:00Z');
@@ -29,9 +30,8 @@ const oldDeps = () => ({ tz: 540, state: before('state'), core: before('core'), 
 const same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), why);   // 並びまで同じ
 
 /* ---------- 前の版と1字も同じ ---------- */
-// まとめを比べる時に外すのは、後から遊べるようになった tiers.lapPlain・tiers.lapOni（前の版には無い）と、tiers.lap2 の open（裏の開いている面の数）だけ。裏（ハード）に開く条件を足したので、裏を遊んでいない国で 1 → 0 に変わる（新しい数は lapopen.test.js が見る）
-const withoutPlain = sum => { const { lapPlain, lapOni, ...tiers } = sum.tiers; return { ...sum, tiers }; };
-const withoutLapOpen = full => { const sum = withoutPlain(full); return { ...sum, tiers: { ...sum.tiers, lap2: Object.fromEntries(Object.entries(sum.tiers.lap2).map(([land, { open, ...rest }]) => [land, rest])) } }; };
+// まとめを比べる時に外すのは、後から遊べるようになった遊び方と国の行（trim。前の版には無い）と、tiers.lap2 の open（裏の開いている面の数）だけ。裏（ハード）に開く条件を足したので、裏を遊んでいない国で 1 → 0 に変わる（新しい数は lapopen.test.js が見る）
+const withoutLapOpen = full => { const sum = trim(full); return { ...sum, tiers: { ...sum.tiers, lap2: Object.fromEntries(Object.entries(sum.tiers.lap2).map(([land, { open, ...rest }]) => [land, rest])) } }; };
 // 架空の記録を、前の版で作る
 function oldRecords() {
   const deps = oldDeps(), OLD = deps.state, run = (s, list) => list.reduce((x, ev) => { const r = OLD.applyEvent(x, ev, at(T0), deps); assert.ok(r.applied, JSON.stringify(ev)); return r.state; }, s);
@@ -57,8 +57,9 @@ test('前と同じ: ありえない出来事（遊べない国・知らない遊
       const q = CORE.genQuestion(CORE.LANDS.includes(land) ? land : 'pf', 1 + Math.floor(rng() * 12), CORE.makeRng(i), CTX);
       const ev = rng() < 0.4 ? { type: 'answer', eid: 's' + (++ids), mode, land, d: q.d, solvedBy: pick(['first', 'retry', 'shown']), q, primes: q.factors, marks: { horn: true }, card: q.t }
         : rng() < 0.9 ? end({ mode, land, stage, floor: stage, cleared, stars: cleared ? 1 + Math.floor(rng() * 3) : 0 }) : duel(pick(['normal', 'oni', 'kami', 'zettai', 'constructor']));
-      const x = OLD.applyEvent(a, ev, now, deps), y = STATE.applyEvent(b, ev, now, D);
-      same([y.applied, y.rewards, y.state], [x.applied, x.rewards, x.state], JSON.stringify(ev));
+      if (isNew(mode, land)) continue;   // 後から遊べるようになった組の回は、前の版が断るので比べない
+      const x = OLD.applyEvent(a, ev, now, deps), y = STATE.applyEvent(b, ev, now, D), later = news(y.rewards, b, y.state);
+      same([y.applied, y.rewards.filter(r => !later.includes(r)), y.state], [x.applied, x.rewards, x.state], JSON.stringify(ev));
       if (i % 20 === 0) same(withoutLapOpen(STATE.summary(y.state, now, D)), withoutLapOpen(OLD.summary(x.state, now, deps)));
       tried.add(`${ev.type} ${mode} ${land} ${y.applied}`);
       for (const r of y.rewards) if (r.type === 'unlock') told.add(r.what);
@@ -66,12 +67,13 @@ test('前と同じ: ありえない出来事（遊べない国・知らない遊
     }
     assert.deepEqual(SLOTS.filter(key => key in b.tiers), []);
   }
-  for (const what of ['runEnd zkami pf true', 'runEnd oni mul false', 'answer kami kj false', 'runEnd lapKami pf false', 'runEnd constructor pf false', 'runEnd lap2 dl true']) assert.ok(tried.has(what), what);
+  for (const what of ['runEnd zkami pf true', ...['oni', 'kami', 'zkami'].flatMap(mode => REST.filter(land => !OPEN_LANDS[mode].includes(land)).flatMap(land => [`runEnd ${mode} ${land} false`, `answer ${mode} ${land} false`])), 'runEnd lapKami pf false', 'runEnd constructor pf false', 'runEnd lap2 dl true']) assert.ok(tried.has(what), what);
   for (const what of ['ura', 'oni', 'kami', 'zkami', 'uraStage', 'zkamiStage', 'lap2Stage']) assert.ok(told.has(what), what);
 });
 test('前と同じ: 6つの遊び方の 遊べる国の8つの面で、始める前の決まり・問題の列・途中・まとめが1字も同じ。遊べない国は、同じ文で始められない', { skip }, () => {
   const OLD = before('core');
   for (const mode of ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2']) for (const land of [...CORE.LANDS, 'x']) for (const stage of [...STAGES, 0, 9]) {
+    if (isNew(mode, land)) continue;
     const params = { mode, land, stage, level: 1 + stage * 5 }, why = JSON.stringify(params), rule = CORE.stageRule(params);
     same(rule, OLD.stageRule(params), why);
     if (!rule) {
@@ -112,21 +114,9 @@ test('表: 遊べる国には必ず記録の置き場がある（ふつうは ti
   assert.ok(!Object.isFrozen(CORE.LANDS), '国の並び（CORE.LANDS）は、前と同じ物のまま');
   assert.deepEqual([STATE.slotOf('stage', 'pf'), STATE.slotOf('oni', 'pf'), STATE.slotOf('ura', 'kj'), STATE.slotOf('zkami', 'dl'), STATE.slotOf('kami', 'pf')], [null, 'oni', 'ura', 'zkami', 'kami']);
 });
-// 国や遊び方を足す時に、この行だけを直す（閉じた組は、ほかの試験が表から作る）
+// 国を足す時に直すのは、open-lands.js の自分の国の行だけ（閉じた組は、ほかの試験が表から作る）
 test('表: いま遊べる国', () => {
-  const now = Object.fromEntries(Object.entries(CORE.MODE_TABLE).map(([mode, { lands }]) => [mode, lands.join()])), ALL = 'pf,mul,dl,kj';
-  assert.deepEqual(now, {
-    stage: ALL,
-    ura: ALL,
-    oni: 'pf',
-    kami: 'pf',
-    zkami: 'pf',
-    lap2: ALL,
-    lapPlain: ALL,
-    lapOni: 'pf',
-    lapKami: '',
-    lapZkami: ''
-  });
+  assert.deepEqual(Object.fromEntries(Object.entries(CORE.MODE_TABLE).map(([mode, { lands }]) => [mode, [...lands]])), OPEN_LANDS);
 });
 test('表: 「ふつう」のほかは、どの遊び方の どの国にも記録の置き場が1つだけある。鬼と神の森のほかは、別の鍵', () => {
   const pairs = STATE.TIER_EXTRAS.filter(row => row.shape === 'stages').flatMap(row => row.lands.map(land => `${row.mode || row.key} ${land}`)), first = [...CORE.LANDS.map(land => `ura ${land}`), 'oni pf'];
@@ -209,6 +199,8 @@ const good = r => { assert.deepEqual([r.ok, r.problem, r.applied], [true, null, 
 const played = () => [...upTo('stage', 3), ...upTo('ura', 3), ...upTo('oni', 2), ...upTo('kami', 2), ...upTo('zkami', 1), ...upTo('lap2', 2, 'mul'), duel('normal'), duel('oni'), duel('kami')];
 const fresh = () => STATE.newState(at(T0), 'x', D);
 const runAll = (s, events, part = STATE, deps = D) => events.reduce((x, ev) => good({ ok: true, problem: null, ...part.applyEvent(x, ev, at(T0), deps) }).state, s);
+// 後から足した置き場から読む行を外した、まとめ
+const withoutSlots = sum => ({ ...sum, tiers: Object.fromEntries(Object.entries(sum.tiers).map(([mode, rows]) => [mode, Array.isArray(rows) ? rows : Object.fromEntries(Object.entries(rows).filter(([land]) => !SLOTS.includes(STATE.slotOf(mode, land))))])) });
 const only = (s, keys = SLOTS) => Object.fromEntries(keys.filter(key => s.tiers && key in s.tiers).map(key => [key, s.tiers[key]]));
 // 置き場 keys に、鍵と国と面で違う数を入れた記録。読み直して直す所が無い事を見てから使う
 function slotted(s, keys = SLOTS) {
@@ -225,9 +217,9 @@ const tab = (st, deps = D, store = STORE) => { const s = store.create({ ...deps,
 const depsOf = version => ({ tz: 540, state: version.before('state'), core: version.before('core'), speed: version.before('speed') });
 const VERSIONS = [['絶対神まで（番号 5）', BEFORE, 5], ['公開中の版（番号 4）', PUBLIC, 4], ['その1つ前（番号 3）', LAST, 3]], skipAll = skip || PUBLIC.skip || LAST.skip;
 
-test('置き場の入った記録: 出来事を書く・読み直す・控えから戻す・書き出して読み込む、のどれでも中身が1字も変わらない。まとめは、遊べる裏（ふつう・鬼ハード）の行のほかは、置き場が無い時と同じ', () => {
+test('置き場の入った記録: 出来事を書く・読み直す・控えから戻す・書き出して読み込む、のどれでも中身が1字も変わらない。まとめは、後から足した置き場の行のほかは、置き場が無い時と同じ', () => {
   const plain = runAll(fresh(), played()), full = slotted(plain), want = JSON.stringify(only(full));
-  same(withoutPlain(STATE.summary(full, at(T0), D)), withoutPlain(STATE.summary(plain, at(T0), D)));
+  same(withoutSlots(STATE.summary(full, at(T0), D)), withoutSlots(STATE.summary(plain, at(T0), D)));
   assert.deepEqual(Object.keys(STATE.summary(full, at(T0), D).tiers), ['ura', 'oni', 'speedOni', 'kami', 'speedKami', 'speedZettai', 'lap2', 'zkami', 'lapPlain', 'lapOni']);
   const next = runAll(full, played());
   assert.equal(JSON.stringify(only(next)), want);

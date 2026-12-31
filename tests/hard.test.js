@@ -624,7 +624,7 @@ test('state: tiers の形。無ければ無いまま・足りない所は黙っ�
 test('state: summary に、ハード・鬼の★の合計・開いている所・回数', () => {
   const s = run(opened(), [end({ stars: 3 }), end({ stage: 2 }), end({ mode: 'oni', stars: 3 }), end({ mode: 'oni', cleared: false }), vs({})]), { tiers } = STATE.summary(s, at(T0), D);
   assert.deepEqual(tiers.ura.pf, { open: 3, stars: 5, starsMax: 24, cleared: 2, clears: 2, plays: 2 });
-  assert.deepEqual(tiers.oni, { pf: { open: 2, stars: 3, starsMax: 24, cleared: 1, clears: 1, plays: 2 } });
+  assert.deepEqual([Object.keys(tiers.oni), tiers.oni.pf], [CORE.MODE_TABLE.oni.lands, { open: 2, stars: 3, starsMax: 24, cleared: 1, clears: 1, plays: 2 }]);
   assert.deepEqual([tiers.ura.kj.open, tiers.speedOni.length, tiers.speedOni[0]], [1, 8, { open: true, wins: 1, losses: 0 }]);
 });
 

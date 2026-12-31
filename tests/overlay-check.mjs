@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 import { runChecks, switchTier, tierState } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
-const CORE = require('../adventure-core.js'), STATE = require('../adventure-state.js'), KOTOWAZA = require('../kotowaza-data.js');
+const CORE = require('../adventure-core.js'), STATE = require('../adventure-state.js'), KOTOWAZA = require('../kotowaza-data.js'), OPEN_LANDS = require('./open-lands.js');
 const DAY = 86400000, NO_XP = { first: 0, retry: 0, bonus: 0, total: 0 }, PHONE = { width: 390, height: 844 }, BOSS = CORE.RULES.BOSS_STAGE, SAVE_ID = 'check';
 const MODES = Object.entries(CORE.MODE_TABLE);
 const PLAYABLE = MODES.flatMap(([mode, row]) => row.lands.map(land => ({ mode, land, row })));
@@ -90,7 +90,9 @@ const NAMES = { stage: 'ふつう', ura: 'ハード', oni: '鬼ハード', kami:
 // 同じ条件で開く遊び方のうち、先に並ぶ物。両方とも閉じている時、地図の1行と「うら」を押した文は、この1つの事を言う
 const firstOf = mode => Object.keys(LOCKS).find(m => LOCKS[m].need.join() === LOCKS[mode].need.join());
 // その遊び方より前に並ぶ遊び方を開く所まで（地図の1行は、閉じている最初の1つの事を言うため）
-const pathTo = (mode, land) => Object.keys(LOCKS).slice(0, Object.keys(LOCKS).indexOf(mode)).filter(m => CORE.MODE_TABLE[m].lands.includes(land) && firstOf(m) !== firstOf(mode)).map(m => LOCKS[m].need);
+const needsTo = (mode, land) => Object.keys(LOCKS).slice(0, Object.keys(LOCKS).indexOf(mode)).filter(m => CORE.MODE_TABLE[m].lands.includes(land) && firstOf(m) !== firstOf(mode)).map(m => LOCKS[m].need);
+// 裏（鬼ハード）は、鬼ハードでクリアした面まで開く。鬼の面は、神ハードのある国では上の道に入っている。無い国では、ここで足す
+const pathTo = (mode, land) => { const steps = needsTo(mode, land); return mode === 'lapOni' && !steps.some(([m]) => m === 'oni') ? [...steps, ['oni', LOCKS.lapOni.opens]] : steps; };
 
 await runChecks(async ({ open, check }) => {
   const noError = (p, name) => check(`${name}: ページのエラー0・外への通信0`, p.log.errors.length === 0 && p.log.outside.length === 0, p.log);
@@ -173,26 +175,16 @@ await runChecks(async ({ open, check }) => {
   }
 
   /* えらぶ窓に並ぶ物。国 × 記録の形で、行・鍵・文・★の数が決まりどおりか。決まりから手で書いた物 */
-  const FRONT = {
-    pf: ['stage', 'ura', 'oni', 'kami', 'zkami'],
-    mul: ['stage', 'ura'],
-    dl: ['stage', 'ura'],
-    kj: ['stage', 'ura']
-  };
-  const BACKS = {   // 裏は、元の遊び方の順
-    pf: ['lapPlain', 'lap2', 'lapOni'],
-    mul: ['lapPlain', 'lap2'],
-    dl: ['lapPlain', 'lap2'],
-    kj: ['lapPlain', 'lap2']
-  };
-  const BACK = BACKS.pf;
+  // 並びは手で書いた物（裏は、元の遊び方の順）。どの国にあるかは open-lands.js から
+  const rowsIn = order => Object.fromEntries(CORE.LANDS.map(land => [land, order.filter(mode => OPEN_LANDS[mode].includes(land))]));
+  const FRONT = rowsIn(['stage', 'ura', 'oni', 'kami', 'zkami']), BACK = ['lapPlain', 'lap2', 'lapOni'], BACKS = rowsIn(BACK);
   //   steps クリアした面 ／ tried 1回遊んで届かなかった遊び方 ／ open 開いている遊び方 ／ locks いつもと違う鍵の文 {遊び方: {line 窓の行, tap 押した時}} ／ line 地図の1行（見る国だけ） ／ stars ★の数（1面で2こ。書いていない物は 0）
   const SHAPES = {
     '何もしていない': { steps: () => [], open: ['stage'], stars: {} },
     'ハードまで': { steps: () => [['stage', 2]], open: ['stage', 'ura'], stars: { stage: 4 } },
-    '全部開いた': { steps: land => [['stage', 8], ['ura', 8], ...(land === 'pf' ? [['oni', 2], ['kami', 2], ['zkami', 3]] : []), ['lap2', 1], ['lapPlain', 2], ...(land === 'pf' ? [['lapOni', 1]] : [])], open: ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2', 'lapPlain', 'lapOni'], stars: { stage: 16, ura: 16, oni: 4, kami: 4, zkami: 6, lap2: 2, lapPlain: 4, lapOni: 2 } },
+    '全部開いた': { steps: land => [['stage', 8], ['ura', 8], ['oni', 2], ['kami', 2], ['zkami', 3], ['lap2', 1], ['lapPlain', 2], ['lapOni', 1]].filter(([mode]) => OPEN_LANDS[mode].includes(land)), open: ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2', 'lapPlain', 'lapOni'], stars: { stage: 16, ura: 16, oni: 4, kami: 4, zkami: 6, lap2: 2, lapPlain: 4, lapOni: 2 } },
     'ハードのボスまで（鬼ハードは まだ）': { steps: () => [['stage', 8], ['ura', 8]], open: ['stage', 'ura', 'oni', 'lap2', 'lapPlain'], stars: { stage: 16, ura: 16 }, locks: { lapOni: ONI_FIRST } },
-    '昔の決まりで裏（ハード）が開いた': { steps: () => [['stage', 2], ['ura', 3], ['lap2', 2]], open: ['stage', 'ura', 'oni', 'lap2'], stars: { stage: 4, ura: 6, lap2: 4 }, line: land => (land === 'pf' ? null : LOCKS.lapPlain.line) },
+    '昔の決まりで裏（ハード）が開いた': { steps: () => [['stage', 2], ['ura', 3], ['lap2', 2]], open: ['stage', 'ura', 'oni', 'lap2'], stars: { stage: 4, ura: 6, lap2: 4 }, line: land => (OPEN_LANDS.kami.includes(land) ? null : LOCKS.lapPlain.line) },
     '裏（ハード）だけ遊んだ': { steps: () => [], tried: 'lap2', open: ['stage', 'lap2'], stars: {} }
   };
   const starsIn = text => { const m = text.match(/(\d+)\/24$/); return m ? Number(m[1]) : text; };   // 数の全部を取り出す（後ろだけ見ると、16 も 6 に見える）

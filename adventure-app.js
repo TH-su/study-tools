@@ -1069,7 +1069,7 @@
   }
   // ふつうの ほかの遊び方の★。1回でも終えた国だけ、国の行の下に小さく出す
   function tierStars(tiers, land) {
-    const list = Object.keys(TIERS).filter(tier => tier !== 'stage' && tiers[tier][land] && tiers[tier][land].plays > 0);
+    const list = Object.keys(TIERS).filter(tier => tier !== 'stage' && tierOf(tier).lands.includes(land) && tiers[tier][land].plays > 0);
     return list.length ? h('span', { class: 'adv-land-tiers' }, list.map(tier => h('span', { 'data-tier': tier }, h('b', {}, rt(TIERS[tier])), h('span', {}, art(ART.star(starsOf(tiers, tier, land) > 0, 'ほし'), 'adv-inline'), `${starsOf(tiers, tier, land)}`)))) : null;
   }
 
@@ -1260,7 +1260,7 @@
           class: 'adv-tier adv-way-row', ...tierColor(tier, land), 'aria-current': tier === now ? 'true' : null, autofocus: tier === now, 'aria-disabled': shut ? 'true' : null,
           onclick: e => {
             sfx('tap');
-            if (shut) {
+            if (shut && isShut(tier, land)) {   // 窓を開いている間に別の窓で開いた時は、鍵の行でも、そこへ移る（地図も描き直る）
               said.replaceChildren(rt(lockTap(tier, land), [TIERS[tier]]));
               // 文が出ると下の段が高くなる。押した行がその下に かくれたら、見える所まで送る
               box.style.scrollPaddingBottom = `${said.parentNode.offsetHeight + 24}px`;
@@ -1294,7 +1294,7 @@
         class: 'adv-side', 'aria-pressed': String(toBack === back), 'aria-disabled': shut ? 'true' : null,
         onclick: () => {
           sfx('tap');
-          if (shut) { toast(lockTap(Object.keys(TIERS).find(isBack), land)); return; }   // 名前は、地図の1行と同じ TIERS の順の先頭
+          if (shut && backs.every(tier => isShut(tier, land))) { toast(lockTap(Object.keys(TIERS).find(isBack), land)); return; }   // 名前は、地図の1行と同じ TIERS の順の先頭
           if (toBack === back) return;
           if (toBack) frontBefore = now;
           moveTier(toBack ? backOf(land, now) : frontOf(land, now), land, '.adv-side[aria-pressed="true"]');
@@ -1324,9 +1324,15 @@
   }
   // ハード・鬼ハードの、どんな問題か（段は core の stageRule の物）と、クリアの決まり
   const NO_HINT_ART = '見た目の ヒントは ないよ';
-  // 鬼ハードと、その裏の分。国 → 文を作る口（鬼を遊べる国には、ここに行が要る）。れいの数は、その遊び方の作り手から
+  // 鬼ハードと、その裏の分。国 → 文を作る口（鬼を遊べる国には、ここに行が要る。null は、まだ無い国）。れいの数は、その遊び方の作り手から
   const ONI_LINE = {
-    pf: (stage, tier) => `れい  ${Math.max(...Array.from({ length: 12 }, (_, i) => CORE.genOniQuestion(stage, CORE.makeRng(100 * stage + i), { recent: [] }, 'pf', tier).n))}。${NO_HINT_ART}`
+    pf: (stage, tier) => `れい  ${Math.max(...Array.from({ length: 12 }, (_, i) => CORE.genOniQuestion(stage, CORE.makeRng(100 * stage + i), { recent: [] }, 'pf', tier).n))}。${NO_HINT_ART}`,
+    // かけ算の峠（mul）
+    mul: null,
+    // 分配の塔（dl）
+    dl: null,
+    // ことわざの里（kj）
+    kj: null
   };
   function tierLine(tier, land, stage, { ds }) {
     if (CORE.makeName(tier) === 'oni') return ONI_LINE[land](stage, tier);

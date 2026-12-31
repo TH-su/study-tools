@@ -232,7 +232,7 @@
     return solvable ? makePf(d, factors) : null;
   }
 
-  // 鬼ハードの出題。国 → 面ごとの決まり。難しさは この表だけで決まる（tests/hard-rates.mjs の表を見て決めた）。国を足す時は、下の ONI_HANDS にも同じ国の行を足す
+  // 鬼ハードの出題。国 → 面ごとの決まり。難しさは この表だけで決まる（tests/hard-rates.mjs の表を見て決めた）。国を足す時は、自分の国の行（null は、まだ無い国）だけを書き換える。下の ONI_HANDS・LAP_ONI_BINDS、MODE_TABLE の lands、画面の ONI_LINE も同じ。間の注は動かさない（別の国を足す変更と、行がぶつからないように）
   //   どの国も: questions 問題の数 ／ lives いのち（この回数目の おてつきで終わり）
   //   森: mix 数の種類の割合
   //   裏（鬼ハード）も同じ表を使い、many だけを「同じ素数を2回以上・違う素数を2つ以上 使う数」に しぼる（oniPool）
@@ -247,7 +247,13 @@
       { questions: 6, lives: 2, mix: { three: 0.05, pair: 0.35, many: 0.5, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 4], from: 11, cap: 500000 }, prime: { cap: 997 } },
       { questions: 5, lives: 1, mix: { three: 0.05, pair: 0.35, many: 0.5, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 4], from: 7, cap: 1000000 }, prime: { cap: 997 } },
       { questions: 7, lives: 1, mix: { three: 0.05, pair: 0.35, many: 0.5, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 5], from: 7, cap: 5000000 }, prime: { cap: 997 } }
-    ]
+    ],
+    // かけ算の峠（mul）
+    mul: null,
+    // 分配の塔（dl）
+    dl: null,
+    // ことわざの里（kj）
+    kj: null
   };
   const THREE_FROM = 13;
   // 素数 list から count こ（同じ物もよい）掛けて cap までに収まる組を全部。小さい順の並び
@@ -728,7 +734,13 @@
   const genRepeatQuestion = (base, stage, d, rng, ctx) => drawFresh(() => genRepeat(base, stage, clampD(d), rng), ctx);
   // 鬼の問題の作り方。国 → make(stage, rng, ctx, mode) その国の1問 ／ ds(stage) 段（クリアのおまけも、この段で決まる） ／ hint いつも同じヒントの文（省くと、問題が持つ文のまま）
   const ONI_HANDS = {
-    pf: { make: genOniPf, ds: () => [MAX_D], hint: '小さい 素数から じゅんに たしかめよう' }   // hint は、どの数でも同じ文（数の種類が分からないように）
+    pf: { make: genOniPf, ds: () => [MAX_D], hint: '小さい 素数から じゅんに たしかめよう' },   // hint は、どの数でも同じ文（数の種類が分からないように）
+    // かけ算の峠（mul）
+    mul: null,
+    // 分配の塔（dl）
+    dl: null,
+    // ことわざの里（kj）
+    kj: null
   };
   // その国の鬼の、面の決まりと作り方。ONI_RULES と ONI_HANDS の両方に行がある時だけ（片方でも無ければ null。その国は始められない）
   const oniRow = (land, stage) => (ONI_HANDS[land] && ONI_RULES[land] && ONI_RULES[land][stage] ? { ...ONI_RULES[land][stage], ...ONI_HANDS[land] } : null);
@@ -877,20 +889,33 @@
   //   base 裏の時の、元の遊び方（裏でなければ null。lap は base がある物だけ true） ／ lands いま遊べる国。空の遊び方は、記録の置き場だけがあって、まだ遊べない（閉じておく仕組みは、これ1つだけ）
   //   lives いのちで戦うか ／ make 「つくる」問題か ／ needsKami adventure-kami.js が要るか ／ record 段の成績・ちから・リベンジに入れるか ／ zukan 図鑑（素数・ことわざの札・印）に入れるか
   const modeRow = (base, lands, on) => Object.freeze({ base, lands: Object.freeze([...lands]), lives: false, make: false, needsKami: false, lap: base !== null, record: false, zukan: false, ...on });
+  const openLands = rows => Object.keys(rows).filter(land => rows[land]);   // 国 → 遊べるか、の行から、遊べる国だけ
   const MAKING = { lives: true, make: true, needsKami: true };
   const MODE_TABLE = Object.freeze({
     stage: modeRow(null, LANDS, { record: true, zukan: true }),
     ura: modeRow(null, LANDS, { record: true, zukan: true }),
-    oni: modeRow(null, [   // 国は1行に1つ（国を足す差分が、別の行になるように）
-      'pf',
-    ], { lives: true, zukan: true }),
+    oni: modeRow(null, openLands({
+      pf: true,
+      // かけ算の峠（mul）の鬼
+      mul: false,
+      // 分配の塔（dl）の鬼
+      dl: false,
+      // ことわざの里（kj）の鬼
+      kj: false
+    }), { lives: true, zukan: true }),
     kami: modeRow(null, ['pf'], MAKING),
     zkami: modeRow(null, ['pf'], MAKING),
     lap2: modeRow('ura', LANDS),
     lapPlain: modeRow('stage', LANDS),
-    lapOni: modeRow('oni', [
-      'pf',
-    ], { lives: true }),
+    lapOni: modeRow('oni', openLands({
+      pf: true,
+      // かけ算の峠（mul）の裏の鬼
+      mul: false,
+      // 分配の塔（dl）の裏の鬼
+      dl: false,
+      // ことわざの里（kj）の裏の鬼
+      kj: false
+    }), { lives: true }),
     lapKami: modeRow('kami', [], MAKING),
     lapZkami: modeRow('zkami', [], MAKING)
   });
@@ -940,10 +965,16 @@
     return from.once === undefined ? { ...line, needFirst: line.needFirst - 1, maxShown: 1 } : line;
   }
 
-  // 元が鬼の裏（mode は 'lapOni'）の、面ごとの しばり。国 → 表。使うのは、下の LAP_RULES.oni だけ（国を足す時は、行を足す）
+  // 元が鬼の裏（mode は 'lapOni'）の、面ごとの しばり。国 → 表。使うのは、下の LAP_RULES.oni だけ（null は、まだ無い国）
   //   いのちで戦うので、チャンス1回（once）は付けない
   const LAP_ONI_BINDS = {
-    pf: [null, ...Array(3).fill({ blind: true }), ...Array(5).fill({ blind: true, nolist: true })]
+    pf: [null, ...Array(3).fill({ blind: true }), ...Array(5).fill({ blind: true, nolist: true })],
+    // かけ算の峠（mul）
+    mul: null,
+    // 分配の塔（dl）
+    dl: null,
+    // ことわざの里（kj）
+    kj: null
   };
 
   const lifeStars = (firstCount, total) => (firstCount === total ? 3 : 2);   // いのちの遊び方と、裏の★

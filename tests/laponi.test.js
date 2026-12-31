@@ -13,7 +13,7 @@ const STORE = require('../adventure-store.js');
 const { before, skip } = require('./before-laponi.js');
 
 const MODE = 'lapOni', LANDS = CORE.MODE_TABLE[MODE].lands, STAGES = [1, 2, 3, 4, 5, 6, 7, 8], BOSS = CORE.RULES.BOSS_STAGE;
-const D = { tz: 540 }, T0 = Date.parse('2027-01-01T03:00:00Z'), CTX = { recent: [] };
+const D = { tz: 540 }, T0 = Date.parse('2027-01-01T03:00:00Z'), CTX = { recent: [], kotowaza: require('../kotowaza-data.js') };
 const viaJson = v => JSON.parse(JSON.stringify(v)), same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), why);
 let ids = 0;
 const end = over => ({ type: 'runEnd', eid: 'n' + (++ids), mode: MODE, land: 'pf', stage: 1, cleared: true, stars: 2, xp: { total: 10 }, firstCount: 7, comboMax: 7, ms: 1000, ...over });
@@ -207,7 +207,7 @@ test('難しさ: どの面も、割れ方を知らない手ではクリアでき
   for (const stage of STAGES) {
     assert.equal(forestRate(MODE, stage, '完ぺき', 100, 'oni'), 1);
     for (const [top, label] of UNKNOWING) assert.ok(smallOnlyRate(stage, top, 800, MODE) < mashLine(stage), `${stage}面 ${label}`);
-    for (const [way, gap, label] of MASH_HANDS) assert.ok(mashRate(stage, way, gap, 400, MODE) <= mashRate(stage, way, gap, 400, 'oni') + 0.005, `${stage}面 ${label}`);
+    for (const [way, gap, label] of MASH_HANDS) assert.ok(mashRate(stage, way, gap, 400, MODE) <= mashRate(stage, way, gap, 400, 'oni'), `${stage}面 ${label}`);
     for (const name of ['count', 'set']) { const [base, mine] = ['oni', MODE].map(mode => livesBest(mode, stage, name, 8000)); assert.ok(mine <= base, `${stage}面 いちばん得な手 ${name} 鬼 ${base}・裏（鬼） ${mine}`); }
   }
   for (const stage of [1, 2, 3]) assert.ok(forestRate(MODE, stage, 'じょうず', 1500, 'oni') < forestRate('oni', stage, 'じょうず', 1500), `${stage}面 じょうず`);
