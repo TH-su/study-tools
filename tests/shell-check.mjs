@@ -1379,8 +1379,8 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
       if (r.error) throw new Error(`git が動きません: ${r.error.message}`);
       if (r.status === 0) swap[file] = r.stdout; else GONE.push(file);
     }
-    // 幅375 は、前の版より下がったままの高さがある（高さ580 など）ので、ここでは 568・600・640 だけ
-    const NARROW = [320, 328, 329, 337, 359, 360, 374].flatMap(width => [454, 500, 501, 567, 568, 580, 600, 640, 667, 740, 760, 800].map(height => [width, height])), SCREENS = [...NARROW, [375, 568], [375, 600], [375, 640]];
+    // 幅375〜430 は、高さ640 以下だけ題のまわりを詰めている
+    const NARROW = [320, 328, 329, 337, 359, 360, 374].flatMap(width => [454, 500, 501, 567, 568, 580, 600, 640, 667, 740, 760, 800].map(height => [width, height])), SCREENS = [...NARROW, ...[375, 390, 393, 412, 430].flatMap(width => [454, 480, 568, 580, 590, 600, 620, 640].map(height => [width, height]))];
     const bottoms = async (opts, land, trial) => {
       const p = await open('', opts), out = [];
       await p.page.evaluate(([l, t]) => window.ADV_APP.go('map', { land: l, trial: t }), [land, Boolean(trial)]);
@@ -1414,9 +1414,18 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     });
     check(`${at}: 名前と矢印がボタンの中`, seen.inside, seen);
     check(`${at}: 「あたらしい」が ほかの字に重ならない`, seen.mark === true, seen);
+    await checkPage(p, at);
     await p.close();
   }
 
+  // いちばん長い題（里）と 2けたの★が、細い画面でも1行に並ぶ
+  for (const width of [328, 329, 335, 336, 337, 360]) {
+    const p = await open('', { width, height: 700, storage: { adv_state_v1: hardRecord(...upTo('stage', 'kj', 7)) }, reduced: true });
+    await openMap(p, 'kj');
+    const lines = await p.page.locator('.adv-head h1').evaluate(e => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight));
+    check(`里の題 幅${width}: 1行`, lines < 1.5, lines);
+    await p.close();
+  }
   // まだ何も開いていない地図（はじめての子が見る形）と、ハードを見ていても「つぎへ」は ふつう
   for (const size of [{ width: 375, height: 812 }, TINY, { width: 320, height: 640, fontScale: 2 }]) {
     const p = await open('', { ...size, storage: { adv_state_v1: hardRecord() }, reduced: true });
