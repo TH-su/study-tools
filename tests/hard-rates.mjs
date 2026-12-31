@@ -1,6 +1,6 @@
 // ハード・鬼ハード・裏モードと、素数スピードの「鬼」が、どのくらい難しいかの表を出す道具（試験ではない）。
 //   node tests/hard-rates.mjs            全部
-//   node tests/hard-rates.mjs forest     森だけ（ほかに lands 峠・分配・里 ／ speed 素数スピード）
+//   node tests/hard-rates.mjs forest     森だけ（ほかに lands 峠・分配・里 ／ plain 裏（ふつう）の4つの国 ／ speed 素数スピード）
 // 模擬の遊び手に、core・speed の本物の口で遊ばせて数える。種を決めてあるので、何度回しても同じ表になる。
 // 遊び手の率は仮置き（材料は公開の素数当てゲームの実測で、大人も含む）。実機の手ざわりは、この表では分からない。
 // 満たす線を1つでも外れたら、その行を ✖ で出して終了コード 1。hard.test.js も、ここの数え方を借りる
@@ -65,12 +65,12 @@ export function forestRate(mode, stage, name, runs = RUNS, seedAs = mode) {
   return cleared / runs;
 }
 const HANDS_MAX = 200;   // 1問の手数の上限。こえたら例外（決まりをこわした時に、終わらなくならないように）
-// 残りを覚えない解き手（裏の森）を遊ばせる。hand(q, press, run) は1問の解き方。press(手, あける時間ms) は結果を返し、もう答えられない時は null。press.hint は、その時の吹き出し
-function blindRate(stage, runs, hand) {
+// 残りを覚えない解き手（裏の森）を遊ばせる。mode は どの裏か（下の解き手も同じ。省くと裏（ハード））。hand(q, press, run) は1問の解き方。press(手, あける時間ms) は結果を返し、もう答えられない時は null。press.hint は、その時の吹き出し
+function blindRate(mode, stage, runs, hand) {
   const rng = CORE.makeRng(stage * 1000 + 77);
   let cleared = 0;
   for (let i = 0; i < runs; i++) {
-    let run = CORE.startRun({ mode: 'lap2', land: 'pf', stage });
+    let run = CORE.startRun({ mode, land: 'pf', stage });
     while (!CORE.runSummary(run).done) {
       run = CORE.runNextQuestion(run, rng, {});
       const { q } = run;
@@ -95,8 +95,8 @@ function blindRate(stage, runs, hand) {
 const DECLARE = { type: 'declare' }, tapOf = p => ({ type: 'tap', p }), dividing = q => q.keys.filter(p => q.n % p === 0);
 // はじめの数を割る素数だけは分かり、小さい順に gap ミリ秒おきに押して、最後に「素数だ！」と言う。way は、次の素数へ移る時:
 //   'miss' はずれと言われるまで同じキーを押し続ける ／ 'silent' 反応が無くなったら移る（連打の返事を手がかりにする） ／ 'once' どの素数も1回だけ
-export function mashRate(stage, way, gap, runs = RUNS) {
-  return blindRate(stage, runs, (q, press) => {
+export function mashRate(stage, way, gap, runs = RUNS, mode = 'lap2') {
+  return blindRate(mode, stage, runs, (q, press) => {
     for (const p of dividing(q)) for (let more = true; more;) {
       const got = press(tapOf(p), gap);
       more = got !== null && got !== 'finished' && (way === 'miss' ? got !== 'miss' : way === 'silent' && got === 'divided');
@@ -107,10 +107,10 @@ export function mashRate(stage, way, gap, runs = RUNS) {
 // 数の形: 小さい順の素数ごとの、使う回数（2×2×3×7 → '211'）
 export const shapeOf = q => dividing(q).map(p => q.factors.filter(f => f === p).length).join('');
 // その面で出る形の割合 [[形, 割合], …]（多い順）
-export function shapeShares(stage, count = 40000) {
+export function shapeShares(stage, count = 40000, mode = 'lap2') {
   const rng = CORE.makeRng(stage * 7919), seen = new Map();
   for (let i = 0; i < count; i++) {
-    const shape = shapeOf(CORE.runNextQuestion(CORE.startRun({ mode: 'lap2', land: 'pf', stage }), rng, {}).q);
+    const shape = shapeOf(CORE.runNextQuestion(CORE.startRun({ mode, land: 'pf', stage }), rng, {}).q);
     seen.set(shape, (seen.get(shape) || 0) + 1);
   }
   return [...seen].map(([shape, n]) => [shape, n / count]).sort((a, b) => b[1] - a[1]);
@@ -125,10 +125,10 @@ const SEES = {
   digits: q => [dividing(q).join(), squareMarks(q), String(q.n).length].join('/')                             // 顔ぶれと、4・9・25 で割れるか・けた数
 };
 // 見分けた事ごとの、ありうる使い方（素数ごとの回数）と、その割合
-function usesBySight(stage, see, count) {
+function usesBySight(mode, stage, see, count) {
   const rng = CORE.makeRng(stage * 6151), sights = new Map();
   for (let i = 0; i < count; i++) {
-    const { q } = CORE.runNextQuestion(CORE.startRun({ mode: 'lap2', land: 'pf', stage }), rng, {}), sight = see(q), uses = usesOf(q).join();
+    const { q } = CORE.runNextQuestion(CORE.startRun({ mode, land: 'pf', stage }), rng, {}), sight = see(q), uses = usesOf(q).join();
     if (!sights.has(sight)) sights.set(sight, new Map());
     sights.get(sight).set(uses, (sights.get(sight).get(uses) || 0) + 1 / count);
   }
@@ -164,9 +164,9 @@ function splitLeft(list, ids, took) {
   return { ones: ids.filter(isOne), more: ids.filter(i => !isOne(i)) };
 }
 // 見分けた事（SEES の名前）だけで、いちばん得な手を選び続ける解き手。残りの問題数と、まだ要る いっぱつの数も見て、手を変える
-export function sightRate(stage, name, runs = RUNS, count = 100000) {
-  const see = q => `${q.keys.length}:${SEES[name](q)}`, sights = usesBySight(stage, see, count), { total, needFirst, binds } = CORE.stageRule({ mode: 'lap2', land: 'pf', stage });
-  const chances = CORE.missLimit(CORE.runNextQuestion(CORE.startRun({ mode: 'lap2', land: 'pf', stage }), CORE.makeRng(1), {})), values = new Map();
+export function sightRate(stage, name, runs = RUNS, count = 100000, mode = 'lap2') {
+  const see = q => `${q.keys.length}:${SEES[name](q)}`, sights = usesBySight(mode, stage, see, count), { total, needFirst, binds } = CORE.stageRule({ mode, land: 'pf', stage });
+  const chances = CORE.missLimit(CORE.runNextQuestion(CORE.startRun({ mode, land: 'pf', stage }), CORE.makeRng(1), {})), values = new Map();
   // あと left 問で いっぱつが need 要る時の、クリアできる割合と、見分けた事ごとの手
   const at = (left, need) => {
     if (need > left) return { value: 0 };
@@ -183,7 +183,7 @@ export function sightRate(stage, name, runs = RUNS, count = 100000) {
     values.set(key, { value, plans });
     return values.get(key);
   };
-  return blindRate(stage, runs, (q, press, run) => {
+  return blindRate(mode, stage, runs, (q, press, run) => {
     const { plans } = at(total - run.results.length, Math.max(0, needFirst - run.results.filter(r => r.solvedBy === 'first').length)), sight = see(q);
     if (!plans || !plans.has(sight)) { while (!['finished', null].includes(press(DECLARE))); return; }   // もうクリアできない・見た事の無い問題
     const list = sights.get(sight), primes = dividing(q);
@@ -204,11 +204,11 @@ export function sightRate(stage, name, runs = RUNS, count = 100000) {
 //   'square' 4・9・25で割れる素数は2回・ほかは1回と決めつけ、最後の1個は押さずに「素数だ！」と言う
 //   'most' いちばん多い形を そのまま押す（割れる素数の数が同じ物の中で）。はずれたら、2番目・3番目に多い形の残りを押す
 //   'two' いちばん小さい素数を2回・ほかを1回ずつ ／ 'twoRetry' それで はずれた後だけ、小さい順に1つずつ押し足す
-export function guessRate(stage, way, runs = RUNS) {
-  if (way === 'best') return sightRate(stage, 'count', runs);
-  if (way === 'set') return sightRate(stage, 'set', runs);
-  const shares = way === 'most' ? shapeShares(stage).map(([shape, v]) => [[...shape].map(Number), v]) : null;
-  return blindRate(stage, runs, (q, press) => {
+export function guessRate(stage, way, runs = RUNS, mode = 'lap2') {
+  if (way === 'best') return sightRate(stage, 'count', runs, undefined, mode);
+  if (way === 'set') return sightRate(stage, 'set', runs, undefined, mode);
+  const shares = way === 'most' ? shapeShares(stage, undefined, mode).map(([shape, v]) => [[...shape].map(Number), v]) : null;
+  return blindRate(mode, stage, runs, (q, press) => {
     const primes = dividing(q);
     if (way === 'hold' || way === 'square') {
       const twice = p => p <= 5 && q.n % (p * p) === 0, guess = list => list.flatMap(p => (twice(p) ? [p, p] : [p])), end = got => got === null || got === 'finished';
@@ -256,13 +256,14 @@ function table(title, heads, rows) {
   say(`\n### ${title}\n\n| ${heads.join(' | ')} |\n|${heads.map(() => '---').join('|')}|`);
   for (const row of rows) say(`| ${row.join(' | ')} |`);
 }
+const baseOf = mode => CORE.MODE_TABLE[mode].base;   // 裏の、元の遊び方（裏でなければ null）
 const stageName = stage => (stage === CORE.RULES.BOSS_STAGE ? 'ボス' : String(stage));
 
-// 裏は、ハードよりクリア率が低い。両方とも 0% か 100% に張り付いた所だけは、同じを許して並べる
+// 裏は、元の遊び方よりクリア率が低い。両方とも 0% か 100% に張り付いた所だけは、同じを許して並べる
 const stuck = [];
-function harder(lap, hard, where) {
-  if (lap === hard && (lap === 0 || lap === 1)) { stuck.push(where); return true; }
-  return lap < hard;
+function harder(lap, base, where) {
+  if (lap === base && (lap === 0 || lap === 1)) { stuck.push(where); return true; }
+  return lap < base;
 }
 
 // 裏の線: じょうずの遊び手で、鬼のクリア率の何倍より低いか
@@ -270,13 +271,13 @@ export const oniShare = stage => (stage < 7 ? 1 : 0.8);
 function forest() {
   const names = Object.keys(PLAYERS), modes = [['stage', 'ふつう'], ['ura', 'ハード'], ['oni', '鬼'], ['lap2', '裏']];
   const rows = STAGES.map(stage => {
-    const rate = Object.fromEntries(modes.map(([mode]) => [mode, Object.fromEntries(names.map(name => [name, forestRate(mode, stage, name, RUNS, mode === 'lap2' ? 'ura' : mode)]))]));
+    const rate = Object.fromEntries(modes.map(([mode]) => [mode, Object.fromEntries(names.map(name => [name, forestRate(mode, stage, name, RUNS, baseOf(mode) || mode)]))]));
     return [stageName(stage), ...modes.flatMap(([mode]) => names.map(name => {
       const v = rate[mode][name], where = `森 ${mode} ${stageName(stage)} ${name} ${pct(v)}`;
       let ok = name !== '完ぺき' || v === 1;
       if (name === 'じょうず' && mode === 'ura') ok = v < rate.stage[name];
       if (name === 'じょうず' && mode === 'oni') ok = v >= ONI_LINES(stage)[0] && v <= ONI_LINES(stage)[1];
-      if (name !== '完ぺき' && mode === 'lap2') ok = harder(v, rate.ura[name], where);
+      if (name !== '完ぺき' && baseOf(mode)) ok = harder(v, rate[baseOf(mode)][name], where);
       if (name === 'じょうず' && mode === 'lap2') ok = ok && v < rate.oni[name] * oniShare(stage);
       if (name === 'ふつう' && mode === 'oni' && stage === CORE.RULES.BOSS_STAGE) ok = v < 0.01;
       return pct(v) + check(ok, where);
@@ -314,8 +315,20 @@ export function landRate(mode, land, stage, p, seedAs = mode, runs = RUNS) {
   }
   return cleared / runs;
 }
+// 峠・分配・里の、裏 mode と元の遊び方の表の行
+const LAND_P = [0.70, 0.85, 0.95, 1];
+function lapRows(mode, label) {
+  const base = baseOf(mode), rows = [];
+  for (const land of ['mul', 'dl', 'kj']) for (const stage of STAGES) {
+    rows.push([CORE.LAND_NAMES[land], stageName(stage), ...LAND_P.flatMap(p => {
+      const from = landRate(base, land, stage, p), v = landRate(mode, land, stage, p, base), where = `${land} ${stageName(stage)} いっぱつ率${p}`;
+      return [pct(from), pct(v) + check(p === 1 ? v === 1 : harder(v, from, where), `${where}: ${label} ${pct(from)}・裏 ${pct(v)}`)];
+    })]);
+  }
+  return rows;
+}
 function lands() {
-  const rates = [0.70, 0.85, 0.95, 1], rows = [];
+  const rates = LAND_P, rows = [];
   for (const land of ['mul', 'dl', 'kj']) for (const stage of [1, 4, 7, 8]) {
     const cells = rates.flatMap(p => {
       const plain = landRate('stage', land, stage, p), ura = landRate('ura', land, stage, p);
@@ -325,14 +338,40 @@ function lands() {
   }
   table(`峠・分配・里のクリア率（1ます ${RUNS}回）`, ['国', 'ステージ', ...rates.flatMap(p => [`${p.toFixed(2)} ふつう`, `${p.toFixed(2)} ハード`])], rows);
   // 裏。この遊び手の いっぱつ率は、問題の段が上がっても変わらない。だから、率の差は クリアの決まり（1〜3面は問題が2問多い・4面からは全部いっぱつ・7面とボスは その場で終わる）だけから出る
-  const lap = [];
-  for (const land of ['mul', 'dl', 'kj']) for (const stage of STAGES) {
-    lap.push([CORE.LAND_NAMES[land], stageName(stage), ...rates.flatMap(p => {
-      const hard = landRate('ura', land, stage, p), v = landRate('lap2', land, stage, p, 'ura');
-      return [pct(hard), pct(v) + check(p === 1 ? v === 1 : harder(v, hard, `${land} ${stageName(stage)} いっぱつ率${p}`), `${land} ${stageName(stage)} いっぱつ率${p}: ハード ${pct(hard)}・裏 ${pct(v)}`)];
-    })]);
-  }
-  table(`峠・分配・里の裏モードのクリア率（1ます ${RUNS}回）`, ['国', 'ステージ', ...rates.flatMap(p => [`${p.toFixed(2)} ハード`, `${p.toFixed(2)} 裏`])], lap);
+  table(`峠・分配・里の裏モードのクリア率（1ます ${RUNS}回）`, ['国', 'ステージ', ...rates.flatMap(p => [`${p.toFixed(2)} ハード`, `${p.toFixed(2)} 裏`])], lapRows('lap2', 'ハード'));
+}
+
+/* ---------- 裏（ふつう） ---------- */
+// 線: 裏（ハード）≦ 裏（ふつう）＜ ふつう（じょうず・ふつうの遊び手）。残りを計算しない手は、裏（ハード）と同じ線。出る数の種類は、問題数の10倍以上（1面だけ5倍以上。使う素数が 2・3・5 だけなので、10倍にすると2面より手数の多い問題になる）
+export const kindsLine = stage => (stage === 1 ? 5 : 10);
+const PLAIN = 'lapPlain';
+// その面で出る数の種類（出してみて数える。種類の多い面は、出しきれない分だけ少なく出る）
+export function numberKinds(mode, stage, count = 20000) {
+  const rng = CORE.makeRng(stage * 4243), run = CORE.startRun({ mode, land: 'pf', stage }), seen = new Set();
+  for (let i = 0; i < count; i++) seen.add(CORE.runNextQuestion(run, rng, {}).q.n);
+  return seen.size;
+}
+const between = (plain, base, lap, where) => harder(plain, base, where) && lap <= plain;
+function plain() {
+  const names = ['じょうず', 'ふつう'], threes = [['stage', 'ふつう', 'stage'], [PLAIN, '裏（ふつう）', 'stage'], ['lap2', '裏（ハード）', 'ura']];
+  table(`裏（ふつう）の森のクリア率（1ます ${RUNS}回）`, ['ステージ', '出る数の種類', ...names.flatMap(name => threes.map(([, label]) => `${label}・${name}`)), '裏（ふつう）・完ぺき'], STAGES.map(stage => {
+    const kinds = numberKinds(PLAIN, stage), { total } = CORE.stageRule({ mode: PLAIN, land: 'pf', stage }), perfect = forestRate(PLAIN, stage, '完ぺき', RUNS, 'stage');
+    return [stageName(stage), String(kinds) + check(kinds >= total * kindsLine(stage), `森 ${stageName(stage)} 出る数 ${kinds}種類`), ...names.flatMap(name => {
+      const [base, v, lap] = threes.map(([mode, , seedAs]) => forestRate(mode, stage, name, RUNS, seedAs)), where = `森 ${PLAIN} ${stageName(stage)} ${name}`;
+      return [pct(base), pct(v) + check(between(v, base, lap, where), `${where}: ふつう ${pct(base)}・裏（ふつう） ${pct(v)}・裏（ハード） ${pct(lap)}`), pct(lap)];
+    }), pct(perfect) + check(perfect === 1, `森 ${PLAIN} ${stageName(stage)} 完ぺき ${pct(perfect)}`)];
+  }));
+  table('裏（ふつう）の森の、残りを計算しない解き手のクリア率', ['ステージ', ...MASH_HANDS.map(([, , label]) => label), ...GUESS_HANDS.map(([, label]) => label)], STAGES.map(stage => {
+    const mash = MASH_HANDS.map(([way, gap]) => mashRate(stage, way, gap, RUNS, PLAIN)), [, , silent, once] = mash, labels = [...MASH_HANDS.map(([, , label]) => label), ...GUESS_HANDS.map(([, label]) => label)];
+    if (silent > once) misses.push(`裏（ふつう） 連打の得 ${stageName(stage)} ${pct(silent)}・1回ずつ ${pct(once)}`);
+    return [stageName(stage), ...[...mash, ...GUESS_HANDS.map(([way]) => guessRate(stage, way, RUNS, PLAIN))].map((v, i) => pct(v) + check(v < mashLine(stage), `裏（ふつう） 残りを計算しない解き手 ${stageName(stage)} ${labels[i]} ${pct(v)}`))];
+  }));
+  const rows = [];
+  for (const land of ['mul', 'dl', 'kj']) for (const stage of STAGES) rows.push([CORE.LAND_NAMES[land], stageName(stage), ...LAND_P.flatMap(p => {
+    const [base, v, lap] = threes.map(([mode, , seedAs]) => landRate(mode, land, stage, p, seedAs)), where = `${land} ${PLAIN} ${stageName(stage)} いっぱつ率${p}`;
+    return [pct(base), pct(v) + check(p === 1 ? v === 1 : between(v, base, lap, where), `${where}: ふつう ${pct(base)}・裏（ふつう） ${pct(v)}・裏（ハード） ${pct(lap)}`), pct(lap)];
+  })]);
+  table(`裏（ふつう）の峠・分配・里のクリア率（1ます ${RUNS}回）`, ['国', 'ステージ', ...LAND_P.flatMap(p => threes.map(([, label]) => `${p.toFixed(2)} ${label}`))], rows);
 }
 
 /* ---------- 素数スピード ---------- */
@@ -424,7 +463,7 @@ function speed() {
 
 /* ---------- 入口 ---------- */
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const parts = { forest, lands, speed }, names = process.argv.slice(2);
+  const parts = { forest, lands, plain, speed }, names = process.argv.slice(2);
   const unknown = names.filter(name => !Object.prototype.hasOwnProperty.call(parts, name));
   if (unknown.length) {
     process.stderr.write(`知らない名前: ${unknown.join('・')}（使える名前: ${Object.keys(parts).join('・')}）\n`);

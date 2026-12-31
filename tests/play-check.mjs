@@ -48,7 +48,32 @@ async function skipIntro(p) {
   if (await p.page.locator('.adv-play-intro').count()) await p.page.locator('.adv-play-intro').click({ force: true });
 }
 // 問題が出た直後の手は、二度押しよけで数えない。画面のボタンを本当に押す時は自然に待つので、要るのはキーボードと、直に click() を呼ぶ時だけ
-const canAnswer = p => p.page.locator('.adv-view[data-hold]').waitFor({ state: 'detached' });
+const canAnswer = p => (p.tick ? p.tick(700) : p.page.locator('.adv-view[data-hold]').waitFor({ state: 'detached' }));
+// 押しの間で合否が決まる場面の時計。ページの setTimeout と performance.now を、手で進める物に替える（押しは本物のマウスとキーのまま）。
+// 待ち（waitForTimeout）は機械が重いと長くずれ、よけの長さを越えた手は正しく次の問題の手になるので、本物の時計では間を決められない
+async function handTime(p) {
+  await p.page.evaluate(() => {
+    let now = performance.now(), no = 1e9;
+    const jobs = new Map(), clear = window.clearTimeout.bind(window);   // 替える前に始まった待ちは、本物の時計のまま
+    performance.now = () => now;
+    window.setTimeout = (fn, ms) => { jobs.set(++no, { at: now + Math.max(0, Number(ms) || 0), fn }); return no; };
+    window.clearTimeout = id => { if (!jobs.delete(id)) clear(id); };
+    window.tick = async ms => {
+      const end = now + ms;
+      for (;;) {
+        const next = [...jobs].filter(([, j]) => j.at <= end).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+        if (!next) break;
+        jobs.delete(next[0]);
+        now = Math.max(now, next[1].at);
+        next[1].fn();
+        await Promise.resolve();
+      }
+      now = end;
+    };
+  });
+  p.tick = ms => p.page.evaluate(n => window.tick(n), ms);
+  p.pass = async ms => { await p.page.waitForTimeout(ms); await p.tick(ms); };   // 絵の動き（本物の時計で動く）も進める時
+}
 // 今の問題に正しく答える
 async function solve(p) {
   await canAnswer(p);
@@ -57,6 +82,7 @@ async function solve(p) {
     let { rem } = run.play;
     while (rem > 1) {
       const f = CORE.smallestFactor(rem);
+      if (p.tick) await p.tick(320);   // 同じキーを続けて押しても、連打よけ（0.3秒）に当たらない間
       if (q.keys.includes(f)) await p.page.locator(`[aria-label="${f}で わる"]`).click(); else await press(p, '素数だ！');
       rem /= f;
     }
@@ -1774,25 +1800,27 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
   };
   for (const width of [375, 1280]) for (const gap of [0, 200, 300]) {
     const size = { width, height: width === 1280 ? 800 : 812 }, at = `二度押し ${width} ${gap}ms`;
-    const twice = async (p, x, y, times = 2) => { for (let i = 0; i < times; i++) { if (i) await p.page.waitForTimeout(gap); await p.page.mouse.click(x, y); } };
+    const twice = async (p, x, y, times = 2) => { for (let i = 0; i < times; i++) { if (i) await p.pass(gap); await p.page.mouse.click(x, y); } };
     {
       const p = await calm(saved(...lastBoss), size);
+      await handTime(p);
       await go(p, BOSS);
       await solve(p);
-      await p.page.waitForTimeout(380);
+      await p.tick(380);
       const b = await p.page.locator('.adv-play-acts .adv-btn--main').boundingBox();
       await twice(p, b.x + b.width / 2, b.y + b.height / 2);
       await unhurt(p, `${at}: つぎへ`);
       await solve(p);
       check(`${at}: 少し待てば答えられる`, (await session(p)).run.results.length === 2);
-      await p.page.waitForTimeout(380);
-      for (let i = 0; i < 2; i++) { if (i) await p.page.waitForTimeout(gap); await p.page.keyboard.press('Enter'); }
+      await p.tick(380);
+      for (let i = 0; i < 2; i++) { if (i) await p.tick(gap); await p.page.keyboard.press('Enter'); }
       await unhurt(p, `${at}: Enter`);
       noError(p, at);
       await p.close();
     }
     for (const reduced of [true, false]) {
       const p = await open('', { ...size, reduced, storage: saved(...lastBoss) });
+      await handTime(p);
       await p.page.evaluate(() => { window.ADV_APP.showTier('oni'); window.ADV_APP.go('map', { land: 'pf' }); });
       await p.page.locator('.adv-square[data-stage="8"] button').click();
       const b = await p.page.locator('dialog .adv-btn--main').boundingBox();
@@ -1803,6 +1831,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
     }
     {
       const p = await open('', { ...size, storage: saved(...lastBoss) });
+      await handTime(p);
       await go(p, BOSS);
       const b = await p.page.locator('.adv-play-declare').boundingBox();   // 登場の絵の下にある「素数だ！」の真上
       await twice(p, b.x + b.width / 2, b.y + b.height / 2);
@@ -1812,10 +1841,11 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
   }
   // もっと長い連打。何回押しても入らない（鬼のボス・いのち1つ）
   for (const reduced of [true, false]) for (const gap of [120, 180, 250, 330]) {
-    const burst = async (p, css, times) => { const b = await p.page.locator(css).boundingBox(); for (let i = 0; i < times; i++) { if (i) await p.page.waitForTimeout(gap); await p.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); } };
+    const burst = async (p, css, times) => { const b = await p.page.locator(css).boundingBox(); for (let i = 0; i < times; i++) { if (i) await p.pass(gap); await p.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); } };
     const at = `連打 ${gap}ms${reduced ? '（動きを控える）' : ''}`;
     for (const times of [5, 8]) {
       const p = await open('', { reduced, storage: saved(...lastBoss) });
+      await handTime(p);
       await p.page.evaluate(() => { window.ADV_APP.showTier('oni'); window.ADV_APP.go('map', { land: 'pf' }); });
       await p.page.locator('.adv-square[data-stage="8"] button').click();
       await burst(p, 'dialog .adv-btn--main', times);
@@ -1825,6 +1855,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
     }
     if (!reduced) for (const times of [6, 8]) {
       const p = await open('', { storage: saved(...lastBoss) });
+      await handTime(p);
       await go(p, BOSS);
       await burst(p, '.adv-play-declare', times);
       await unhurt(p, `${at}: 登場の絵 ${times}回`);
@@ -1833,24 +1864,21 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
       await p.close();
     }
   }
-  // 「つぎへ」の二度押し。鬼ハードは 0.6秒・ほかは 0.4秒 静かになるまで。待ちは少し長めにずれるので、画面に届いた間を測り、境目を越えた回は数えずに やり直す
-  for (const [params, limit, gaps] of [[BOSS, 600, [0, 200, 300, 400, 450, 550]], ...[['ura', 'pf'], ['stage', 'pf'], ['stage', 'mul'], ['stage', 'kj']].map(([mode, land]) => [{ mode, land, stage: 1 }, 400, [0, 200, 300, 370]])]) {
+  // 「つぎへ」の二度押し。鬼ハードは 0.6秒・ほかは 0.4秒 静かになるまで
+  for (const [params, gaps] of [[BOSS, [0, 200, 300, 400, 450, 550]], ...[['ura', 'pf'], ['stage', 'pf'], ['stage', 'mul'], ['stage', 'kj']].map(([mode, land]) => [{ mode, land, stage: 1 }, [0, 200, 300, 370]])]) {
     const p = await calm(saved(...lastBoss));
-    await p.page.evaluate(() => { window.downs = []; window.addEventListener('pointerdown', () => window.downs.push(performance.now()), true); });
+    await handTime(p);
     for (const gap of gaps) {
-      let real = Infinity;
-      for (let i = 0; i < 8 && real >= limit; i++) {
-        await go(p, params);
-        await solve(p);
-        await p.page.waitForTimeout(380);
-        const b = await p.page.locator('.adv-play-acts .adv-btn--main').boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
-        await p.page.mouse.click(x, y);
-        if (gap) await p.page.waitForTimeout(gap);
-        await p.page.mouse.click(x, y);
-        real = await p.page.evaluate(() => window.downs.at(-1) - window.downs.at(-2));
-      }
-      const { play } = (await session(p)).run, typed = await p.page.evaluate(() => document.querySelector('.adv-play-blank')?.textContent);
-      check(`つぎへ 2回 ${params.mode} ${params.land} ${gap}ms: 次の問題に入らない`, real < limit && await phase(p) === 'ask' && play.mistakes === 0 && !(play.taken || []).length && (typed === undefined || typed === '？'), [real, await phase(p), play, typed]);
+      await p.page.evaluate(() => window.ADV_APP.session.clear());   // 前の間の続きからでなく、毎回1問目から
+      await go(p, params);
+      await solve(p);
+      await p.tick(380);
+      const b = await p.page.locator('.adv-play-acts .adv-btn--main').boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+      await p.page.mouse.click(x, y);
+      await p.tick(gap);
+      await p.page.mouse.click(x, y);
+      const { play, results } = (await session(p)).run, typed = await p.page.evaluate(() => document.querySelector('.adv-play-blank')?.textContent);
+      check(`つぎへ 2回 ${params.mode} ${params.land} ${gap}ms: 次の問題に入らない`, results.length === 1 && await phase(p) === 'ask' && play.mistakes === 0 && !(play.taken || []).length && (typed === undefined || typed === '？'), [results.length, await phase(p), play, typed]);
     }
     noError(p, `つぎへ 2回 ${params.mode} ${params.land}`);
     await p.close();
@@ -1863,10 +1891,11 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
       if (!quiz[key]) quiz[key] = { q, params: { mode, land: 'mul', stage } };
     }
     const p = await calm(saved(opened('mul', 8), ...uraOpen('mul'), ...Array.from({ length: 6 }, (_, i) => cleared('ura', 'mul', i + 1))));
+    await handTime(p);
     const tried = { right: 0, none: 0 }, typedAs = {};
     const bad = [];
     const outcome = async name => {
-      await p.page.waitForTimeout(60);
+      await p.tick(60);
       const { run } = await session(p), after = await phase(p) === 'after', blank = await p.page.evaluate(() => document.querySelector('.adv-play-blank')?.textContent);
       if (after && run.results.length === 1 && run.results[0].solvedBy === 'first') tried.right += 1;
       else if (!after && run.play.mistakes === 0 && blank === '？') tried.none += 1;
@@ -1877,8 +1906,8 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
       const letters = [...String(one.q.answer)];
       const spots = byKey ? [] : await p.page.evaluate(l => [...l, 'こたえる'].map(t => { const r = [...document.querySelectorAll('.adv-play-numbers button')].find(b => b.textContent === t).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }), letters);
       await p.page.evaluate(() => window.ADV_APP.go('play', { ...window.ADV_APP.session.get().params, resume: true }));   // ここで 問題が出る
-      await p.page.waitForTimeout(from);
-      for (const [i, one2] of [...letters, 'Enter'].entries()) { if (i) await p.page.waitForTimeout(gap); if (byKey) await p.page.keyboard.press(one2); else await p.page.mouse.click(...spots[i]); }
+      await p.tick(from);
+      for (const [i, one2] of [...letters, 'Enter'].entries()) { if (i) await p.tick(gap); if (byKey) await p.page.keyboard.press(one2); else await p.page.mouse.click(...spots[i]); }
       const was = tried.right;
       await outcome(`${key}けた ${byKey ? 'キー' : '画面'} ${from}ms から ${gap}ms おき`);
       if (byKey) typedAs[tried.right > was ? 'ok' : 'ng'] = (typedAs[tried.right > was ? 'ok' : 'ng'] || 0) + 1;

@@ -1177,18 +1177,25 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     const p = await open('', { storage: { adv_state_v1: hardRecord(...TOP) }, reduced: true });
     await openMap(p, 'pf');
     await side(p, 'うら').click();
-    check('うら: 開いていれば裏の地図になり、押した切り替えにフォーカスが残る', await tierOf(p) === 'lap2' && await sideNow(p) === 'うら' && await kept(p) === 'lap2' && await focused(p) === 'adv-side');
-    check('うら: 読み上げ', await p.page.waitForFunction(() => document.getElementById('adv-say').textContent === '裏（ハード）の 地図', null, { timeout: 3000 }).then(() => true, () => false));
+    check('うら: ふつうの地図からは 裏（ふつう）の地図になり、押した切り替えにフォーカスが残る', await tierOf(p) === 'lapPlain' && await sideNow(p) === 'うら' && await kept(p) === 'lapPlain' && await focused(p) === 'adv-side');
+    check('うら: 読み上げ', await p.page.waitForFunction(() => document.getElementById('adv-say').textContent === '裏（ふつう）の 地図', null, { timeout: 3000 }).then(() => true, () => false));
     await side(p, 'うら').click();
-    check('うら: もう一度押しても変わらない', await tierOf(p) === 'lap2' && await kept(p) === 'lap2');
+    check('うら: もう一度押しても変わらない', await tierOf(p) === 'lapPlain' && await kept(p) === 'lapPlain');
     await reload(p);
-    check('うら: 読み直しても同じ遊び方・同じ側', await tierOf(p) === 'lap2' && await sideNow(p) === 'うら');
+    check('うら: 読み直しても同じ遊び方・同じ側', await tierOf(p) === 'lapPlain' && await sideNow(p) === 'うら');
     await side(p, 'おもて').click();
-    check('おもて: 前に見ていた物が分からない時は、裏の元の遊び方へ', await tierOf(p) === 'ura' && await sideNow(p) === 'おもて' && await kept(p) === 'ura' && await focused(p) === 'adv-side');
+    check('おもて: 前に見ていた物が分からない時は、裏の元の遊び方へ（裏（ふつう）→ ふつう）', await tierOf(p) === 'stage' && await sideNow(p) === 'おもて' && await kept(p) === null && await focused(p) === 'adv-side');
+    await switchTier(p.page, 'ura');
+    await side(p, 'うら').click();
+    check('うら: ハードの地図からは 裏（ハード）', await tierOf(p) === 'lap2' && await kept(p) === 'lap2');
+    await reload(p);
+    await side(p, 'おもて').click();
+    check('おもて: 前に見ていた物が分からない時は、裏の元の遊び方へ（裏（ハード）→ ハード）', await tierOf(p) === 'ura' && await sideNow(p) === 'おもて' && await kept(p) === 'ura' && await focused(p) === 'adv-side');
     await switchTier(p.page, 'oni');
     await side(p, 'おもて').click();
     check('おもて: もう一度押しても変わらない', await tierOf(p) === 'oni' && await kept(p) === 'oni');
     await side(p, 'うら').click();
+    check('うら: 元の遊び方が合う裏の無い 鬼ハードの地図からは 裏（ハード）', await tierOf(p) === 'lap2');
     await side(p, 'おもて').click();
     check('おもて: うらへ移る前に見ていた遊び方へ戻る', await tierOf(p) === 'oni' && await kept(p) === 'oni');
     await side(p, 'うら').click();
@@ -1203,7 +1210,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     check('ちからだめしの地図: 窓から切り替えられる', await tierOf(p) === 'oni' && !/ちからだめし/.test(await wordsOf(p, '.adv-map-about')));
     await p.page.evaluate(() => window.ADV_APP.go('map', { land: 'pf', trial: true }));
     await side(p, 'うら').click();
-    check('ちからだめしの地図: うらへ移れる', await tierOf(p) === 'lap2');
+    check('ちからだめしの地図: うらへ移れる（ふつうの裏）', await tierOf(p) === 'lapPlain');
     check('おもて・うら: エラー0', p.log.errors.length === 0, p.log.errors);
     await p.close();
   }
@@ -1271,7 +1278,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     const p = await open('', { storage: { adv_state_v1: hardRecord(...TOP) }, reduced: true });
     await openMap(p, 'pf');
     const front = await tierState(p.page);
-    check('あたらしい: 表では「あそびかた」のボタンと、窓の神ハードの行', front.mark && !front.other.fresh && front.list.filter(x => x.fresh).map(x => x.mode).join() === 'kami', front);
+    check('あたらしい: 表では「あそびかた」のボタンと、窓の神ハードの行。「うら」にも付く（裏（ふつう）を まだ開いていない）', front.mark && front.other.fresh && front.list.filter(x => x.fresh).map(x => x.mode).join() === 'kami', front);
     await checkPage(p, 'あたらしいの印がある地図');
     await side(p, 'うら').click();
     const back = await tierState(p.page);
@@ -1327,7 +1334,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await p.close();
   }
   // よるの色・ふりがな無し。字と地の差は 4.5 以上
-  for (const sky of ['day', 'night']) for (const furigana of [true, false]) for (const mode of ['stage', 'ura', 'oni', 'kami', 'lap2']) {
+  for (const sky of ['day', 'night']) for (const furigana of [true, false]) for (const mode of ['stage', 'ura', 'oni', 'kami', 'lap2', 'lapPlain']) {
     const at = `色 ${sky} ${mode} ふりがな${furigana ? 'あり' : 'なし'}`, state = JSON.parse(hardRecord(...TOP));
     Object.assign(state.settings, { sky, furigana });
     const p = await open('', { width: 320, height: 844, storage: { adv_state_v1: JSON.stringify(state), advcfg_tier: mode }, reduced: true });
@@ -1350,13 +1357,13 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   // 320×454 のボスの面のうち、説明が2行になる物（ちからだめし・森の裏）だけは、前の版でも画面に入らない高さなので、マスを見ない
   const upTo = (mode, land, top) => Array.from({ length: top }, (_, i) => [mode, land, i + 1]);
   const LOW = [TINY, { width: 320, height: 501 }, { width: 320, height: 529 }, { width: 320, height: 547 }, { width: 360, height: 500 }, { width: 390, height: 500 }];
-  for (const size of LOW) for (const [land, mode, trial] of [['pf', 'stage'], ['mul', 'stage'], ['dl', 'stage'], ['kj', 'stage'], ['pf', 'stage', true], ['pf', 'ura'], ['pf', 'kami'], ['pf', 'lap2']]) for (const next of [7, 8]) {
-    const list = mode === 'stage' ? upTo('stage', land, next - 1) : [...upTo('stage', 'pf', 8), ...upTo('ura', 'pf', mode === 'ura' ? next - 1 : 8), ['oni', 'pf', 1], ['oni', 'pf', 2], ...(['kami', 'lap2'].includes(mode) ? upTo(mode, 'pf', next - 1) : [])];
+  for (const size of LOW) for (const [land, mode, trial] of [['pf', 'stage'], ['mul', 'stage'], ['dl', 'stage'], ['kj', 'stage'], ['pf', 'stage', true], ['pf', 'ura'], ['pf', 'kami'], ['pf', 'lap2'], ['pf', 'lapPlain']]) for (const next of [7, 8]) {
+    const list = mode === 'stage' ? upTo('stage', land, next - 1) : [...upTo('stage', 'pf', 8), ...upTo('ura', 'pf', mode === 'ura' ? next - 1 : 8), ['oni', 'pf', 1], ['oni', 'pf', 2], ...(['kami', 'lap2', 'lapPlain'].includes(mode) ? upTo(mode, 'pf', next - 1) : [])];
     const at = `低い画面 ${size.width}×${size.height} ${land} ${trial ? 'ちからだめし' : mode} ${next}面`, p = await open('', { ...size, storage: { adv_state_v1: hardRecord(...list), advcfg_tier: mode, advcfg_kami_new: 'seen' }, reduced: true });
     await p.page.evaluate(([l, t]) => window.ADV_APP.go('map', { land: l, trial: t }), [land, Boolean(trial)]);
     const top = await inView(p.page, [...TIER_PARTS, '.adv-here-text', '.adv-map-about']);
     check(`${at}: 切り替え・「いまここ」・ひとことが1画面に入る`, top.length === 0, top);
-    if (size !== TINY || next === 7 || !(trial || mode === 'lap2')) {
+    if (size !== TINY || next === 7 || !(trial || ['lap2', 'lapPlain'].includes(mode))) {
       const out = await inView(p.page, [`.adv-square[data-stage="${next}"] [data-next]`]);
       check(`${at}: 次のマスが1画面に入る`, out.length === 0, out);
     }
@@ -1372,8 +1379,8 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
       if (r.error) throw new Error(`git が動きません: ${r.error.message}`);
       if (r.status === 0) swap[file] = r.stdout; else GONE.push(file);
     }
-    // 幅375 は、前の版より下がったままの高さがある（高さ580 など）ので、ここでは 568・600・640 だけ
-    const NARROW = [320, 328, 329, 337, 359, 360, 374].flatMap(width => [454, 500, 501, 567, 568, 580, 600, 640, 667, 740, 760, 800].map(height => [width, height])), SCREENS = [...NARROW, [375, 568], [375, 600], [375, 640]];
+    // 幅375〜430 は、高さ640 以下だけ題のまわりを詰めている
+    const NARROW = [320, 328, 329, 337, 359, 360, 374].flatMap(width => [454, 500, 501, 567, 568, 580, 600, 640, 667, 740, 760, 800].map(height => [width, height])), SCREENS = [...NARROW, ...[375, 390, 393, 412, 430].flatMap(width => [454, 480, 568, 580, 590, 600, 620, 640].map(height => [width, height]))];
     const bottoms = async (opts, land, trial) => {
       const p = await open('', opts), out = [];
       await p.page.evaluate(([l, t]) => window.ADV_APP.go('map', { land: l, trial: t }), [land, Boolean(trial)]);
@@ -1407,9 +1414,18 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     });
     check(`${at}: 名前と矢印がボタンの中`, seen.inside, seen);
     check(`${at}: 「あたらしい」が ほかの字に重ならない`, seen.mark === true, seen);
+    await checkPage(p, at);
     await p.close();
   }
 
+  // いちばん長い題（里）と 2けたの★が、細い画面でも1行に並ぶ
+  for (const width of [328, 329, 335, 336, 337, 360]) {
+    const p = await open('', { width, height: 700, storage: { adv_state_v1: hardRecord(...upTo('stage', 'kj', 7)) }, reduced: true });
+    await openMap(p, 'kj');
+    const lines = await p.page.locator('.adv-head h1').evaluate(e => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight));
+    check(`里の題 幅${width}: 1行`, lines < 1.5, lines);
+    await p.close();
+  }
   // まだ何も開いていない地図（はじめての子が見る形）と、ハードを見ていても「つぎへ」は ふつう
   for (const size of [{ width: 375, height: 812 }, TINY, { width: 320, height: 640, fontScale: 2 }]) {
     const p = await open('', { ...size, storage: { adv_state_v1: hardRecord() }, reduced: true });

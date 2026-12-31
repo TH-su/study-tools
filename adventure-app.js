@@ -153,10 +153,10 @@
       fresh: 'advcfg_zkami_new'
     };
   }
-  // 裏（ハード）（2周目）。しばりの文は bindLines
-  TIER_TABLE.lap2 = {
-    name: '裏（ハード）', about: land => bindLines(CORE.stageRule({ mode: 'lap2', land, stage: 1 }).binds)[0], sky: 'lap2'
-  };
+  // 裏（2周目）。しばりの文は bindLines。空と色は、どの裏も同じ（CSS は data-tier の頭の lap で見る）
+  const lapAbout = mode => land => bindLines(CORE.stageRule({ mode, land, stage: 1 }).binds)[0];
+  TIER_TABLE.lap2 = { name: '裏（ハード）', about: lapAbout('lap2'), sky: 'lap2' };
+  TIER_TABLE.lapPlain = { name: '裏（ふつう）', about: lapAbout('lapPlain'), sky: 'lap2', fresh: 'advcfg_lapplain_new' };
   const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
   // 遊べる国・いのちで戦うか・「つくる」問題かを、core の表から写す。足すのは今ある行だけ（表にあっても、まだ遊べない遊び方や部品の無い遊び方の行は作らない）
   if (CORE) for (const mode of Object.keys(TIER_TABLE)) { const { lands, lives, make } = CORE.MODE_TABLE[mode]; Object.assign(TIER_TABLE[mode], { lands, lives, make }); }
@@ -1228,7 +1228,8 @@
     return all.filter(tier => isBack(tier) === back && tierOf(tier).lands.includes(land)).sort((a, b) => place(a) - place(b));
   }
   let frontBefore = null;   // 「うら」へ移る前に見ていた表の遊び方。「おもて」で戻る。開いている間だけ覚える
-  const backOf = (land, now) => { const open = tiersIn(land, true).filter(tier => !isShut(tier, land)); return open.find(tier => modeOf(tier).base === now) || open[0]; };
+  // 元の遊び方が同じ裏。まだ遊べない（鬼・神など）か閉じていれば、開いている裏のうち、元の遊び方がいちばん上の物
+  const backOf = (land, now) => { const open = tiersIn(land, true).filter(tier => !isShut(tier, land)); return open.find(tier => modeOf(tier).base === now) || open[open.length - 1]; };
   const frontOf = (land, now) => [frontBefore, modeOf(now).base].find(tier => tiersIn(land, false).includes(tier) && !isShut(tier, land)) || 'stage';
   // focus は、描き直した後にフォーカスを置く所
   function moveTier(tier, land, focus) {
@@ -1288,7 +1289,7 @@
         class: 'adv-side', 'aria-pressed': String(toBack === back), 'aria-disabled': shut ? 'true' : null,
         onclick: () => {
           sfx('tap');
-          if (shut) { toast(lockTap(backs[0], land)); return; }
+          if (shut) { toast(lockTap(Object.keys(TIERS).find(isBack), land)); return; }   // 名前は、地図の1行と同じ TIERS の順の先頭
           if (toBack === back) return;
           if (toBack) frontBefore = now;
           moveTier(toBack ? backOf(land, now) : frontOf(land, now), land, '.adv-side[aria-pressed="true"]');
@@ -1868,6 +1869,7 @@
     kami: () => ({ name: '神ハード', line: '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     zkami: () => ({ name: MAKE_NAMES.zkami, line: '数を つくっても、できあがるまで 見えないよ。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     lap2: r => ({ name: TIERS.lap2, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
+    lapPlain: r => ({ name: TIERS.lapPlain, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
     speedOni: r => ({ name: `${ART.RIVALS[r.rival].name}の「鬼」`, line: 'ほんきの はやさで きょうそう できるよ', picture: ART.oniMark() }),
     speedKami: r => ({ name: `${ART.RIVALS[r.rival].name}の 「神」`, line: '数が 式で 出る きょうそうだよ', picture: ART.kami({ mood: 'happy' }) }),
     speedZettai: r => ({ name: `${ART.RIVALS[r.rival].name}の 「絶対神」`, line: 'のこりの 数が さいごまで 見えない きょうそうだよ', picture: ART.kami({ mood: 'happy' }) })

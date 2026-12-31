@@ -48,8 +48,8 @@
 [data-tier="kami"], .adv-dialog--kami { --adv-land: #0b6b80; --adv-land-ink: #0a5162; --adv-land-deep: #0a5c6e; --adv-ground: #fdf1c8; }
 /* 絶対神ハード（夜の空の 紺に、金の輪） */
 [data-tier="zkami"], .adv-dialog--zkami { --adv-land: #2b2f77; --adv-land-ink: #2b2f77; --adv-land-deep: #2b2f77; --adv-ground: #e4e3f5; }
-/* 裏（ハード）（色のぬけた もう1つの世界の 鉄色） */
-[data-tier="lap2"], .adv-dialog--lap2 { --adv-land: #465069; --adv-land-ink: #343d53; --adv-land-deep: #3b445b; --adv-ground: #dde1ea; }
+/* 裏の全部（lap2・lapPlain …。色のぬけた もう1つの世界の 鉄色） */
+[data-tier^="lap"], [class*="adv-dialog--lap"] { --adv-land: #465069; --adv-land-ink: #343d53; --adv-land-deep: #3b445b; --adv-ground: #dde1ea; }
 html[data-theme="night"] {
   color-scheme: dark;
   --adv-ink: #f2f4ff;
@@ -71,7 +71,7 @@ html[data-theme="night"] [data-tier="ura"], html[data-theme="night"] .adv-dialog
 html[data-theme="night"] [data-tier="oni"], html[data-theme="night"] .adv-dialog--oni { --adv-land-ink: #ffaca4; --adv-ground: #3a1019; }
 html[data-theme="night"] [data-tier="kami"], html[data-theme="night"] .adv-dialog--kami { --adv-land-ink: #8fe3f2; --adv-ground: #17323d; }
 html[data-theme="night"] [data-tier="zkami"], html[data-theme="night"] .adv-dialog--zkami { --adv-land-ink: #ffdf8a; --adv-ground: #1c1e47; }
-html[data-theme="night"] [data-tier="lap2"], html[data-theme="night"] .adv-dialog--lap2 { --adv-land-ink: #ccd4e8; --adv-ground: #262c3d; }
+html[data-theme="night"] [data-tier^="lap"], html[data-theme="night"] [class*="adv-dialog--lap"] { --adv-land-ink: #ccd4e8; --adv-ground: #262c3d; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--adv-paper); }
@@ -469,11 +469,14 @@ html[data-theme="night"] .adv-tier[aria-disabled] { background: var(--adv-paper)
   .adv-way-tag { left: 0; padding-inline: 3px; letter-spacing: -.03em; }
   .adv-way > .adv-tier-new { right: -8px; padding-inline: 3px; letter-spacing: -.03em; }
 }
+@media (max-width: 336px) { [data-view="map"] .adv-head h1 { font-size: min(var(--adv-fs-xl), 7vw); } [data-view="map"] .adv-head-stars { font-size: var(--adv-fs-s); } }   /* いちばん長い題（里）と 2けたの★が1行に並ぶ */
+@media (min-width: 375px) and (max-width: 430px) and (max-height: 640px) {   /* 低い画面のスマホ。題のまわりを詰めて、つぎのマスを1画面に入れる */
+  [data-view="map"] .adv-head { row-gap: 2px; padding-block: 8px; }
+  .adv-head > .adv-map-about { line-height: 1.35; }
+}
 @media (max-width: 328px) {
   [data-view="map"] .adv-head { column-gap: 6px; padding-block: 4px; }
   [data-view="map"] .adv-btn--back { padding-inline: 8px; }
-  [data-view="map"] .adv-head h1 { font-size: min(var(--adv-fs-xl), 7vw); }
-  [data-view="map"] .adv-head-stars { font-size: var(--adv-fs-s); }
   .adv-tiers { gap: 4px; padding: 2px 0; }
   .adv-tiers-lock { padding-block: 0; line-height: 1.3; }
   .adv-way { min-height: max(46px, calc(2rem + 14px)); padding-block: 8px 0; }

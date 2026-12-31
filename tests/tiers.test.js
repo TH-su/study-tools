@@ -68,7 +68,7 @@ test('記録: 今までの遊び方の出来事を何百も続けても、前の
     if (y.applied) seen.add([ev.type, ev.mode, ev.strength].join());
     if (i % 25 === 0) {
       assert.equal(SYNC.fingerprint(b), before('sync').fingerprint(a, deps));
-      const { speedKami, speedZettai, lap2, zkami, ...tiers } = STATE.summary(b, now, D).tiers, was = OLD.summary(a, now, deps);
+      const { speedKami, speedZettai, lap2, zkami, lapPlain, ...tiers } = STATE.summary(b, now, D).tiers, was = OLD.summary(a, now, deps);
       assert.deepEqual({ ...STATE.summary(b, now, D), tiers }, was);
       assert.deepEqual([speedKami.length, speedZettai.length], [8, 8]);
       assert.equal(JSON.stringify(STATE.validateState(viaJson(b), D)), JSON.stringify(OLD.validateState(viaJson(a), deps)));
