@@ -18,6 +18,7 @@
 //       opts.dark               端末の設定が暗い時 true ／ opts.reduced  端末が「動きを減らす」の時 true
 //       opts.storage            開く前に入れておく localStorage の中身 {鍵: 文字}（最初の1回だけ入る。再読み込みでは入れ直さない）
 //       opts.block              読み込みを止めるファイル名の配列（例 ['adventure-fx.js']）。止めた分のエラーは数えない
+//       opts.swap               中身を差し替えるファイル {名前: 文字}（例 前の版の画面と見比べる時）
 //       opts.hold               届くのを止めておくファイル名の配列。open は画面の部品がそろった所で返り、返った物の release() で届く
 //       opts.mouse              マウスの端末（hover・fine）として見る時 true。省くと、指で触る端末（hover:none・coarse）。再読み込みすると指に戻る
 //       opts.fontScale          文字の大きさの倍率（例 2 で文字200%）
@@ -38,12 +39,21 @@
 //       opts.quiet（ms・既定 120）は、動きの無い間がこれだけ続いたら終わりとする長さ。前の動きが終わってから次が始まる演出では長くする。
 //       opts.limit（ms・既定 10000）たっても終わらなければ、残っている物の名前つきで落ちる
 //       時間がたってから出る物は、先にその物を待つ（await p.page.locator('.adv-play-gain').waitFor()）
+// ■ 国の地図の遊び方の切り替え。画面の作りを知っているのは、ここだけ（試験の本体に、切り替えのボタンの class を書かない）
+// ■ openPicker(page)   「あそびかた」のボタンを押して、えらぶ窓を開く
+// ■ tierState(page)    今の切り替えの様子（窓を開いて読み、閉じて戻る）{ now: 今の遊び方, side: 'おもて' か 'うら', line: 地図の1行（無ければ ''）, mark: 「あそびかた」のボタンの「あたらしい」の印, list: 窓の行, other: 反対の側のボタン }
+//       list の1つは { mode, name, locked: 鍵つきか, icon: 印か鍵の絵があるか, fresh: 「あたらしい」の印, current: 「いま」か, lock: 鍵の文, stars: ★の数 }。other は { name, locked, icon: 鍵の絵, fresh }
+// ■ freshTiers(state)  tierState の答えの中で「あたらしい」の印が付いている物の名前の配列（「あそびかた」のボタンは 'mark'・反対の側は 'other'）
+// ■ switchTier(page, mode) → 文   その遊び方を選ぶ（側がちがえば、先に「おもて」「うら」を押す）。鍵つきの物は、押しても移らず、出た文を返す（開いていれば ''）
+// ■ TIER_PARTS         切り替えの部品の CSS の書き方の配列（inView に渡す）
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { startServer } from './serve.mjs';
+
+const CORE = createRequire(import.meta.url)('../adventure-core.js');
 
 // 置き場がちがう時は、環境変数 ADV_PLAYWRIGHT_HOME（node_modules の場所）・ADV_TEMP_PROFILE（chrome-temp.mjs の場所）で渡す
 const PLAYWRIGHT_HOME = process.env.ADV_PLAYWRIGHT_HOME || path.join(os.homedir(), 'Claude/Repos/care-tools/check/node_modules');
@@ -112,6 +122,43 @@ export async function settled(page, opts) {
   if (left.length) throw new Error(`動きが終わらない: ${left.slice(0, 5).join('・')}`);
 }
 
+/* ---------- 国の地図の遊び方の切り替え ---------- */
+export const TIER_PARTS = ['.adv-way', '.adv-side'];
+const isBack = mode => CORE.MODE_TABLE[mode].base !== null;
+export async function openPicker(page) {
+  await page.locator('.adv-way').click();
+  await page.locator('dialog.adv-dialog--way').waitFor();
+}
+export async function tierState(page) {
+  const top = await page.evaluate(() => {
+    const lock = document.querySelector('.adv-tiers-lock'), pick = document.querySelector('.adv-way'), far = document.querySelector('.adv-side[aria-pressed="false"]'), isNew = el => Boolean(el.querySelector('.adv-tier-new'));
+    return {
+      now: pick.dataset.tier || 'stage', line: lock ? lock.textContent : '', side: document.querySelector('.adv-side[aria-pressed="true"]').firstChild.textContent, mark: isNew(pick),
+      other: { name: [...far.childNodes].filter(x => x.nodeType === 3).map(x => x.nodeValue).join(''), locked: far.getAttribute('aria-disabled') === 'true', icon: Boolean(far.querySelector('.adv-tier-mark svg')), fresh: isNew(far) }
+    };
+  });
+  await openPicker(page);
+  const list = await page.locator('.adv-way-row').evaluateAll(rows => rows.map(b => {
+    const words = css => { const el = b.querySelector(css); return el ? el.textContent : ''; };
+    return { mode: b.dataset.tier || 'stage', name: words('.adv-way-name'), locked: b.getAttribute('aria-disabled') === 'true', icon: Boolean(b.querySelector('.adv-tier-mark svg')), fresh: Boolean(b.querySelector('.adv-tier-new')), current: b.getAttribute('aria-current') === 'true', lock: words('.adv-way-lock'), stars: words('.adv-way-stars') };
+  }));
+  await page.keyboard.press('Escape');
+  return { ...top, list };
+}
+export const freshTiers = ({ mark, list, other }) => [...(mark ? ['mark'] : []), ...list.filter(x => x.fresh).map(x => x.mode), ...(other && other.fresh ? ['other'] : [])];
+export async function switchTier(page, mode) {
+  const back = isBack(mode), now = () => page.evaluate(() => document.querySelector('.adv-way').dataset.tier || 'stage');
+  // 鍵つきの物は、押せない物として待たれてしまうので force で押す
+  const press = async button => { const locked = await button.getAttribute('aria-disabled') === 'true'; await button.click({ force: locked }); return locked; };
+  if (isBack(await now()) !== back && await press(page.locator('.adv-side', { hasText: back ? 'うら' : 'おもて' }))) return (await page.locator('.adv-toast').last().textContent()).trim();
+  if (await now() === mode) return '';
+  await openPicker(page);
+  if (!await press(page.locator(mode === 'stage' ? '.adv-way-row:not([data-tier])' : `.adv-way-row[data-tier="${mode}"]`))) return '';
+  const said = (await page.locator('dialog .adv-way-said').textContent()).trim();
+  await page.keyboard.press('Escape');
+  return said;
+}
+
 export async function shot(p, file) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   await p.page.screenshot({ path: file });
@@ -133,7 +180,7 @@ export async function runChecks(fn) {
 
   // 使い捨てのプロファイルは1つだけなので、まどごとに大きさ・記録・色の設定を入れ直して使う
   async function open(hash, opts) {
-    const o = { width: 375, height: 812, dark: false, reduced: false, storage: {}, block: [], ...opts };
+    const o = { width: 375, height: 812, dark: false, reduced: false, storage: {}, block: [], swap: {}, ...opts };
     const page = await context.newPage();
     const log = { errors: [], outside: [], blocked: 0 };
     const isBlocked = url => o.block.some(f => url.includes('/' + f));
@@ -146,6 +193,8 @@ export async function runChecks(fn) {
     const isHeld = url => (o.hold || []).some(f => url.includes('/' + f));
     await page.route('**/*', async route => {
       if (isHeld(route.request().url())) await released;
+      const name = new URL(route.request().url()).pathname.slice(1);
+      if (Object.hasOwn(o.swap, name)) return route.fulfill({ body: o.swap[name], contentType: { html: 'text/html', css: 'text/css', js: 'text/javascript' }[name.split('.').pop()] + '; charset=utf-8' });
       if (!isBlocked(route.request().url())) return route.continue();
       log.blocked += 1;
       return route.abort();

@@ -126,9 +126,9 @@
     home: 'ホーム', map: '国の地図', play: 'ぼうけん', zukan: 'ずかん', tower: 'むげんの塔', speed: '素数スピード',
     settings: 'せってい', parent: 'おうちの方へ', onboard: 'はじめての案内'
   };
-  // 国の地図の遊び方。遊び方で変わる所は、全部この表から読む（戦いの画面も tierOf で読む）。並びは切り替えのボタンの順・鍵は play の mode と同じ
+  // 国の地図の遊び方。遊び方で変わる所は、全部この表から読む（戦いの画面も tierOf で読む）。並びは「あそびかた」の窓の順・鍵は play の mode と同じ
   //   lands・lives・make（遊べる国・いのちで戦うか・「つくる」問題か）は、持ち主の core の MODE_TABLE から、下で足す ／ who いのちで戦う相手の名前
-  //   late 前の遊び方が開くまで、ボタンも出さない（前の遊び方と、開くステージは state の openRule。鍵の文も lockLine・lockTap がそこから作る） ／ lockLine・lockTap 自分の名前 → 鍵の文（省くと、上の共通の形） ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
+  //   late 前の遊び方が開くまで、地図の1行（つぎに開く物の鍵の文）に数えない。窓には、はじめから鍵つきで出る（前の遊び方と、開くステージは state の openRule。鍵の文は、どの遊び方も lockLine・lockTap がそこから作る） ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
   //   fresh 初めて開くまで「あたらしい」の印を出す物の、端末の鍵 ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
   const TIER_TABLE = {
     stage: { name: 'ふつう' },
@@ -153,10 +153,9 @@
       fresh: 'advcfg_zkami_new'
     };
   }
-  // 裏（ハード）（2周目）。しばりの文は bindLines。開くのはハードのボスなので、鍵の文は「ステージ8」でなく「ボス」と言う
+  // 裏（ハード）（2周目）。しばりの文は bindLines
   TIER_TABLE.lap2 = {
-    name: '裏（ハード）', about: land => bindLines(CORE.stageRule({ mode: 'lap2', land, stage: 1 }).binds)[0], sky: 'lap2',
-    lockLine: name => `${TIER_TABLE.ura.name}の ボスを クリアすると ${name}が ひらくよ`, lockTap: name => `${name}は ${TIER_TABLE.ura.name}の ボスを クリアすると ひらくよ`
+    name: '裏（ハード）', about: land => bindLines(CORE.stageRule({ mode: 'lap2', land, stage: 1 }).binds)[0], sky: 'lap2'
   };
   const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
   // 遊べる国・いのちで戦うか・「つくる」問題かを、core の表から写す。足すのは今ある行だけ（表にあっても、まだ遊べない遊び方や部品の無い遊び方の行は作らない）
@@ -923,6 +922,7 @@
       return value;
     }
   }]));
+  const OPENS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 9l7 7 7-7"/></svg>';   // 押すと窓が開く印
   const HILLS = '<svg viewBox="0 0 1200 220" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">' +
     '<path class="sc-hill3" d="M0 70Q160 20 330 62T660 50T960 66T1200 40V220H0Z"/><path class="sc-hill2" d="M0 112Q220 62 470 104T900 92T1200 108V220H0Z"/>' +
     '<path class="sc-hill1" d="M0 176Q300 104 600 112T1200 172V220H0Z"/>' +
@@ -1048,9 +1048,11 @@
     fx.ambient((skyPhase() === 'yoru' ? ['stars', 'shooting', season] : [season]).filter(Boolean));
   }
 
+  // 遊び方ごとの★の数。ホーム・地図の頭・「あそびかた」の窓で使う。tiers は summary の物
+  const starsOf = (tiers, tier, land) => (tier === 'stage' ? STAGES.reduce((n, i) => n + state().lands[land].stages[i].stars, 0) : tiers[tier][land].stars);
   function landRow(s, land, tiers) {
     const stages = STAGES.map(i => s.lands[land].stages[i]);
-    const cleared = stages.filter(x => x.clears > 0).length, stars = stages.reduce((n, x) => n + x.stars, 0);
+    const cleared = stages.filter(x => x.clears > 0).length, stars = starsOf(tiers, 'stage', land);
     const closed = land === 'kj' && !hasKotowaza();
     return h('li', { 'data-land': land }, h('button', {
       class: 'adv-land', 'aria-disabled': closed ? 'true' : null,
@@ -1067,7 +1069,7 @@
   // ふつうの ほかの遊び方の★。1回でも終えた国だけ、国の行の下に小さく出す
   function tierStars(tiers, land) {
     const list = Object.keys(TIERS).filter(tier => tier !== 'stage' && tiers[tier][land] && tiers[tier][land].plays > 0);
-    return list.length ? h('span', { class: 'adv-land-tiers' }, list.map(tier => h('span', { 'data-tier': tier }, h('b', {}, rt(TIERS[tier])), h('span', {}, art(ART.star(tiers[tier][land].stars > 0, 'ほし'), 'adv-inline'), `${tiers[tier][land].stars}`)))) : null;
+    return list.length ? h('span', { class: 'adv-land-tiers' }, list.map(tier => h('span', { 'data-tier': tier }, h('b', {}, rt(TIERS[tier])), h('span', {}, art(ART.star(starsOf(tiers, tier, land) > 0, 'ほし'), 'adv-inline'), `${starsOf(tiers, tier, land)}`)))) : null;
   }
 
   // クエストの中身ができる画面へ。どの遊びかは、ADV_STATE のクエストの表（cost）から読む
@@ -1188,6 +1190,7 @@
   }
   function showTier(tier) {
     tierNow = own(TIERS, tier) ? tier : 'stage';
+    if (!isBack(tierNow)) frontBefore = null;   // 表を見た後は、古い戻り先を残さない
     if (demo) return;
     const { fresh } = tierOf(tierNow);
     if (fresh) {
@@ -1206,38 +1209,98 @@
   }
   // 閉じている物・森に無い鬼ハードは、ふつうに戻して見せる（覚えた値は残すので、森へ戻れば また鬼ハード）
   const mapTier = land => { const tier = wantedTier(); return tier === 'stage' || STATE.tierOpen(state(), tier, land) > 0 ? tier : 'stage'; };
-  // 閉じている遊び方の、開く条件の文。lockTap は押した時（どの国の話かも言う）、lockLine は地図の1行
+  // 閉じている遊び方の、開く条件の文。lockTap は押した時（どの国の話かも言う）、lockLine は地図の1行と 窓の行。文を作るのは、この2つだけ
   function lockTap(tier, land) {
-    if (tierOf(tier).lockTap) return tierOf(tier).lockTap(TIERS[tier]);
     const { after, at } = STATE.openRule(tier);
-    return `${TIERS[tier]}は ${after === 'stage' ? LANDS[land].name : TIERS[after]}の ステージ${at}を クリアすると ひらくよ`;
+    return `${TIERS[tier]}は ${after === 'stage' ? LANDS[land].name : TIERS[after]}の ${stageName(at)}を クリアすると ひらくよ`;
   }
   function lockLine(tier, land) {
-    if (tierOf(tier).lockLine) return tierOf(tier).lockLine(TIERS[tier]);
     if (tierOf(tier).late) return lockTap(tier, land);
     const { after, at } = STATE.openRule(tier);
-    return `${after === 'stage' ? '' : `${TIERS[after]}の `}ステージ${at}を クリアすると ${TIERS[tier]}が ひらくよ`;
+    return `${after === 'stage' ? '' : `${TIERS[after]}の `}${stageName(at)}を クリアすると ${TIERS[tier]}が ひらくよ`;
+  }
+  // 遊び方の切り替え。「あそびかた」のボタン（押すと えらぶ窓）と「おもて｜うら」の2つだけなので、遊び方が増えても地図の高さは変わらない
+  // 裏かどうかと、裏の元の遊び方は、core の表の base から。窓に並べる順は TIERS の順（裏は、元の遊び方の順）
+  const isBack = tier => Boolean(modeOf(tier).base);
+  const isShut = (tier, land) => tier !== 'stage' && STATE.tierOpen(state(), tier, land) === 0;
+  function tiersIn(land, back) {
+    const all = Object.keys(TIERS), place = tier => all.indexOf(modeOf(tier).base || tier);
+    return all.filter(tier => isBack(tier) === back && tierOf(tier).lands.includes(land)).sort((a, b) => place(a) - place(b));
+  }
+  let frontBefore = null;   // 「うら」へ移る前に見ていた表の遊び方。「おもて」で戻る。開いている間だけ覚える
+  const backOf = (land, now) => { const open = tiersIn(land, true).filter(tier => !isShut(tier, land)); return open.find(tier => modeOf(tier).base === now) || open[0]; };
+  const frontOf = (land, now) => [frontBefore, modeOf(now).base].find(tier => tiersIn(land, false).includes(tier) && !isShut(tier, land)) || 'stage';
+  // focus は、描き直した後にフォーカスを置く所
+  function moveTier(tier, land, focus) {
+    showTier(tier);
+    go('map', { land });
+    const spot = doc.querySelector(focus);
+    if (spot) spot.focus({ preventScroll: true });
+    if (tierOf(tier).cry) sfx(tierOf(tier).cry);
+    say(`${TIERS[tier]}の 地図`);
+  }
+  const newMark = () => h('span', { class: 'adv-tier-new' }, 'あたらしい');
+  const tierMark = (tier, shut) => (shut ? art(ART.lockIcon(), 'adv-tier-mark') : tierOf(tier).mark ? art(tierOf(tier).mark(), 'adv-tier-mark') : null);
+  const tierColor = (tier, land) => ({ 'data-tier': tier === 'stage' ? null : tier, 'data-land': tier === 'stage' ? land : null });
+  // えらぶ窓。今の側（表か裏）の、その国にある遊び方の全部。閉じている物は、開く条件を行の中に出し、押した時の文も窓の中に出す（知らせは窓の幕の下に かくれる）
+  function pickSheet(land, now) {
+    const { tiers } = summary();
+    return openDialog('adv-dialog--stage adv-dialog--way', (close, box) => {
+      moreBelow(box);
+      const said = h('p', { class: 'adv-way-said', role: 'status' });
+      const row = tier => {
+        const shut = isShut(tier, land);
+        return h('button', {
+          class: 'adv-tier adv-way-row', ...tierColor(tier, land), 'aria-current': tier === now ? 'true' : null, autofocus: tier === now, 'aria-disabled': shut ? 'true' : null,
+          onclick: e => {
+            sfx('tap');
+            if (shut) {
+              said.replaceChildren(rt(lockTap(tier, land), [TIERS[tier]]));
+              // 文が出ると下の段が高くなる。押した行がその下に かくれたら、見える所まで送る
+              box.style.scrollPaddingBottom = `${said.parentNode.offsetHeight + 24}px`;
+              e.currentTarget.scrollIntoView({ block: 'nearest' });
+              return;
+            }
+            close(null);
+            if (tier !== now) moveTier(tier, land, '.adv-way');
+          }
+        },
+          tierMark(tier, shut) || h('span', { class: 'adv-tier-mark' }),
+          h('span', { class: 'adv-way-words' },
+            h('span', { class: 'adv-way-name' }, rt(TIERS[tier])), tier === now ? h('span', { class: 'adv-way-now' }, 'いま') : null, isFresh(tier, land) ? newMark() : null,
+            shut ? h('span', { class: 'adv-way-lock' }, rt(lockLine(tier, land), [TIERS[tier]])) : null),
+          shut ? null : h('span', { class: 'adv-way-stars' }, art(ART.star(true, 'ほし'), 'adv-inline'), `${starsOf(tiers, tier, land)}/${STAGES.length * 3}`));
+      };
+      return [
+        h('h2', { id: 'adv-dialog-title' }, 'どの あそびかたに する？'),
+        h('ul', { class: 'adv-ways' }, tiersIn(land, isBack(now)).map(tier => h('li', {}, row(tier)))),
+        h('div', { class: 'adv-dialog-acts' }, said, h('button', { class: 'adv-btn', onclick: () => close(null) }, 'とじる'))
+      ];
+    });
   }
   function tierSwitch(land, now) {
-    const locked = tier => tier !== 'stage' && STATE.tierOpen(state(), tier, land) === 0;
-    const list = Object.keys(TIERS).filter(tier => { const { lands, late } = tierOf(tier); return lands.includes(land) && (!late || !locked(STATE.openRule(tier).after)); });   // 神ハードは、鬼ハードが開いてから見せる
-    const first = list.find(locked);
-    return h('div', { class: 'adv-tiers' },
-      first ? h('p', { class: 'adv-tiers-lock' }, rt(lockLine(first, land), [TIERS[first]])) : null,
-      h('div', { class: 'adv-tiers-row', role: 'group', 'aria-label': 'むずかしさ' }, list.map(tier => h('button', {
-        class: 'adv-tier', 'data-tier': tier === 'stage' ? null : tier, 'data-land': tier === 'stage' ? land : null, 'aria-pressed': String(tier === now), 'aria-disabled': locked(tier) ? 'true' : null,
+    // 地図の1行に出すのは、閉じている最初の1つ。late の物は、前の遊び方が開くまで数えない
+    const first = Object.keys(TIERS).filter(tier => { const { lands, late } = tierOf(tier); return lands.includes(land) && (!late || !isShut(STATE.openRule(tier).after, land)); }).find(tier => isShut(tier, land));
+    const back = isBack(now), backs = tiersIn(land, true), hasNew = side => tiersIn(land, side).some(tier => isFresh(tier, land));
+    const side = (text, toBack) => {
+      const shut = toBack && !back && backs.every(tier => isShut(tier, land));
+      return h('button', {
+        class: 'adv-side', 'aria-pressed': String(toBack === back), 'aria-disabled': shut ? 'true' : null,
         onclick: () => {
           sfx('tap');
-          if (locked(tier)) { toast(lockTap(tier, land)); return; }
-          if (tier === now) return;
-          showTier(tier);
-          go('map', { land });
-          const pressed = doc.querySelector('.adv-tier[aria-pressed="true"]');
-          if (pressed) pressed.focus({ preventScroll: true });
-          if (tierOf(tier).cry) sfx(tierOf(tier).cry);
-          say(`${TIERS[tier]}の 地図`);
+          if (shut) { toast(lockTap(backs[0], land)); return; }
+          if (toBack === back) return;
+          if (toBack) frontBefore = now;
+          moveTier(toBack ? backOf(land, now) : frontOf(land, now), land, '.adv-side[aria-pressed="true"]');
         }
-      }, locked(tier) ? art(ART.lockIcon(), 'adv-tier-mark') : tierOf(tier).mark ? art(tierOf(tier).mark(), 'adv-tier-mark') : null, rt(TIERS[tier]), isFresh(tier, land) ? h('span', { class: 'adv-tier-new' }, 'あたらしい') : null))));
+      }, shut ? art(ART.lockIcon(), 'adv-tier-mark') : null, text, toBack !== back && hasNew(toBack) ? newMark() : null);
+    };
+    return h('div', { class: 'adv-tiers' },
+      first ? h('p', { class: 'adv-tiers-lock' }, rt(lockLine(first, land), [TIERS[first]])) : null,
+      h('div', { class: 'adv-tiers-row' },
+        h('button', { class: 'adv-tier adv-way', ...tierColor(now, land), 'aria-haspopup': 'dialog', onclick: () => { sfx('tap'); pickSheet(land, now); } },
+          h('span', { class: 'adv-way-tag' }, 'あそびかた'), tierMark(now, false), h('span', { class: 'adv-way-name' }, rt(TIERS[now])), art(OPENS, 'adv-way-more'), hasNew(back) ? newMark() : null),
+        h('div', { class: 'adv-sides', role: 'group', 'aria-label': 'おもてと うら' }, side('おもて', false), side('うら', true))));
   }
   const FORMS = { m2t: 'いみ → ことわざ', t2m: 'ことわざ → いみ', blank: 'れい文の 穴うめ', sim: 'にた いみ', opp: 'はんたいの いみ' };
   // どんな問題かは、core に作らせた1問から言う（段の決まりをここに写さない）
@@ -1412,7 +1475,7 @@
       const wanted = LANDS[params.land] ? params.land : s.last.land;
       const land = wanted === 'kj' && !hasKotowaza() ? 'pf' : wanted;
       const tier = params.trial ? 'stage' : mapTier(land), normal = tier === 'stage';
-      const stars = normal ? STAGES.reduce((n, i) => n + s.lands[land].stages[i].stars, 0) : sum.tiers[tier][land].stars;
+      const stars = starsOf(sum.tiers, tier, land);
       // この国の中で次に押すマス。全部クリアした国では、いちばん先のマスに相棒が立つだけにする
       const target = normal ? landTarget(land) : null, open = normal ? s.lands[land].open : STATE.tierOpen(s, tier, land);
       // 全部の面が開いた遊び方（裏（ハード））では、いちばん先（ボス）でなく、まだクリアしていない いちばん小さい面
@@ -1800,7 +1863,7 @@
     tower: () => ({ name: 'むげんの塔', line: '4つの国の 問題が まざった、おわりの ない塔だよ', picture: ART.boss('dl', 'happy') }),
     solo: () => ({ name: 'ひとりで タイムアタック', line: '時間の 中で かけらを いくつ 取れるかな', picture: ART.stopwatch() }),
     rival: r => ({ name: ART.RIVALS[r.rival].name, line: `${ART.RIVALS[r.rival].tagline}と きょうそう できるよ`, picture: rivalArt(r.rival, 'happy') }),
-    ura: r => ({ name: `${LANDS[r.land].name}の ハード`, line: '地図の「ハード」から いけるよ', picture: ART.boss(r.land, 'idle') }),
+    ura: r => ({ name: `${LANDS[r.land].name}の ハード`, line: '地図の「あそびかた」から えらべるよ', picture: ART.boss(r.land, 'idle') }),
     oni: () => ({ name: '鬼ハード', line: 'いのちが なくなったら おしまい。きみに ときぬけるかな？', picture: ART.oni({ mood: 'happy' }) }),
     kami: () => ({ name: '神ハード', line: '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     zkami: () => ({ name: MAKE_NAMES.zkami, line: '数を つくっても、できあがるまで 見えないよ。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),

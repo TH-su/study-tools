@@ -2,12 +2,13 @@
 //   node tests/overlay-check.mjs
 // 遊べる組: 登場・途中（1問目）・クリア・失敗が、エラーなしで出て、遊び方の名前・相手の名前・決まりの文が空でない事。
 // 地図: 遊べる組の全部で、閉じた記録と開いた記録の両方で開き、鍵の印・鍵の文・押した時の文・開いている面の数。
+// えらぶ窓: 4つの国 × 記録の形で、並ぶ行・鍵・開く条件の文・★の数。切り替えた先の地図の中身。地図の頭の高さが、遊び方の数や名前で変わらない事。
 // 立ち位置: 地図の「いまここ」と次に押すマス。1面ずつ開く遊び方は開いているいちばん先、全部の面が開いた裏（ハード）は未クリアのいちばん小さい面。
 // 札と★: 全部の面が開いた裏（ハード）で、どの面に立っても、「いまここ」の札と相棒が、ほかの面の★にかからない事。
 // 折り返し: 遊び方の名前と、全部いっぱつの時のほめ言葉が、語の途中で折れない事。
 // 遊べない組: その遊び方の やりかけ（後の版が作った物など）が端末にあっても、落ちずに抜けられて、記録が変わらない事。
 import { createRequire } from 'node:module';
-import { runChecks } from './lib.mjs';
+import { runChecks, switchTier, tierState } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const CORE = require('../adventure-core.js'), STATE = require('../adventure-state.js'), KOTOWAZA = require('../kotowaza-data.js');
@@ -48,7 +49,7 @@ function finished(params, won) {
 
 /* ---------- 地図の鍵 ---------- */
 // 決まりから手で書いた物。製品の表から作ると、表のまちがいに気づけない
-//   need 開くのに要る面 [前の遊び方, 何面まで] ／ line 地図の1行 ／ tap 鍵つきのボタンを押した時の文 ／ opens 開いた時に選べる面の数
+//   need 開くのに要る面 [前の遊び方, 何面まで] ／ line 地図の1行（窓の行の中も同じ文） ／ tap 鍵つきの物を押した時の文 ／ opens 開いた時に選べる面の数
 const LOCKS = {
   ura: { need: ['stage', 2], line: 'ステージ2を クリアすると ハードが ひらくよ', tap: land => `ハードは ${CORE.LAND_NAMES[land]}の ステージ2を クリアすると ひらくよ`, opens: 1 },
   oni: { need: ['ura', 2], line: 'ハードの ステージ2を クリアすると 鬼ハードが ひらくよ', tap: () => '鬼ハードは ハードの ステージ2を クリアすると ひらくよ', opens: 1 },
@@ -56,16 +57,25 @@ const LOCKS = {
   zkami: { need: ['kami', 2], line: '絶対神ハードは 神ハードの ステージ2を クリアすると ひらくよ', tap: () => '絶対神ハードは 神ハードの ステージ2を クリアすると ひらくよ', opens: 1 },
   lap2: { need: ['ura', BOSS], line: 'ハードの ボスを クリアすると 裏（ハード）が ひらくよ', tap: () => '裏（ハード）は ハードの ボスを クリアすると ひらくよ', opens: BOSS }
 };
-// [遊び方, 何面まで（配列なら、その面だけ）] の順にクリアした記録
-function clearedUpTo(land, steps) {
+// [遊び方, 何面まで（配列なら、その面だけ）] の順にクリアした記録。tried は、1面を1回遊んで届かなかった遊び方
+function clearedUpTo(land, steps, tried) {
   const now = Date.now() - DAY;
   let s = STATE.applyEvent(STATE.newState(now, SAVE_ID), { type: 'profile', eid: 'pre', name: 'ハル', onboarded: true }, now).state;
   for (const [mode, top] of steps) for (const stage of Array.isArray(top) ? top : Array.from({ length: top }, (_, i) => i + 1)) {
     s = STATE.applyEvent(s, { type: 'runEnd', eid: `pre:${mode}:${stage}`, mode, land, stage, cleared: true, stars: 2, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 }, now).state;
   }
+  if (tried) s = STATE.applyEvent(s, { type: 'runEnd', eid: `try:${tried}`, mode: tried, land, stage: 1, cleared: false, stars: 0, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 }, now).state;
   return JSON.stringify(s);
 }
-// その遊び方より前にボタンが並ぶ遊び方を開く所まで（地図の1行は、閉じている最初の1つの事を言うため）
+// 4つの国の全部の遊び方を、top 面までクリアした記録（ハードはボスまで＝裏も開く）
+function openedAll(top) {
+  const now = Date.now() - DAY;
+  let s = STATE.applyEvent(STATE.newState(now, SAVE_ID), { type: 'profile', eid: 'pre', name: 'ハル', onboarded: true }, now).state;
+  for (const { mode, land } of PLAYABLE) for (let stage = 1; stage <= (mode === 'ura' ? BOSS : top); stage++) s = STATE.applyEvent(s, { type: 'runEnd', eid: `all:${mode}:${land}:${stage}`, mode, land, stage, cleared: true, stars: 2, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 }, now).state;
+  return JSON.stringify(s);
+}
+const NAMES = { stage: 'ふつう', ura: 'ハード', oni: '鬼ハード', kami: '神ハード', zkami: '絶対神ハード', lap2: '裏（ハード）' };
+// その遊び方より前に並ぶ遊び方を開く所まで（地図の1行は、閉じている最初の1つの事を言うため）
 const pathTo = (mode, land) => Object.keys(LOCKS).slice(0, Object.keys(LOCKS).indexOf(mode)).filter(m => CORE.MODE_TABLE[m].lands.includes(land)).map(m => LOCKS[m].need);
 
 await runChecks(async ({ open, check }) => {
@@ -126,23 +136,96 @@ await runChecks(async ({ open, check }) => {
 
   /* 遊べる組 × 閉じた記録・開いた記録で、地図を開く */
   check('地図: 遊び方の全部に、鍵の見本がある', Object.keys(LOCKS).join() === [...new Set(PLAYABLE.map(x => x.mode))].filter(mode => mode !== 'stage').join(), Object.keys(LOCKS));
-  for (const { mode, land } of PLAYABLE.filter(x => x.mode !== 'stage')) for (const isOpen of [false, true]) {
+  for (const { mode, land, row } of PLAYABLE.filter(x => x.mode !== 'stage')) for (const isOpen of [false, true]) {
     const { need, line, tap, opens } = LOCKS[mode], at = `地図 ${mode} ${land} ${isOpen ? '開' : '閉'}`, before = pathTo(mode, land);
     // 閉じた記録は、条件の1つ手前まで
     const steps = [...before, [need[0], need[1] - (isOpen ? 0 : 1)]];
     const p = await open('', { ...PHONE, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo(land, steps), advcfg_tier: mode } }), words = css => p.page.locator(css).last().textContent({ timeout: 3000 }).catch(() => '');
-    const shown = () => p.page.evaluate(() => document.querySelector('.adv-view').dataset.tier || 'stage'), button = p.page.locator(`.adv-tier[data-tier="${mode}"]`), openSquares = () => p.page.locator('.adv-square-btn[data-state="open"]').count();
+    const shown = () => p.page.evaluate(() => document.querySelector('.adv-view').dataset.tier || 'stage'), openSquares = () => p.page.locator('.adv-square-btn[data-state="open"]').count();
     await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
-    check(`${at}: 落ちずに、8つのマスとボタンが出る`, await p.page.locator('.adv-square').count() === BOSS && await button.count() === 1 && !(await broken(p)));
+    const seen = await tierState(p.page), mine = seen.list.find(x => x.mode === mode) || (row.lap ? seen.other : null);   // 閉じている裏は、反対の側にある
+    check(`${at}: 落ちずに、8つのマスとボタンが出る`, await p.page.locator('.adv-square').count() === BOSS && Boolean(mine) && !(await broken(p)));
     if (isOpen) {
-      check(`${at}: 鍵は無く、覚えていた遊び方のまま開く`, await button.getAttribute('aria-disabled') === null && await shown() === mode, await shown());
+      check(`${at}: 鍵は無く、覚えていた遊び方のまま開く`, !mine.locked && await shown() === mode, await shown());
       check(`${at}: 選べる面の数`, await openSquares() === opens, await openSquares());
     } else {
-      check(`${at}: 鍵の印が付き、覚えていた遊び方でも ふつうの地図`, await button.getAttribute('aria-disabled') === 'true' && await button.locator('.adv-tier-mark svg').count() === 1 && await shown() === 'stage', await shown());
+      check(`${at}: 鍵の印が付き、覚えていた遊び方でも ふつうの地図`, mine.locked && mine.icon && await shown() === 'stage', await shown());
       check(`${at}: 地図の1行`, await words('.adv-tiers-lock') === line, await words('.adv-tiers-lock'));
-      await button.click({ force: true });
-      check(`${at}: 押すと条件を言い、地図は変わらない`, await words('.adv-toast') === tap(land) && await shown() === 'stage', await words('.adv-toast'));
+      const said = await switchTier(p.page, mode);
+      check(`${at}: 押すと条件を言い、地図は変わらない`, said === tap(land) && await shown() === 'stage', said);
     }
+    noError(p, at);
+    await p.close();
+  }
+
+  /* えらぶ窓に並ぶ物。国 × 記録の形で、行・鍵・文・★の数が決まりどおりか。決まりから手で書いた物 */
+  const FRONT = { pf: ['stage', 'ura', 'oni', 'kami', 'zkami'], mul: ['stage', 'ura'], dl: ['stage', 'ura'], kj: ['stage', 'ura'] }, BACK = ['lap2'];
+  //   steps クリアした面 ／ tried 1回遊んで届かなかった遊び方 ／ open 開いている遊び方 ／ stars ★の数（1面で2こ。書いていない物は 0）
+  const SHAPES = {
+    '何もしていない': { steps: () => [], open: ['stage'], stars: {} },
+    'ハードまで': { steps: () => [['stage', 2]], open: ['stage', 'ura'], stars: { stage: 4 } },
+    '全部開いた': { steps: land => [['stage', 8], ['ura', 8], ...(land === 'pf' ? [['oni', 2], ['kami', 2], ['zkami', 3]] : []), ['lap2', 1]], open: ['stage', 'ura', 'oni', 'kami', 'zkami', 'lap2'], stars: { stage: 16, ura: 16, oni: 4, kami: 4, zkami: 6, lap2: 2 } },
+    '裏だけ遊んだ': { steps: () => [], tried: 'lap2', open: ['stage', 'lap2'], stars: {} }
+  };
+  const starsIn = text => { const m = text.match(/(\d+)\/24$/); return m ? Number(m[1]) : text; };   // 数の全部を取り出す（後ろだけ見ると、16 も 6 に見える）
+  for (const land of CORE.LANDS) for (const [shape, { steps, tried, open: opened, stars }] of Object.entries(SHAPES)) {
+    const at = `えらぶ窓 ${land} ${shape}`, p = await open('', { ...PHONE, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo(land, steps(land), tried) } });
+    await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
+    const rowsOk = (list, modes, now) => list.map(x => x.mode).join() === modes.join() && list.every(x => {
+      const shut = !opened.includes(x.mode);
+      return x.name === NAMES[x.mode] && x.locked === shut && x.current === (x.mode === now) && x.lock === (shut ? LOCKS[x.mode].line : '') && (shut ? x.stars === '' && x.icon : starsIn(x.stars) === (stars[x.mode] || 0));
+    });
+    const front = await tierState(p.page), backShut = !opened.includes('lap2');
+    check(`${at}: 表の行・鍵・開く条件・★の数`, front.side === 'おもて' && rowsOk(front.list, FRONT[land], 'stage'), front);
+    check(`${at}: 「うら」の鍵`, front.other.name === 'うら' && front.other.locked === backShut && front.other.icon === backShut, front.other);
+    for (const mode of [...FRONT[land], ...BACK].filter(m => !opened.includes(m))) {
+      const said = await switchTier(p.page, mode);
+      check(`${at}: 閉じている ${mode} は、押しても移らず、条件を言う`, said === LOCKS[mode].tap(land) && await p.page.locator('.adv-view[data-tier]').count() === 0, said);
+    }
+    if (!backShut) {
+      await switchTier(p.page, 'lap2');
+      const back = await tierState(p.page);
+      check(`${at}: 裏の行`, back.now === 'lap2' && back.side === 'うら' && back.other.name === 'おもて' && !back.other.locked && rowsOk(back.list, BACK, 'lap2'), back);
+    }
+    noError(p, at);
+    await p.close();
+  }
+
+  /* 切り替えた先の地図。6つの遊び方の全部へ、窓と「おもて｜うら」で行き、空・相手の絵・面の開き・★が、その遊び方の物か */
+  //   [空（null は時刻の空）, 相手の絵の作り方, クリア, 開いている, とじている, ★]
+  const MAPS = {
+    stage: [null, () => window.ADV_ART.boss('pf', 'idle'), 3, 1, 4, 6], ura: ['yuu', () => window.ADV_ART.boss('pf', 'happy'), 8, 0, 0, 16], oni: ['oni', () => window.ADV_ART.oni({ mood: 'idle' }), 2, 1, 5, 4],
+    kami: ['kami', () => window.ADV_ART.kami({ mood: 'idle' }), 4, 1, 3, 8], zkami: ['zkami', () => window.ADV_ART.kami({ mood: 'idle' }), 1, 1, 6, 2], lap2: ['lap2', () => window.ADV_ART.boss('pf', 'idle'), 5, 3, 0, 10]
+  };
+  {
+    const p = await open('', { ...PHONE, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo('pf', [['stage', 3], ['ura', 8], ['oni', 2], ['kami', 4], ['zkami', 1], ['lap2', 5]]) } });
+    await p.page.evaluate(() => window.ADV_APP.go('map', { land: 'pf' }));
+    // どの2つの間も1回は通る順
+    for (const mode of ['ura', 'oni', 'kami', 'zkami', 'lap2', 'zkami', 'stage', 'lap2', 'ura', 'kami', 'stage', 'oni', 'lap2', 'stage']) {
+      const [sky, foe, done, isOpen, shut, stars] = MAPS[mode], said = await switchTier(p.page, mode);
+      const want = await p.page.evaluate(src => { const box = document.createElement('div'); box.innerHTML = new Function(`return (${src})()`)(); return box.innerHTML; }, String(foe));
+      const got = await p.page.evaluate(() => {
+        const count = s => document.querySelectorAll(`.adv-square-btn[data-state="${s}"]`).length;
+        return { mode: document.querySelector('.adv-view').dataset.tier || 'stage', sky: document.querySelector('.adv-vista').dataset.sky, foe: document.querySelector('.adv-square-boss').innerHTML, squares: [count('done'), count('open'), count('locked')], stars: document.querySelector('.adv-head-stars').textContent };
+      });
+      const { foe: _, ...brief } = got;
+      check(`切り替えた先 ${mode}: 空・面の開き・★`, said === '' && got.mode === mode && (sky ? got.sky === sky : ['asa', 'hiru', 'yuu', 'yoru'].includes(got.sky)) && got.squares.join() === [done, isOpen, shut].join() && starsIn(got.stars) === stars, brief);
+      check(`切り替えた先 ${mode}: 相手の絵`, got.foe === want);
+    }
+    noError(p, '切り替えた先');
+    await p.close();
+  }
+
+  /* 地図の頭の高さ。遊び方の数（森は表が5つ、ほかの国は2つ）や、今の遊び方の名前の長さで変わらない */
+  for (const [width, height, fontScale] of [[390, 844, 1], [375, 812, 1], [360, 780, 1], [320, 568, 1], [320, 640, 2], [820, 1180, 1]]) for (const furigana of [true, false]) {
+    const at = `地図の頭の高さ 幅${width}${fontScale > 1 ? ' 文字200%' : ''} ふりがな${furigana ? 'あり' : 'なし'}`, state = JSON.parse(openedAll(6)), seen = {};
+    state.settings.furigana = furigana;
+    const p = await open('', { width, height, fontScale, reduced: true, storage: { ...BASE, adv_state_v1: JSON.stringify(state) } });
+    for (const land of CORE.LANDS) for (const mode of [...FRONT[land], ...BACK]) {
+      await p.page.evaluate(([l, m]) => { window.ADV_APP.showTier(m); window.ADV_APP.go('map', { land: l }); }, [land, mode]);
+      seen[`${land}:${mode}`] = await p.page.evaluate(() => [document.querySelector('.adv-map-top'), document.querySelector('.adv-tiers-row')].map(e => Math.round(e.getBoundingClientRect().height)).join('/'));
+    }
+    check(`${at}: どの国・どの遊び方でも同じ`, new Set(Object.values(seen)).size === 1, seen);
     noError(p, at);
     await p.close();
   }

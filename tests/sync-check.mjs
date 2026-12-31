@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { runChecks, SIZES } from './lib.mjs';
+import { runChecks, tierState, SIZES } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const STATE = require('../adventure-state.js'), CORE = require('../adventure-core.js');
@@ -704,7 +704,7 @@ await runChecks(async ({ open, check, checkPage, settled, measure }) => {
     check('鬼の回の途中: 続きになり、やりかけを残さない', got.xp === ahead && await p.page.evaluate(() => window.ADV_APP.session.get()) === null, [got.xp, ahead]);
     check('鬼の回の途中: tiers と その控えは、取り込んだ記録の物', JSON.stringify(got.tiers) === text && box && box.saveId === got.saveId && JSON.stringify(box.tiers) === text, box);
     await go(p, 'map', { land: 'pf' });
-    check('鬼の回の途中: 地図の切り替えは、見ていた鬼ハードのまま', await p.page.locator('.adv-tier[aria-pressed="true"]').getAttribute('data-tier') === 'oni');
+    check('鬼の回の途中: 地図の切り替えは、見ていた鬼ハードのまま', (await tierState(p.page)).now === 'oni');
     await go(p, 'parent');
     await saysState(p, SAVED);
     const rows = await p.page.locator('.adv-parent .adv-tbl--hard tbody tr').evaluateAll(list => list.map(tr => [...tr.children].map(c => c.textContent).join(' ')));
