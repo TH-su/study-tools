@@ -27,7 +27,7 @@
 //     play は、1日の回数の上限に達していると始めず「きょうは ここまで」を出して false（宝箱 mode:'chest' は止めない）。
 //     speed は開ける（ずかんのように見るだけはできる）。対戦を始める前に speed の画面が summary().limitReached を見て止める。
 //     play から次へ移ると、履歴の play は次の画面に置き換わる（ブラウザの「戻る」で終わった戦いを始め直さない）。
-//     play のパラメータ: {mode:'stage'|'trial'|'chest', land, stage} ／ {mode:'ura'（ハード）|'oni'（鬼ハード。森だけ）, land, stage} ／ {mode:'tower', floor} ／ {mode:'review'}
+//     play のパラメータ: {mode:'stage'|'trial'|'chest', land, stage} ／ {mode:'ura'（ハード）|'oni'（鬼ハード。遊べる国は core の MODE_TABLE）, land, stage} ／ {mode:'tower', floor} ／ {mode:'review'}
 //     再読み込みで戻った時は {...session の params, mode, resume:true}。続きは session.get() から読む
 // state() ／ summary()                         今の記録 ／ ADV_STATE.summary の値（どちらも書き換えない）
 // nextStop() → {kind, land, stage, floor, practice, assist, detour, reason, params, text, how}   次の行き先。ことわざのデータが無い時は、別の開いている国を選ぶ。
@@ -1248,7 +1248,7 @@
       // 書けない端末では、次に開いた時に「ふつう」から始まるだけ
     }
   }
-  // 閉じている物・森に無い鬼ハードは、ふつうに戻して見せる（覚えた値は残すので、森へ戻れば また鬼ハード）
+  // 閉じている物・その国に無い遊び方は、ふつうに戻して見せる（覚えた値は残すので、ある国へ戻れば また同じ遊び方）
   const mapTier = land => { const tier = wantedTier(); return tier === 'stage' || STATE.tierOpen(state(), tier, land) > 0 ? tier : 'stage'; };
   // 閉じている遊び方の、開く条件の文。lockTap は押した時（どの国の話かも言う）、lockLine は地図の1行と 窓の行、lockSquare は閉じたマスの窓。文を作るのは、この3つだけで、次にクリアする所は どれも state の openNeed から
   function lockTap(tier, land) {
@@ -1366,11 +1366,13 @@
   }
   // ハード・鬼ハードの、どんな問題か（段は core の stageRule の物）と、クリアの決まり
   const NO_HINT_ART = '見た目の ヒントは ないよ';
+  // 峠・分配の鬼の「れい」。その面の作り手の12問のうち、weight がいちばん大きい式
+  const mulDlLine = (land, stage, tier, weight) => `れい  ${Array.from({ length: 12 }, (_, i) => CORE.genOniQuestion(stage, CORE.makeRng(100 * stage + i), { recent: [] }, land, tier)).reduce((a, b) => (weight(b) > weight(a) ? b : a)).prompt}`;
   // 鬼ハードと、その裏の分。国 → 文を作る口（鬼を遊べる国には、ここに行が要る。null は、まだ無い国）。れいの数は、その遊び方の作り手から
   const ONI_LINE = {
     pf: (stage, tier) => `れい  ${Math.max(...Array.from({ length: 12 }, (_, i) => CORE.genOniQuestion(stage, CORE.makeRng(100 * stage + i), { recent: [] }, 'pf', tier).n))}。${NO_HINT_ART}`,
     // かけ算の峠（mul）
-    mul: null,
+    mul: (stage, tier) => mulDlLine('mul', stage, tier, q => q.answer),
     // 分配の塔（dl）
     dl: null,
     // ことわざの里（kj）

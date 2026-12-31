@@ -1105,6 +1105,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     });
     return JSON.stringify(s);
   };
+  const upTo = (mode, land, top) => Array.from({ length: top }, (_, i) => [mode, land, i + 1]);
   const URA = [['stage', 'pf', 1], ['stage', 'pf', 2]], ONI = [...URA, ['ura', 'pf', 1], ['ura', 'pf', 2]];
   const tierOf = p => p.page.evaluate(() => document.querySelector('.adv-view').dataset.tier || 'stage');
   const openMap = (p, land) => p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
@@ -1357,6 +1358,42 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
       check('あたらしい 森の裏（鬼ハード）: 開いたら「うら」に出る', marks(after) === 'うら', marks(after));
       await finish('森の裏（鬼ハード）', q);
     }
+    const rest = OPEN_LANDS.oni.filter(land => land !== 'pf');
+    {   // 森のほかの国の鬼ハード: 配った時に もう開いている子にも、国ごとに1回出る。地図を開くと消え、読み直しても出ない
+      const p = await start(rest.flatMap(land => [...upTo('stage', land, 2), ...upTo('ura', land, 2)]), {});
+      for (const land of rest) {
+        await openMap(p, land); await switchTier(p.page, 'stage');
+        const seen = await at(p, land);
+        check(`あたらしい 鬼ハード ${land}: 「あそびかた」のボタンと、窓の行に出る`, marks(seen) === 'ボタン,oni', marks(seen));
+        await switchTier(p.page, 'oni');
+        const opened = await tierState(p.page);
+        await reload(p);
+        const again = await at(p, land);
+        await switchTier(p.page, 'stage');
+        const front = await tierState(p.page);
+        check(`あたらしい 鬼ハード ${land}: 開くと消え、読み直しても出ない`, [opened, again, front].map(marks).join('') === '' && opened.now === 'oni' && again.now === 'oni', [opened, again, front].map(marks));
+      }
+      await finish('鬼ハード', p);
+    }
+    for (const land of OPEN_LANDS.lapOni.filter(l => l !== 'pf')) {   // 森の裏（鬼ハード）を見た子に、別の国の分が出る
+      const list = [...boss('pf', 1), ...boss(land, 1)], p = await start(list, { ...ALL_SEEN, [NEW]: JSON.stringify({ lapPlain: CORE.LANDS, lapOni: ['pf'] }) });
+      const pf = await at(p, 'pf'), mine = await at(p, land);
+      await switchTier(p.page, 'lapOni');
+      const opened = await tierState(p.page), back = await at(p, 'pf');
+      check(`あたらしい 裏（鬼ハード） ${land}: 森で見た子にも、この国では出て、開くと消える。森は0のまま`, [pf, mine, opened, back].map(marks).join('/') === '/うら//', [pf, mine, opened, back].map(marks));
+      await finish(`裏（鬼ハード） ${land}`, p);
+      const q = await start(list, { advcfg_lapplain_new: 'seen', advcfg_tier: 'lapOni' });
+      await openMap(q, 'pf');
+      await q.page.getByRole('button', { name: `${CORE.LAND_NAMES[land]}へ` }).click();
+      const moved = await tierState(q.page);
+      check(`あたらしい 裏（鬼ハード） ${land}: 「ほかの国」で移って着いた時点で、印が無い`, moved.now === 'lapOni' && marks(moved) === '', marks(moved));
+      await finish(`裏（鬼ハード） ${land} へ移る`, q);
+      // 前の版の鍵だけがある端末では、もう開いている 裏（ふつう）・裏（鬼ハード）に、もう1度出さない
+      const r = await start(list, ALL_SEEN), seen = [];
+      for (const again of [false, true]) { if (again) await reload(r); for (const l of ['pf', land]) seen.push(marks(await at(r, l))); }
+      check(`あたらしい 前の版の鍵 ${land}: 裏（ふつう）・裏（鬼ハード）に もう1度出ない。読み直しても同じ`, seen.join('') === '', seen);
+      await finish(`前の版の鍵 ${land}`, r);
+    }
     for (const bad of ['{', '3', '"seen"', 'null', '[]', '{"lapPlain":"pf","lapOni":{"pf":1}}', '{"lapPlain":["x","constructor"]}']) {
       const p = await start(boss('pf'), { [NEW]: bad }), seen = await at(p, 'pf');
       check(`あたらしい こわれた値 ${bad}: 地図が開き、まだ見ていない印が出る`, seen.other.fresh, marks(seen));
@@ -1446,7 +1483,6 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   }
   // 低い画面: 次に押すマスが送らずに見えて、「いまここ」が切り替えのボタンに重ならず、国のひとこと（裏のしばり・ちからだめしの説明）も出ている
   // 320×454 のボスの面のうち、説明が2行になる物（ちからだめし・森の裏）だけは、前の版でも画面に入らない高さなので、マスを見ない
-  const upTo = (mode, land, top) => Array.from({ length: top }, (_, i) => [mode, land, i + 1]);
   const LOW = [TINY, { width: 320, height: 501 }, { width: 320, height: 529 }, { width: 320, height: 547 }, { width: 360, height: 500 }, { width: 390, height: 500 }];
   for (const size of LOW) for (const [land, mode, trial] of [['pf', 'stage'], ['mul', 'stage'], ['dl', 'stage'], ['kj', 'stage'], ['pf', 'stage', true], ['pf', 'ura'], ['pf', 'kami'], ['pf', 'lap2'], ['pf', 'lapPlain']]) for (const next of [7, 8]) {
     const list = mode === 'stage' ? upTo('stage', land, next - 1) : [...upTo('stage', 'pf', 8), ...upTo('ura', 'pf', mode === 'ura' ? next - 1 : 8), ['oni', 'pf', 1], ['oni', 'pf', 2], ...(['kami', 'lap2', 'lapPlain'].includes(mode) ? upTo(mode, 'pf', next - 1) : [])];
@@ -1505,12 +1541,14 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     for (const land of OPEN_LANDS.lapOni) {
       const own = !OPEN_LANDS.kami.includes(land);   // 神ハードの無い国では、裏（鬼ハード）が 閉じている最初の1つ
       for (const next of [1, 4, 7, 8]) {
-        const [with1, without] = await Promise.all([0, 1].map(async oni => {
+        const bottoms = [];
+        for (const oni of [0, 1]) {   // 窓どうしで保存を分け合うので、1つずつ開く
           const p = await visit(land, next, oni, 320), out = [];
           for (const [width, height] of SCREENS) { await p.page.setViewportSize({ width, height }); out.push(await p.page.evaluate(() => { scrollTo(0, 0); return document.querySelector('[data-next]').getBoundingClientRect().bottom; })); }
           await p.close();
-          return out;
-        }));
+          bottoms.push(out);
+        }
+        const [with1, without] = bottoms;
         const moved = SCREENS.map(([w, h], i) => [`${w}×${h}`, Math.round(with1[i]), Math.round(without[i])]).filter((x, i) => Math.abs(with1[i] - without[i]) > 1);
         check(`鍵の1行と次のマス ${land} ${next}面: 1行がある記録でも、マスが下がらない`, moved.length === 0, moved);
       }
