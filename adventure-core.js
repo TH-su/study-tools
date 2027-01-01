@@ -63,6 +63,7 @@
 //   MODE_TABLE → 国の地図の遊び方の表 {遊び方: {base, lands, lives, make, needsKami, lap, record, zukan}}（凍結。意味は表の上）。遊べる国・いのちで戦うか・記録に入れるか などの持ち主は、ここだけ（state と画面も読む）
 //     lapKami・lapZkami は、記録の置き場だけがあって、まだ遊べない（lands が空。stageRule は null、startRun は投げる）
 //   makeName(mode) → 神の部品（adventure-kami.js の kamiStage・MAKE_RULES など）へ渡す遊び方の名前。裏は元の遊び方の名前、ほかは そのまま。画面もこれを通す
+//   kamiRoom(mode, land, stage) → 神・絶対神の、その国の その面の間 { name 間の名前, line 一言, questions, lives } か null（神の段でない・遊べない国・無い面）。画面は、間の名前と一言をここからだけ読む（神の部品の kamiStage を じかに読むのは、書の種類を並べる所だけ）
 //   遊び方ごとの決まり（問題の数・クリアの線・段・いのち・まもり・おまけ・★）は、中の表 PLANS に1つにまとめてある。鬼の数の種類と いのちは ONI_RULES
 //     裏（MODE_TABLE に base がある遊び方）は PLANS に無い。元の遊び方の決まりに、表 LAP_RULES の裏の決まりを重ねて作る（lapPlan。元の遊び方の しばりは残して、裏の しばりを足す）。今 LAP_RULES にあるのは、元がハードの裏（lap2）・元がふつうの裏（lapPlain）・元が鬼の裏（lapOni）
 //   mode 'ura' はハード（4つの国・stage 1〜8）、'oni' は鬼ハード（遊べる国は MODE_TABLE の lands・stage 1〜8）。ふつうの 'stage' とは別の遊び方で、記録も別（state の tiers）
@@ -70,7 +71,7 @@
 //       ヒントを先に出さない・続けてまちがえても やさしくしない・assist は効かない
 //     鬼: いのち（おてつきできる回数の上限）が 0 になったら、その場で終わり（届かない）。最後の問題まで行けばクリア。おてつき0で★3、あれば★2。まもりは無い。
 //       まちがえた数はリベンジに残さない（items.missed は空）。経験値は1問がその問題の d の式（森は いつも12）、おまけは その面のいちばん上の段の式の2倍（ボスは さらに2倍）
-//     神（mode 'kami'・land は 'pf' だけ）: 数をつくる問題。問題と手の口・数の範囲・問題数・いのちは adventure-kami.js（この部品が無いと、神だけ始められない）。
+//     神（mode 'kami'・遊べる国は MODE_TABLE の lands）: 数をつくる問題。問題と手の口・数の範囲・問題数・いのちは adventure-kami.js（この部品が無いと、神だけ始められない）。
 //       いのち・★・届かない時の決まりは鬼と同じ。おまけは鬼の1.5倍。リベンジにも図鑑（items.primes）にも残さず、キラは出ない。
 //       run.q は kamiQuestion の q、run.play は kamiStart の様子。結果の1問は built（置いた札・小さい順）も持つ
 //     絶対神（mode 'zkami'・land は 'pf' だけ）: 神と同じ「つくる」問題の、上の段（表は adventure-kami.js の ZKAMI_RULES）。できた値を「できた！」まで見せず（blind）、解いている間は書を読めない（nobook）。しばりは問題 q の印としても付く。いのち・★・おまけ・残さない物は神と同じ
@@ -941,7 +942,7 @@
   const KIRA_RATE = 1 / 20;
   // 国の地図の8つのステージを遊ぶ遊び方の表（塔・ちからだめし・リベンジ・たからばこは入れない）。遊び方で変わる性質は、名前で分けずに、ここから引く
   //   base 裏の時の、元の遊び方（裏でなければ null。lap は base がある物だけ true） ／ lands いま遊べる国。空の遊び方は、記録の置き場だけがあって、まだ遊べない（閉じておく仕組みは、これ1つだけ）
-  //   lives いのちで戦うか ／ make 「つくる」問題か ／ needsKami adventure-kami.js が要るか ／ record 段の成績・ちから・リベンジに入れるか ／ zukan 図鑑（素数・ことわざの札・印）に入れるか
+  //   lives いのちで戦うか ／ make 「つくる」問題か ／ needsKami adventure-kami.js が要るか（この2つは遊び方ごとの印で、国では変わらない） ／ record 段の成績・ちから・リベンジに入れるか ／ zukan 図鑑（素数・ことわざの札・印）に入れるか
   const modeRow = (base, lands, on) => Object.freeze({ base, lands: Object.freeze([...lands]), lives: false, make: false, needsKami: false, lap: base !== null, record: false, zukan: false, ...on });
   const openLands = rows => Object.keys(rows).filter(land => rows[land]);   // 国 → 遊べるか、の行から、遊べる国だけ
   const MAKING = { lives: true, make: true, needsKami: true };
@@ -957,7 +958,15 @@
       // ことわざの里（kj）の鬼
       kj: true
     }), { lives: true, zukan: true }),
-    kami: modeRow(null, ['pf'], MAKING),
+    kami: modeRow(null, openLands({
+      pf: true,
+      // かけ算の峠（mul）の神
+      mul: false,
+      // 分配の塔（dl）の神
+      dl: false,
+      // ことわざの里（kj）の神
+      kj: false
+    }), MAKING),
     zkami: modeRow(null, ['pf'], MAKING),
     lap2: modeRow('ura', LANDS),
     lapPlain: modeRow('stage', LANDS),
@@ -1077,9 +1086,15 @@
   //   binds しばり {blind, nolist, nohint, once, nobook, six}（意味はファイルの頭）。問題 q の印にもなる
   const PLAN = { total: 0, needFirst: null, maxShown: null, ds: null, boss: false, shields: null, lives: null, bonus: 0, stars: null, toGo: false, easier: false, plainArt: false, review: true, zukan: true, binds: {} };
   const isStageNo = stage => Number.isInteger(stage) && stage >= 1 && stage <= STAGES;
-  // 「つくる」問題の遊び方の決まり。段のちがいは MAKE_TIERS と、adventure-kami.js の表だけ
-  function makePlan({ mode, stage }) {
-    const { questions, lives } = (isStageNo(stage) && kamiPart().kamiStage(stage, makeName(mode))) || {}, boss = stage === BOSS_STAGE, { bonusMul, binds } = MAKE_TIERS[makeName(mode)];
+  // 神・絶対神の、その国の その面の間。遊べない国は、神の部品を呼ぶ前に null
+  function kamiRoom(mode, land, stage) {
+    if (!isMake(mode) || !modeOf(mode).lands.includes(land) || !isStageNo(stage)) return null;
+    const room = kamiPart().kamiStage(stage, makeName(mode));
+    return room ? { name: room.name, line: room.line, questions: room.questions, lives: room.lives } : null;
+  }
+  // 「つくる」問題の遊び方の決まり。段のちがいは MAKE_TIERS と、間の表（kamiRoom）だけ。間の無い面は {}（始められない）
+  function makePlan({ mode, land, stage }) {
+    const { questions, lives } = kamiRoom(mode, land, stage) || {}, boss = stage === BOSS_STAGE, { bonusMul, binds } = MAKE_TIERS[makeName(mode)];
     return !questions ? {} : {
       total: questions, maxShown: 0, ds: [MAX_D], boss, lives, bonus: clearBonus({ d: MAX_D, boss }) * ONI_BONUS_MUL * bonusMul,
       stars: lifeStars, plainArt: true, binds
@@ -1301,7 +1316,7 @@
   }
 
   const api = {
-    LANDS, PRIMES, NUMBER_RULES, MISS_LIMIT, TITLES, COMPANION_LEVELS, PERKS, UNLOCK_LEVEL, RATING_START, CHEST_BONUS, RULES, LAND_NAMES, MODE_TABLE, makeName,
+    LANDS, PRIMES, NUMBER_RULES, MISS_LIMIT, TITLES, COMPANION_LEVELS, PERKS, UNLOCK_LEVEL, RATING_START, CHEST_BONUS, RULES, LAND_NAMES, MODE_TABLE, makeName, kamiRoom,
     makeRng, isPrime, smallestFactor, pfKeysFor,
     genQuestion, genOniQuestion, questionKey, questionRef, questionFromRef,
     pfStart, pfAct, LAST_PRIME_HINT, pfSolution, checkNumber, dlWeight, firstMeet,

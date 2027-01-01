@@ -1132,7 +1132,7 @@
     function entranceWords() {
       const { total, needFirst, shields, lives } = C.runSummary(run), stage = stageName(params.stage);
       if (guard) return { kicker: `むげんの塔 ${params.floor}階`, name: '塔の 番人', line: `${total}問中 ${needFirst}問 いっぱつで とおれる` };
-      if (isMake(mode)) return { kicker: `${A.tiers[mode]} ${stage}`, name: K.kamiStage(params.stage, C.makeName(mode)).name, line: `いのちは ${lives}こ。${total}問 ぜんぶ つくりきれ！` };
+      if (isMake(mode)) return { kicker: `${A.tiers[mode]} ${stage}`, name: C.kamiRoom(mode, params.land, params.stage).name, line: `いのちは ${lives}こ。${total}問 ぜんぶ つくりきれ！` };
       if (styleOf(mode) === 'lives') return { kicker: `${A.tiers[mode]} ${stage}`, name: A.tierOf(mode).who, line: `いのちは ${lives}こ。${total}問 ぜんぶ ときぬけ！`, bind: newBind() };
       const boss = `まもりは ${shields}まい。${total}問中 ${needFirst}問 いっぱつで かてる`;
       if (isTier(mode)) return { kicker: `${landName(run.land)} ${A.tiers[mode]}`, name: isBoss(run) ? chiefName() : stage, line: isBoss(run) ? boss : `${total}問中 ${needFirst}問 いっぱつで クリア`, bind: newBind() };
@@ -1249,7 +1249,7 @@
       },
       make: () => {
         const left = sum.toGo.questions, { who } = A.tierOf(mode);
-        if (sum.cleared) return boss ? [`${K.kamiStage(params.stage, C.makeName(mode)).name}を クリア！！`, sum.stars === 3 ? `いのちを まもりきった！ きみは 数を つくる ${who}だ！` : `${who}も おどろく 力だ！ きみは 数を つくる ${who}だ！`] : [`${A.tiers[mode]} ${name} クリア！`, sum.stars === 3 ? `おてつき 0！ ${who}も にっこり！` : `いのちを ${sum.livesLeft}こ のこして つくりきった！ すごい！`];
+        if (sum.cleared) return boss ? [`${C.kamiRoom(mode, params.land, params.stage).name}を クリア！！`, sum.stars === 3 ? `いのちを まもりきった！ きみは 数を つくる ${who}だ！` : `${who}も おどろく 力だ！ きみは 数を つくる ${who}だ！`] : [`${A.tiers[mode]} ${name} クリア！`, sum.stars === 3 ? `おてつき 0！ ${who}も にっこり！` : `いのちを ${sum.livesLeft}こ のこして つくりきった！ すごい！`];
         return [`あと ${left}問だった！`, left === sum.total ? (C.stageRule({ mode, land: params.land, stage: params.stage }).binds ? 'ちずに もどって、ひでんの書を よもう' : 'ひでんの書を よんで、もういちど いこう！') : `${sum.total}問中 ${sum.total - left}問 つくれたよ。${who}も 見ていたよ`];
       },
       stage: () => (sum.escaped ? ['ボスは にげていった', 'とき方は 見たね。もう一度 ちょうせんしよう']

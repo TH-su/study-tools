@@ -104,6 +104,7 @@ await runChecks(async ({ open, check }) => {
   /* 遊べる組 × 4つの場面。1面とボスで見る */
   for (const { mode, land, row } of PLAYABLE) for (const stage of [1, BOSS]) {
     const at = `${mode} ${land} ${stage}面`, params = { mode, land, stage }, onMap = mode === 'stage';
+    const made = CORE.kamiRoom(mode, land, stage);   // 神・絶対神の、その国の間（ほかの遊び方は null）。相手の名前の所と、ボスのクリアの見出しには、間の名前が出る
     const rule = CORE.stageRule({ ...params, level: STATE.summary(JSON.parse(RECORD), Date.now()).level });
     const p = await open('', { ...PHONE, storage: { ...BASE, adv_state_v1: recordOf(mode) } }), { name, who } = await p.page.evaluate(m => ({ name: window.ADV_APP.tiers[m], who: window.ADV_APP.tierOf(m).who || '' }), mode);
     check(`${at}: 遊び方の名前がある・いのちで戦う遊び方には相手の名前もある`, Boolean(name) && (!row.lives || Boolean(who)), [name, who]);
@@ -115,7 +116,7 @@ await runChecks(async ({ open, check }) => {
       check(`${at} 登場: 出る`, seen);
       const kicker = await text(p, '.adv-play-intro-band span >> nth=0'), foe = await text(p, '.adv-play-intro-band b >> nth=0'), line = await text(p, '.adv-play-intro > p >> nth=0');
       check(`${at} 登場: ${onMap ? '国' : '遊び方'}の名前`, kicker.includes(flat(onMap ? CORE.LAND_NAMES[land] : name)), kicker);
-      check(`${at} 登場: 相手の名前`, foe.length > 0 && (!row.lives || row.make || foe === flat(who)), foe);
+      check(`${at} 登場: 相手の名前`, foe.length > 0 && (!row.lives || foe === flat(made ? made.name : who)), foe);
       check(`${at} 登場: 決まりの文`, line.includes(row.lives ? `いのちは${rule.lives}こ。${rule.total}問` : `${rule.total}問中${rule.needFirst}問いっぱつ`), line);
       if (row.lap) check(`${at} 登場: 裏の しばりの文`, (await text(p, '.adv-play-intro-bind')).length > 0);
       check(`${at} 登場: 文に穴が無い`, !(await broken(p)), await broken(p));
@@ -142,7 +143,7 @@ await runChecks(async ({ open, check }) => {
       check(`${scene}: 結果が出る`, sum.cleared === won && await phase(r, 'result'), sum);
       const head = await text(r, '.adv-play-report h1'), lead = await text(r, '.adv-play-lead');
       check(`${scene}: 見出しと文がある`, head.length > 0 && lead.length > 0 && !(await broken(r)), [head, lead]);
-      if (won && !onMap && !(row.make && stage === BOSS)) check(`${scene}: 遊び方か相手の名前`, [name, who].some(w => w && head.includes(flat(w))), head);
+      if (won && !onMap) check(`${scene}: ${made && stage === BOSS ? '間の名前' : '遊び方か相手の名前'}`, (made && stage === BOSS ? [made.name] : [name, who]).some(w => w && head.includes(flat(w))), head);
       if (!won && row.lives) check(`${scene}: あと何問か`, head.includes(`あと${rule.total}問`), head);
       check(`${scene}: ★は、クリアの時だけ`, await r.page.locator('.adv-play-stars').count() === (won ? 1 : 0));
       noError(r, scene);

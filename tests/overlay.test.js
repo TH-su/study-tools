@@ -123,7 +123,7 @@ test('つなぎ: 神の部品と MAKE_TIERS へ、遊び方の名前をじかに
   const parts = fs.readdirSync(path.join(__dirname, '..')).filter(file => /^adventure-.*\.js$/.test(file) && file !== 'adventure-kami.js');
   const found = Object.fromEntries(parts.map(file => [file.slice('adventure-'.length, -'.js'.length), countUses(read(file))]));
   for (const [name, { uses, named }] of Object.entries(found)) assert.equal(named, uses, `adventure-${name}.js に、makeName を通していると認められない使い方がある`);
-  assert.deepEqual(['core', 'app', 'play'].map(name => found[name].uses), [3, 6, 2], '数え方が、呼ぶ所の全部に当たっている');
+  assert.deepEqual(['core', 'app', 'play'].map(name => found[name].uses), [3, 4, 0], '数え方が、呼ぶ所の全部に当たっている（画面は、間の名前と一言を core の kamiRoom から読むので、じかに呼ぶのは app の書の所だけ）');
 });
 test('つなぎ: 上の数え方は、じかに渡す書き方のどれを1つ足しても合わなくなり、makeName を通した物を足しても合ったまま', () => {
   const app = read('adventure-app.js'), core = read('adventure-core.js'), { uses, named } = countUses(app);

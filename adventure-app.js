@@ -1388,7 +1388,7 @@
   };
   function tierLine(tier, land, stage, { ds }) {
     if (CORE.makeName(tier) === 'oni') return ONI_LINE[land](stage, tier);
-    if (tierOf(tier).make) return KAMI.kamiStage(stage, CORE.makeName(tier)).line;
+    if (tierOf(tier).make) return CORE.kamiRoom(tier, land, stage).line;
     return `${stageLine(land, Math.max(...ds))}${land === 'pf' ? `。${NO_HINT_ART}` : ''}`;
   }
   function tierRule(tier, { total, needFirst, maxShown, shields, lives, binds }) {
@@ -1497,7 +1497,7 @@
   function tierSheet(tier, land, stage) {
     const locked = stage > STATE.tierOpen(state(), tier, land), mine = STATE.tierStage(state(), tier, land, stage);
     const rule = CORE.stageRule({ mode: tier, land, stage, level: summary().level });
-    const room = tierOf(tier).make ? KAMI.kamiStage(stage, CORE.makeName(tier)).name : '', limits = room && rule.binds ? makeLines(rule.binds, (({ kinds }) => kinds.length > 1 && kinds.includes('fermat'))(KAMI.kamiStage(stage, CORE.makeName(tier)))) : [];
+    const room = tierOf(tier).make ? CORE.kamiRoom(tier, land, stage).name : '', limits = room && rule.binds ? makeLines(rule.binds, (({ kinds }) => kinds.length > 1 && kinds.includes('fermat'))(KAMI.kamiStage(stage, CORE.makeName(tier)))) : [];
     return openDialog(`adv-dialog--stage adv-dialog--${tier}`, (close, box) => {
       if (room) bookBack(box);
       if (rule.binds && !locked) moreBelow(box);
