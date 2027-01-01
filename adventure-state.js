@@ -86,6 +86,7 @@
 //   裏（ふつう）の記録は tiers.lapPlain（形も、作る時も、裏（ハード）と同じ）
 //   鬼ハードの、森のほかの3つの国の記録は tiers.oniRest、裏（鬼ハード）の記録は tiers.lapOni（4つの国）。形も、作る時も、裏（ハード）と同じ。遊べる国（core の MODE_TABLE の lands）でない国の分は、置き場だけ
 //   tiers.kamiRest（神の、森のほかの3つの国）と、lapKami・lapZkami（裏の 神・絶対神。4つの国）は、置き場だけ。まだ遊べないので、この版が作る事は無く、ある時は中身を変えずに持ち続ける
+//   tiers.akuma・uchu・ijigen（絶対神の上の段の 悪魔ハード・宇宙ハード・異次元ハード）と、lapAkuma・lapUchu・lapIjigen（その裏）も、置き場だけ（どれも4つの国。中の形は神と同じ）。遊び方の表（core の MODE_TABLE）にも、まだ行が無い
 //   こういう「ある時だけの項目」は、下の TIER_EXTRAS の表に1行ずつ書く。作る・読む・控える・戻す・クラウドから取り込む所は、全部この表を読む（store・sync も）
 // slotOf(mode, land) → その遊び方の、その国の記録を置く鍵（tiers の中の名前）か null。鍵があっても、遊べるとは限らない（遊べる国は core の MODE_TABLE の lands）
 // tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（表 SPEED_TIERS に無い強さは、開いていない・0勝0敗。speedOniOf(state, i) は鬼の分）
@@ -175,7 +176,14 @@
     { key: 'lapPlain', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },
     { key: 'lapOni', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },
     { key: 'lapKami', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },
-    { key: 'lapZkami', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS }
+    { key: 'lapZkami', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },
+    // 悪魔・宇宙・異次元と、その裏。6つとも置き場だけ（まだ遊べない。core の MODE_TABLE にも行が無い）
+    { key: 'akuma', since: 7, copy: 'adv_tiers_v7', shape: 'stages', lands: LANDS },
+    { key: 'uchu', since: 7, copy: 'adv_tiers_v7', shape: 'stages', lands: LANDS },
+    { key: 'ijigen', since: 7, copy: 'adv_tiers_v7', shape: 'stages', lands: LANDS },
+    { key: 'lapAkuma', since: 7, copy: 'adv_tiers_v7', shape: 'stages', lands: LANDS },
+    { key: 'lapUchu', since: 7, copy: 'adv_tiers_v7', shape: 'stages', lands: LANDS },
+    { key: 'lapIjigen', since: 7, copy: 'adv_tiers_v7', shape: 'stages', lands: LANDS }
   ].map(Object.freeze));
   const TIER_ORDER = ['ura', 'oni', 'speedOni', ...TIER_EXTRAS.map(x => x.key)];   // tiers の鍵の並び
   // 地図の遊び方が、その国で はじめて開く条件（画面の鍵の文も、ここから作る）。開いた後は、クリアした次のステージまで（tierOpen）。行の無い遊び方は、閉じている
