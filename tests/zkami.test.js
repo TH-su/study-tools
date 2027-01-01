@@ -49,7 +49,7 @@ test('神: 問題の列・手の答え・見える値・一言・書は、前の
     }
   }
   assert.deepEqual(KAMI.KAMI_RULES, OLD.KAMI_RULES);
-  for (const kind of KAMI.KAMI_KINDS) assert.deepEqual([KAMI.kamiBook(kind), KAMI.kamiBook(kind, true)], [OLD.kamiBook(kind), OLD.kamiBook(kind, true)]);
+  for (const kind of OLD.KAMI_KINDS) assert.deepEqual([KAMI.kamiBook(kind), KAMI.kamiBook(kind, true)], [OLD.kamiBook(kind), OLD.kamiBook(kind, true)]);
 });
 test('core: どの遊び方も、同じ種なら問題の列・途中・結果・決まりの全部が前の版と同じ', { skip }, () => {
   const OLD = before('core'), refs = CORE.LANDS.map((land, i) => OLD.questionRef(OLD.genQuestion(land, 4 + i, OLD.makeRng(i), CTX)));
@@ -283,7 +283,8 @@ test('表: 8つの間の問題数・いのち・種類。どの間も、神よ�
   const rows = STAGES.map(stage => KAMI.kamiStage(stage, 'zkami'));
   assert.deepEqual(rows.map(r => [r.questions, r.lives]), [[7, 2], [7, 2], [7, 2], [7, 1], [8, 1], [8, 1], [8, 1], [9, 1]]);
   rows.forEach((r, i) => { const was = KAMI.kamiStage(i + 1); assert.ok(r.questions >= was.questions && r.lives <= was.lives && (r.questions > was.questions || r.lives < was.lives) && r.name !== was.name, r.name); });
-  assert.deepEqual([rows[6].kinds, rows[7].kinds], [KAMI.KAMI_KINDS, KAMI.KAMI_KINDS]);
+  const FOREST = ['lcm', 'gcd', 'square', 'divisors', 'pair', 'fermat'];   // 森に出る6つ（峠・塔だけの種類は、森には出ない）
+  assert.deepEqual([rows[6].kinds, rows[7].kinds], [FOREST, FOREST]);
   assert.deepEqual([...oneOfEach().keys()].sort(), ['divisors set', 'fermat plain', 'gcd three', 'lcm three', 'pair max', 'pair min', 'pair triple', 'square cube', 'square square']);
   assert.deepEqual([KAMI.kamiStage(9, 'zkami'), KAMI.kamiStage(1, 'zettai'), CORE.stageRule({ mode: 'zkami', land: 'mul', stage: 1 })], [null, null, null]);
   assert.deepEqual([CORE.longestRun(), CORE.longestRun(mode => STATE.keeps(mode, 'record'))], [12, 10], '同期が聞かずに取り込む線（1回の いちばん多い問題数）は、絶対神を足しても変わらない');
@@ -313,7 +314,7 @@ test('書: 二乗の差は、いちばん近い平方数で当たらない問題
   const more = 'ひいた 答えが 平方数に ならない時は、つぎの 数の 平方数で もういちど ためす', isSquare = n => Number.isInteger(Math.sqrt(n));
   assert.deepEqual([isSquare(74 * 74 - 5429), isSquare(75 * 75 - 5429)], [false, true], 'この行が要る問題の例');
   assert.deepEqual(KAMI.kamiBook('fermat', false, true).lines, [...KAMI.kamiBook('fermat').lines, more]);
-  for (const kind of KAMI.KAMI_KINDS) {
+  for (const kind of ['lcm', 'gcd', 'square', 'divisors', 'pair', 'fermat']) {
     assert.ok(!KAMI.kamiBook(kind, true).lines.includes(more), kind);
     if (kind !== 'fermat') assert.deepEqual(KAMI.kamiBook(kind, true, true), KAMI.kamiBook(kind, true));
   }

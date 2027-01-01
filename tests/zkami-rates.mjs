@@ -1,5 +1,6 @@
 // 絶対神ハードが、神ハードより難しく、考えない解き方では通らず、正しく考えれば必ず通る事の表を出す道具（試験ではない）。
-//   node tests/zkami-rates.mjs
+//   node tests/zkami-rates.mjs           素因数の森
+//   node tests/zkami-rates.mjs mul|dl    かけ算の峠・分配の塔（表は land-rates.mjs が作る）
 // 解き手・種・1ますの回数は kami-rates.mjs と同じ。何度回しても同じ表になる。1つでも線から外れたら ✖ を出して終了コード 1。
 // (a) 考えない解き手は、どの間も 2% 未満。正しい解き手は 100%（線を当てない組も、神と同じ）
 // (b) 同じ解き手で、どの間も 絶対神 ≦ 神
@@ -17,11 +18,11 @@ const STAGES = Array.from({ length: CORE.RULES.STAGES }, (_, i) => i + 1), RUNS 
 export const SLIPS = [0.03, 0.05];
 
 // 置きまちがえる解き手のクリア率。seen: 'as' その段の見せ方のまま ／ 'all' どの問題でも値が見えるとしたら
-export function slipRate(tier, stage, e, { seen = 'as', runs = RUNS } = {}) {
+export function slipRate(tier, stage, e, { seen = 'as', runs = RUNS, land = 'pf' } = {}) {
   const rng = CORE.makeRng(stage * 1000 + Math.round(e * 100));
   let cleared = 0;
   for (let i = 0; i < runs; i++) {
-    let run = CORE.startRun({ mode: tier, land: 'pf', stage });
+    let run = CORE.startRun({ mode: tier, land, stage });
     while (!CORE.runSummary(run).done) {
       run = CORE.runNextQuestion(run, rng, {});
       const { q } = run, right = think(q);
@@ -43,14 +44,14 @@ export function slipRate(tier, stage, e, { seen = 'as', runs = RUNS } = {}) {
 }
 
 // 間の種類・形ごとに { kind, form, all 作れる別々の問題（出し切るまで出す）, most 1回の中で出うる回数 }
-export function supply(tier, stage) {
-  const { order, forms, questions } = KAMI.MAKE_RULES[tier][stage], kinds = Object.keys(forms), { binds } = CORE.stageRule({ mode: tier, land: 'pf', stage });
+export function supply(tier, stage, land = 'pf') {
+  const { order, forms, questions } = KAMI.LAND_RULES[land][tier][stage], kinds = Object.keys(forms), { binds } = CORE.stageRule({ mode: tier, land, stage });
   return kinds.flatMap(kind => Object.keys(forms[kind]).map(form => {
     const others = Object.keys(forms[kind]).filter(f => f !== form).map(f => ({ kind, form: f }));
     const past = order ? new Array(order.findIndex(x => x[0] === kind && x[1] === form)).fill({}) : others.concat(kinds.filter(k => k !== kind).flatMap(k => new Array(others.length + 1).fill({ kind: k })));
     const keys = new Set(), rng = CORE.makeRng(1), all = [];
     for (;;) {
-      const q = KAMI.kamiQuestion(stage, rng, { tier, binds, past, recent: { length: keys.size, lastIndexOf: key => (keys.has(key) ? 0 : -1) } }), key = KAMI.kamiKey(q);
+      const q = KAMI.kamiQuestion(stage, rng, { tier, land, binds, past, recent: { length: keys.size, lastIndexOf: key => (keys.has(key) ? 0 : -1) } }), key = KAMI.kamiKey(q);
       if (keys.has(key)) break;
       keys.add(key); all.push(q);
     }
@@ -60,14 +61,16 @@ export function supply(tier, stage) {
   }));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href, part = process.argv[2];
+if (isMain && part) import('./land-rates.mjs').then(lands => lands.printLand('zkami', part));   // 待つと、向こうがここを読み終えるのを待つので止まる
+else if (isMain) {
   const names = Object.keys(SOLVERS), say = text => process.stdout.write(text + '\n'), pct = v => (v * 100).toFixed(2) + '%';
   let missed = 0;
   const line = ok => { if (!ok) missed++; return ok ? '' : ' ✖'; };
   say(`### (a)(b) クリア率（1ます ${RUNS}回・「絶対神／神」）\n\n| ステージ | 名前 | 問題・いのち | ${names.join(' | ')} |\n|${'---|'.repeat(names.length + 3)}`);
   for (const stage of STAGES) {
     const { name, questions, lives } = KAMI.kamiStage(stage, 'zkami');
-    say(`| ${stage} | ${name} | ${questions}・${lives} | ${names.map(who => { const v = kamiRate(stage, who, RUNS, 'zkami'), was = kamiRate(stage, who); return `${pct(v)}／${pct(was)}${line(meets(who, v, stage) && v <= was)}`; }).join(' | ')} |`);
+    say(`| ${stage} | ${name} | ${questions}・${lives} | ${names.map(who => { const v = kamiRate(stage, who, RUNS, 'zkami'), was = kamiRate(stage, who); return `${pct(v)}／${pct(was)}${line(meets(who, v, stage, 'zkami') && v <= was)}`; }).join(' | ')} |`);
   }
   for (const e of SLIPS) {
     const rows = [['神', 'kami'], ['絶対神の表・見せる', 'zkami', 'all'], ['絶対神の表・見せない（本物）', 'zkami']].map(([text, tier, seen]) => [text, STAGES.map(stage => slipRate(tier, stage, e, { seen }))]);

@@ -107,7 +107,7 @@ test('つなぎ: 神の部品へ渡す名前（makeName）は、裏なら元の�
   }
 });
 // 「つくる」形の裏は、まだ遊べないので画面では通せない。代わりに、部品ごとに2つの数を比べる
-//   uses  神の部品の口と表の名前（下の6つ）が出てくる回数。どんな書き方でも数える（コメントだけの行と、MAKE_TIERS の定義は除く）
+//   uses  神の部品の口と表の名前（下の7つ）が出てくる回数。どんな書き方でも数える（コメントだけの行と、MAKE_TIERS の定義は除く）
 //   named そのうち、makeName を通し、国（land）も渡していると認めた形の回数。国を省くと、どの国でも森の物が出てしまう
 // 合わなければ、名前をじかに渡した・段や国を省いた・別の名前に移した など、認めていない使い方がある（正しい使い方でも、新しい形なら PASSED に足す）
 const NAMED = '(?:CORE\\.|C\\.)?makeName\\(', PASSED = [
@@ -116,7 +116,7 @@ const NAMED = '(?:CORE\\.|C\\.)?makeName\\(', PASSED = [
 ].map(form => new RegExp(form, 'g'));
 function countUses(source) {
   const code = source.split('\n').filter(line => !/^\s*\/\//.test(line)).join('\n').replace(/\bconst MAKE_TIERS = /, ''), count = re => [...code.matchAll(re)].length;
-  return { uses: count(/\b(?:kamiStage|kamiPages|kamiBook|kamiQuestion|MAKE_RULES|MAKE_TIERS)\b/g), named: PASSED.reduce((sum, re) => sum + count(re), 0) };
+  return { uses: count(/\b(?:kamiStage|kamiPages|kamiBook|kamiQuestion|MAKE_RULES|LAND_RULES|MAKE_TIERS)\b/g), named: PASSED.reduce((sum, re) => sum + count(re), 0) };
 }
 test('つなぎ: 神の部品と MAKE_TIERS へ、遊び方の名前をじかに渡している所が無い（全部 makeName を通し、国も渡す）', () => {
   // 見るのは、神の部品そのものを除いた、冒険の部品の全部

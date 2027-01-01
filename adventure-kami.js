@@ -5,15 +5,16 @@
 // ■ 画面が使う口
 // どの口も、land はその回の国（省くと森 'pf'）。国の表に行が無ければ、森の物で埋めずに「無い」と答える
 // MAKE_RULES[tier][stage]              森の、段（'kami'・'zkami'）とステージごとの表。KAMI_RULES は神の分。全部の国の表は LAND_RULES（国 → 段 → 面）で、MAKE_RULES は その森の分の別名
+// LAND_RULES[land][tier][stage]        全部の国の表。画面は読まない（間は core の kamiRoom・書は kamiPages）。道具と試験が読む
 // KAMI_RULES[stage]                    ステージ（1〜8）ごとの問題数・いのち・種類・数の範囲。難しさはこの表だけで決まる（tests/kami-rates.mjs の表を見て決めた）
 // kamiStage(stage, tier?, land?) → { stage, name（間の名前）, line（種類の一言）, questions, lives, kinds:[種類…] } か null（無いステージ）
 // kamiPages(stage, tier?, land?) → [書の頁…]（kamiBook と同じ形）   その面に出る種類の頁。足す行（立方数・つぎの平方数）も、その面の表から決めて入れてある。無い面は []
 // kamiQuestion(stage, rng, { recent:[問題の印…], past:[この回で出た q…], tier, land, binds }) → q     ふだんは core の runNextQuestion が呼ぶ。tier は段（省くと神）・binds は q に付ける しばりの印（無ければ付けない）
 //   q ＝ { land（その回の国）, d:12, kami:true, kind, form, op:'mul'|'add', need, 材料, prompt:[行…], help, keys:[15個・小さい順], answer, explain:[行…], hints:false }
-//     kind 'lcm'|'gcd'|'square'|'divisors'|'pair'|'fermat'
-//     form lcm・gcd は 'two'|'three'、square は 'square'（平方数）|'cube'（立方数）、divisors は 'plain'|'set'（使う素数が決まっている）、pair は 'any'|'max'|'min'|'triple'、fermat は 'help'|'plain'
+//     kind 'lcm'|'gcd'|'square'|'divisors'|'pair'|'fermat'（森）・'times'|'fill'（峠）・'bundle'（塔）。峠と塔は、森の種類も使う
+//     form lcm・gcd・times は 'two'|'three'、fill は 'one'|'two'（左の数の こ数）、bundle は 'round'（まとめると きりのよい数）|'plain'、square は 'square'（平方数）|'cube'（立方数）、divisors は 'plain'|'set'（使う素数が決まっている）、pair は 'any'|'max'|'min'|'triple'、fermat は 'help'|'plain'
 //     need   札の数が決まっている時の数（決まっていない時は null）
-//     材料   lcm・gcd は nums、square は n・power（2か3）、divisors は k・primes（無ければ null）、pair・fermat は n
+//     材料   lcm・gcd・times は nums、fill は left・right、bundle は a・parts、square は n・power（2か3）、divisors は k・primes（無ければ null）、pair・fermat は n
 //     help   助けの行の文字（fermat の help だけ。「a × a ＝ …」の a は、答えの2つの まん中）    answer 答えの札（小さい順。答えが1つでない any・triple は null）
 //     blind・nobook  しばりの印（core の MAKE_TIERS の binds。絶対神だけ・神には無い）: できた値を見せない・解いている間は書を読めない
 //     n と factors は無い事がある。素因数の森の口（pfAct・pfSolution）には渡さない
@@ -30,6 +31,7 @@
 // kamiShown(q, play) → 数か null        問題を解いている間に、見せてよい値（空・まだ見せない時は null。画面は「？」を出す）。
 //   fermat と、問題に blind の印がある時（絶対神ハードは全部）は、置いただけで かけた数が見えると、合うまで置き直すだけで解けるので見せない。いのちを払った札（judged）と同じ中身の間だけ見せる
 // kamiShownLine(q, play) → 文字         「2 × 2 × 3 ＝ 12」「89 × 97 ＝ ？」（空は ''）。解いている間の画面・読み上げは、この2つだけから値を読む
+// kamiSign(q) → '×'|'＋'              札の間の記号
 // kamiValue(q, built) → 数か null       できた値（かけ算かたし算。空は null）。使うのは、答えが決まった後だけ
 // kamiLine(q, built) → 文字             「2 × 2 × 3 ＝ 12」「17 ＋ 47 ＝ 64」（空は ''）。使うのは、答えが決まった後だけ
 // kamiAnswer(q, built?) → 文字          答えの行。答えが1つでない物は、built が正解ならそれ、でなければ例の1つ。結果の1問（run.results）は built（小さい順）を持つ
@@ -50,6 +52,10 @@
   //   square   n は from〜to（素因数は prime まで）・答えの素数は min 個から
   //   divisors 約数の数 k は [小, 大]・答えは cap まで。set は、prime までの素数を size 個つかう
   //   pair     n は from〜to・キーで作れる組が ways 個から
+  //   times    from〜to の数（素因数は prime まで）の積。two は2つ・three は3つ ／ 答えの素数は size[0]〜size[1] 個
+  //   fill     左の数は left[0]〜left[1]・右の数は right[0]〜right[1]（素因数は prime まで）。one は a×□＝c×d・two は a×b×□＝c×d ／ □ の素数は size[0]〜size[1] 個
+  //   bundle   a×p＋a×q。a は a[0]〜a[1]・p と q は p[0]〜p[1]（素因数は どれも prime まで）・p＋q は sum[0]〜sum[1] で、step の倍数。素数の個数は size[0]〜size[1]
+  //   gcd の out は、「くくり出す」式で聞く印（答えの決め方は同じ）。apart は、2つの数の差が そのまま答えになる組を出さない
   //   fermat   2つの素数は to まで・差は gap まで。near は下の ZKAMI_RULES の説明。ways は、キーの中にある「答えの まん中を はさんで 同じだけ離れた 素数の組」の数（これより少ないキーは出さない）
   const KAMI_RULES = [null,
     { name: '合体の間', line: 'どちらでも われる 数を つくる', questions: 6, lives: 3, forms: { lcm: { two: { from: 12, to: 72, prime: 11, cap: 1000 } } } },
@@ -103,7 +109,6 @@
         pair: { max: { from: 40, to: 94, ways: 2 }, min: { from: 20, to: 94, ways: 2 } }, fermat: { plain: { to: 699, gap: 40, ways: 4, near: true } }
       } }
   ];
-  // 段（遊び方の mode）ごとの表。段を渡さない時は、神ハード
   // 国 → 段 → 面。まだ無い国は、行ごと書かない
   const LAND_RULES = {
     pf: { kami: KAMI_RULES, zkami: ZKAMI_RULES },
@@ -196,7 +201,7 @@
   const splitText = n => `${n} ＝ ${times(factorsOf(n))}`;
   const madeText = list => (list.length > 1 ? `${times(list)} ＝ ${product(list)}` : String(list[0]));
 
-  /* ---------- 6つの種類 ---------- */
+  /* ---------- 問題の種類 ---------- */
   // pool(範囲, form) → 材料の一覧を答えごとなどに分けた物 ／ key(材料) → 印の後ろ ／ answer(材料, form) → 札か null（答えが1つでない）
   // look(q, 札) → { ok, fits } ／ text(材料, form) → 問いの行 ／ explain(材料, form, 答え) → 解き方の行 ／ more(q) → 「条件には合う」の一言
   // blind は、「できた！」の前に できた値を見せない種類（kamiShown）。絶対神ハードでは、どの種類でも見せない（問題 q の印 blind）
@@ -210,8 +215,17 @@
   const groupsOf = (list, count, ok) => (count === 0 ? [[]] : list.flatMap((a, i) => groupsOf(list.slice(i + 1).filter(b => ok(a, b)), count - 1, ok).map(rest => [a, ...rest])));
   const pairsIn = ([a, b, c]) => (c === undefined ? [] : [[a, b], [a, c], [b, c]]);
   const sizeOf = form => (form === 'three' ? 3 : 2);
+  // from〜to のうち、素因数が prime までの数（smooth と違い、素数そのものも入る）
+  const within = ([from, to], prime) => range(from, to).filter(n => factorsOf(n).every(p => p <= prime));
+  const inSize = (list, [least, most]) => list.length >= least && list.length <= most && repeats(list);   // 答えの札の数。同じ素数が1つも重ならない答えは、出た素数を1枚ずつ置くだけで当たるので出さない
   const noMultiple = (a, b) => b % a !== 0 && gcd(a, b) > 1;
   const smaller = n => `じょうけんには あうけど、もっと ${n} 数が あるよ`;
+
+  // つくり方（問題の op）ごとの、値・札の並びの そろえ方（同じ中身かを比べる形。並べる順番に意味が無いので、小さい順）・記号・値の上限
+  const OPS = {
+    mul: { value: product, order: sorted, sign: '×', max: KAMI_MAX_VALUE },
+    add: { value: sum, order: sorted, sign: '＋', max: Infinity }
+  };
 
   const KINDS = {
     lcm: {
@@ -231,12 +245,14 @@
       op: 'mul', key: m => m.nums.join(','),
       pool: (r, form) => grouped(groupsOf(smooth(r), sizeOf(form), (a, b) => b % a !== 0 && gcd(a, b) >= r.least && repeats(factorsOf(gcd(a, b)))).map(nums => ({ nums })).filter(({ nums }) => {
         const v = nums.reduce(gcd);
-        return v >= r.least && repeats(factorsOf(v)) && nums.some(n => factorsOf(n).some(p => v % p !== 0)) && pairsIn(nums).every(two => two.reduce(gcd) !== v);
+        return v >= r.least && repeats(factorsOf(v)) && nums.some(n => factorsOf(n).some(p => v % p !== 0)) && pairsIn(nums).every(two => two.reduce(gcd) !== v)
+          && !(r.apart && nums.some((n, i) => nums.slice(i + 1).some(x => x - n === v)));
       }), m => m.nums.reduce(gcd)),
       answer: m => factorsOf(m.nums.reduce(gcd)),
       look: (q, built) => { const v = product(built); return { ok: v === q.nums.reduce(gcd), fits: q.nums.every(n => n % v === 0) }; },
-      text: m => [`${and(m.nums)} を ${m.nums.length > 2 ? 'どれも' : 'どちらも'} わりきる、`, 'いちばん大きい数を つくろう'],
-      explain: (m, form, answer) => [...m.nums.map(splitText), `素数ごとに、少ない方の こ数だけ えらぶ。${countText(answer)}`, madeText(answer)],
+      text: (m, form, r) => (r.out ? [`${termsText(m.nums)} を □(…) の形に くくる。`, '□に はいる いちばん大きい数を つくろう'] : [`${and(m.nums)} を ${m.nums.length > 2 ? 'どれも' : 'どちらも'} わりきる、`, 'いちばん大きい数を つくろう']),
+      explain: (m, form, answer, r) => [...m.nums.map(splitText), `素数ごとに、少ない方の こ数だけ えらぶ。${countText(answer)}`, madeText(answer),
+        ...(r.out ? [`${termsText(m.nums)} ＝ ${product(answer)}(${termsText(m.nums.map(n => n / product(answer)))})`] : [])],
       more: () => smaller('大きい')
     },
     square: {
@@ -334,8 +350,59 @@
       // √n の近くの素数15個。答えがいつも並びのまん中だと数を見ずに当たるので、ずらして並べる
       keys: (answer, rng, r) => pick(rng, windowsFor(answer, r.ways)),
       more: () => ''
+    },
+    // ここから下の3つは、条件に合う数が1つだけ（「条件には合うが答えでない」が無い）
+    times: {
+      op: 'mul', key: m => m.nums.join(','),
+      // どの数にも同じ素数が重ならないと、数ごとに素数を1枚ずつ置くだけで当たるので出さない
+      pool: (r, form) => grouped(groupsOf(within([r.from, r.to], r.prime).filter(n => factorsOf(n).length > 1), sizeOf(form), () => true).map(nums => ({ nums })).filter(({ nums }) => {
+        const lists = nums.map(factorsOf);
+        return inSize(lists.flat(), r.size) && lists.some(repeats) && product(nums) <= KAMI_MAX_VALUE;
+      }), m => product(m.nums)),
+      answer: m => sorted(m.nums.flatMap(factorsOf)),
+      look: (q, built) => { const ok = product(built) === product(q.nums); return { ok, fits: ok }; },
+      text: m => [`${m.nums.join(' × ')} と`, '同じ数を つくろう'],
+      explain: (m, form, answer) => [...m.nums.map(splitText), 'この素数を ぜんぶ ならべると、同じ数に なる', madeText(answer)],
+      more: () => ''
+    },
+    fill: {
+      op: 'mul', key: m => `${m.left.join(',')}:${m.right.join(',')}`,
+      // 左の数が右の数を わりきる物・□が式の数と同じになる物は、約分が見えてしまうので出さない。左の数は、右の積の約数から さがす
+      pool: (r, form) => {
+        const list = ends => within(ends, r.prime).filter(n => factorsOf(n).length > 1), lefts = list(r.left);
+        const ways = groupsOf(list(r.right), 2, () => true).flatMap(right => {
+          const all = product(right), fits = lefts.filter(a => all % a === 0 && right.every(n => n % a !== 0));
+          return (form === 'two' ? groupsOf(fits, 2, (a, b) => all % (a * b) === 0) : fits.map(a => [a])).map(left => ({ left, right }));
+        });
+        return grouped(ways.filter(m => { const v = boxOf(m); return inSize(factorsOf(v), r.size) && ![...m.left, ...m.right].includes(v); }), boxOf);
+      },
+      answer: m => factorsOf(boxOf(m)),
+      look: (q, built) => { const ok = product(built) * product(q.left) === product(q.right); return { ok, fits: ok }; },
+      text: m => [`${m.left.join(' × ')} × □ ＝ ${m.right.join(' × ')}`, '□に はいる 数を つくろう'],
+      explain: (m, form, answer) => {
+        const side = list => `${times(list)} ＝ ${times(sorted(list.flatMap(factorsOf)))}`;
+        return [`左は ${side(m.left)}`, `右は ${side(m.right)}`, `両がわを そろえる。左に たりないのは ${countText(answer)}`, madeText(answer)];
+      },
+      more: () => ''
+    },
+    bundle: {
+      op: 'mul', key: m => `${m.a}:${m.parts.join(',')}`,
+      pool: r => grouped(within(r.a, r.prime).flatMap(a => groupsOf(within(r.p, r.prime), 2, (p, q) => p + q >= r.sum[0] && p + q <= r.sum[1] && (p + q) % r.step === 0).map(parts => ({ a, parts })))
+        .filter(m => { const list = factorsOf(bundled(m)); return inSize(list, r.size) && list[list.length - 1] <= plainKeys()[KEY_COUNT - 1] && bundled(m) <= KAMI_MAX_VALUE; }), bundled),
+      answer: m => factorsOf(bundled(m)),
+      look: (q, built) => { const ok = product(built) === bundled(q); return { ok, fits: ok }; },
+      text: m => [`${m.parts.map(p => `${m.a} × ${p}`).join(' ＋ ')} と`, '同じ数を つくろう'],
+      explain: (m, form, answer) => {
+        const all = sum(m.parts), own = factorsOf(m.a);
+        return [`${m.a} が どちらにも あるから、${m.a}×(${m.parts.join('＋')}) ＝ ${m.a}×${all}`, ...(own.length > 1 ? [splitText(m.a)] : []), ...(factorsOf(all).length > 1 ? [splitText(all)] : []), madeText(answer)];
+      },
+      more: () => ''
     }
   };
+  const boxOf = m => product(m.right) / product(m.left);   // □に はいる数
+  const bundled = m => m.a * sum(m.parts);
+  // 項の式（84x ＋ 60）。さいごの項には文字が付かない。1x は x と書く
+  const termsText = nums => nums.map((n, i) => (i === nums.length - 1 ? String(n) : `${n === 1 ? '' : n}${'xy'[i]}`)).join(' ＋ ');
   // 答えが1つでない問題の例（まん中あたりの組）
   function exampleOf(n, form) {
     const ways = form === 'triple' ? triplesOf(n, plainKeys()) : pairsOf(n, plainKeys());
@@ -378,8 +445,8 @@
     const { op, need, answer, text, explain, help, keys } = KINDS[kind], list = answer(m, form);
     return {
       land, d: D, kami: true, kind, form, op, need: need ? need(form) : null, ...m,
-      prompt: text(m, form), help: help && form === 'help' ? help(m, list) : null, keys: keys ? keys(list, rng, range) : plainKeys(),
-      answer: list, explain: explain(m, form, list), hints: false
+      prompt: text(m, form, range), help: help && form === 'help' ? help(m, list) : null, keys: keys ? keys(list, rng, range) : plainKeys(),
+      answer: list, explain: explain(m, form, list, range), hints: false
     };
   }
   function kamiQuestion(stage, rng, ctx) {
@@ -399,13 +466,13 @@
     return usable ? kindOf(q).look(q, built) : { ok: false, fits: false };
   }
   const kamiStart = () => ({ built: [], mistakes: 0, judged: null });
-  const sameCards = play => play.judged !== null && same(sorted(play.built), play.judged);
-  const isSolved = (q, play) => sameCards(play) && kamiCheck(q, play.built).ok;
+  const sameCards = (q, play) => play.judged !== null && same(OPS[q.op].order(play.built), play.judged);
+  const isSolved = (q, play) => sameCards(q, play) && kamiCheck(q, play.built).ok;
   const cardsMax = q => q.need || KAMI_MAX_CARDS;
   function kamiCan(q, play) {
     if (isSolved(q, play)) return { put: false, back: false, clear: false, send: false };
     const n = play.built.length;
-    return { put: n < cardsMax(q), back: n > 0, clear: n > 0, send: n > 0 && (!q.need || n === q.need) && !sameCards(play) };
+    return { put: n < cardsMax(q), back: n > 0, clear: n > 0, send: n > 0 && (!q.need || n === q.need) && !sameCards(q, play) };
   }
   const TEXT_FULL = 'これいじょうは つめないよ', TEXT_WRONG = 'じょうけんに あっていないよ。もういちど かんがえよう', TEXT_BLIND = 'ちがうよ。もういちど かんがえよう';
   function kamiAct(q, play, action) {
@@ -414,22 +481,23 @@
     const { built } = play, can = kamiCan(q, play), cards = (result, list) => ({ play: { ...play, built: list }, result, text: '' });
     if (action.type === 'put') {
       if (!q.keys.includes(action.p)) return no('blocked');
-      if (!can.put || (q.op === 'mul' && product(built) * action.p > KAMI_MAX_VALUE)) return no('blocked', q.need && !can.put ? `ふだは ${q.need}まいまでだよ` : TEXT_FULL);
+      if (!can.put || OPS[q.op].value(built.concat(action.p)) > OPS[q.op].max) return no('blocked', q.need && !can.put ? `ふだは ${q.need}まいまでだよ` : TEXT_FULL);
       return cards('put', built.concat(action.p));
     }
     if (action.type === 'back') return can.back ? cards('back', built.slice(0, -1)) : no('blocked');
     if (action.type === 'clear') return can.clear ? cards('clear', []) : no('blocked');
     if (action.type !== 'send' || !can.send) return no('blocked');
-    const { ok, fits } = kamiCheck(q, built), judged = sorted(built);
+    const { ok, fits } = kamiCheck(q, built), judged = OPS[q.op].order(built);
     if (ok) return { play: { ...play, judged }, result: 'solved', text: '' };
     return { play: { ...play, mistakes: play.mistakes + 1, judged }, result: 'miss', text: q.blind ? TEXT_BLIND : fits ? kindOf(q).more(q) : TEXT_WRONG };   // 値を見せない段では、おしいかどうかも言わない（文のちがいが手がかりになる）
   }
 
   /* ---------- 見せる行 ---------- */
-  const kamiValue = (q, built) => (built.length ? (q.op === 'add' ? sum : product)(built) : null);
-  const lineOf = (q, built, value) => (built.length ? `${built.join(q.op === 'add' ? ' ＋ ' : ' × ')} ＝ ${value === null ? '？' : value}` : '');
+  const kamiValue = (q, built) => (built.length ? OPS[q.op].value(built) : null);
+  const kamiSign = q => OPS[q.op].sign;
+  const lineOf = (q, built, value) => (built.length ? `${built.join(` ${kamiSign(q)} `)} ＝ ${value === null ? '？' : value}` : '');
   const kamiLine = (q, built) => lineOf(q, built, kamiValue(q, built));
-  const kamiShown = (q, play) => ((kindOf(q).blind || q.blind) && !sameCards(play) ? null : kamiValue(q, play.built));
+  const kamiShown = (q, play) => ((kindOf(q).blind || q.blind) && !sameCards(q, play) ? null : kamiValue(q, play.built));
   const kamiShownLine = (q, play) => lineOf(q, play.built, kamiShown(q, play));
   function kamiAnswer(q, built) {
     const list = q.answer || (built && kamiCheck(q, built).ok ? sorted(built) : exampleOf(q.n, q.form));
@@ -464,7 +532,15 @@
   const LAND_BOOKS = {
     pf: BOOKS,
     // かけ算の峠（mul）
+    mul: {
+      times: { title: '組みかえの ひでん', examples: [{ nums: [12, 18] }], lines: ['かける 数を、それぞれ 素因数分解する。12 ＝ 2×2×3、18 ＝ 2×3×3', 'かけ算は、じゅんばんを かえても 答えが 同じ', 'だから、出てきた 素数を ぜんぶ ならべれば いい', '12×18 ＝ 2×2×2×3×3×3 ＝ 216'] },
+      fill: { title: 'つりあいの ひでん', examples: [{ left: [15], right: [12, 35] }], lines: ['＝ の 左と 右は、同じ 素数で できている', '15 × □ ＝ 12 × 35 なら、左は 3×5 と □、右は 2×2×3×5×7', '右に あって、左に たりない 素数が □に なる。2 が 2こ、7 が 1こ', '2×2×7 ＝ 28'] }
+    },
     // 分配の塔（dl）
+    dl: {
+      gcd: { title: 'くくり出しの ひでん', examples: [{ nums: [24, 84] }], lines: ['ぜんぶの 項を わりきる いちばん大きい数を、かっこの 外に 出す', '24x ＋ 84 なら、24 ＝ 2×2×2×3、84 ＝ 2×2×3×7', '素数ごとに、少ない方の こ数だけ えらぶ。2×2×3 ＝ 12', '24x ＋ 84 ＝ 12(2x ＋ 7)'] },
+      bundle: { title: 'まとめの ひでん', examples: [{ a: 12, parts: [13, 17] }], lines: ['どちらにも ある 数で まとめる。12×13 ＋ 12×17 ＝ 12×(13＋17)', 'かっこの 中を たすと 30', '12 ＝ 2×2×3、30 ＝ 2×3×5', 'ぜんぶ ならべる。2×2×2×3×3×5 ＝ 360'] }
+    },
     // ことわざの里（kj）
   };
   const bookOf = (kind, land) => own(own(LAND_BOOKS, land) || {}, kind) || own(BOOKS, kind);
@@ -479,8 +555,8 @@
   }
 
   const api = {
-    KAMI_RULES, MAKE_RULES, KAMI_MAX_CARDS, KAMI_MAX_VALUE, KAMI_HOW, KAMI_KINDS: Object.keys(KINDS),
-    kamiStage, kamiQuestion, kamiStart, kamiAct, kamiCan, kamiCheck, kamiShown, kamiShownLine, kamiValue, kamiLine, kamiAnswer, kamiSolution, kamiKey, kamiBook, kamiPages
+    KAMI_RULES, MAKE_RULES, LAND_RULES, KAMI_MAX_CARDS, KAMI_MAX_VALUE, KAMI_HOW, KAMI_KINDS: Object.keys(KINDS),
+    kamiStage, kamiQuestion, kamiStart, kamiAct, kamiCan, kamiCheck, kamiShown, kamiShownLine, kamiSign, kamiValue, kamiLine, kamiAnswer, kamiSolution, kamiKey, kamiBook, kamiPages
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_KAMI = api;
