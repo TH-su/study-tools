@@ -14,7 +14,7 @@ const STATE = require('../adventure-state.js');
 const STORE = require('../adventure-store.js');
 const SYNC = require('../adventure-sync.js');
 const KOTOWAZA = require('../kotowaza-data.js');
-const { before, skip, news } = require('./before-zkami.js');
+const { before, skip, news } = require('./before-zkami.js'), FAKE = require('./fake-lands.js'), OPEN_LANDS = require('./open-lands.js');
 
 const STAGES = [1, 2, 3, 4, 5, 6, 7, 8];
 const viaJson = v => JSON.parse(JSON.stringify(v));
@@ -118,10 +118,13 @@ test('記録: 神のステージ2のクリアで開き、知らせが1回だけ�
   assert.deepEqual([zkami.pf.open, zkami.pf.plays, zkami.pf.cleared, zkami.pf.stars, zkami.pf.starsMax], [2, 2, 1, 3, 24]);
   assert.deepEqual(STATE.validateState(viaJson(s), D).state || STATE.validateState(viaJson(s), D), STATE.validateState(s, D).state || STATE.validateState(s, D));
 });
-test('国: 記録の置き場は4つ、遊べるのは里のほかの3つ。遊べない国では閉じていて、終わりも答えも断る。まとめの国も同じ3つ', () => {
-  assert.deepEqual([STATE.TIER_EXTRAS.find(x => x.key === 'zkami').lands, CORE.MODE_TABLE.zkami.lands], [CORE.LANDS, ['pf', 'mul', 'dl']]);
+// 製品の部品と、里を「まだ遊べない国」に閉じた部品（fake-lands.js。製品で全部の国が開いても、断る場面が残る）の両方で見る
+for (const [name, parts, open] of [['製品', { CORE, STATE }, OPEN_LANDS], ['里を閉じた部品', FAKE.shutParts(), { oni: FAKE.SHUT_LANDS, kami: FAKE.SHUT_LANDS, zkami: FAKE.SHUT_LANDS }]]) test(`国（${name}）: 記録の置き場は4つ。遊べない国では閉じていて、終わりも答えも断る。まとめの国は、遊べる国と同じ`, () => {
+  const { CORE, STATE } = parts, closed = mode => CORE.LANDS.filter(l => !CORE.MODE_TABLE[mode].lands.includes(l)), apply = (s, ev) => STATE.applyEvent(s, ev, at(T0), D);
+  assert.deepEqual([STATE.TIER_EXTRAS.find(x => x.key === 'zkami').lands, ...['oni', 'kami', 'zkami'].map(mode => CORE.MODE_TABLE[mode].lands)], [CORE.LANDS, open.oni, open.kami, open.zkami]);
+  if (name !== '製品') assert.deepEqual(['oni', 'kami', 'zkami'].map(closed), [[FAKE.SHUT], [FAKE.SHUT], [FAKE.SHUT]]);
   for (const s of [fresh(), runAll(fresh(), toZkami()), runAll(fresh(), [...toZkami(), ...upTo('zkami', 8)])]) {
-    for (const mode of ['zkami', 'oni']) for (const land of CORE.LANDS.filter(l => !CORE.MODE_TABLE[mode].lands.includes(l))) {
+    for (const mode of ['zkami', 'kami', 'oni']) for (const land of closed(mode)) {
       assert.deepEqual([STATE.tierOpen(s, mode, land), STATE.tierStage(s, mode, land, 1)], [0, { stars: 0, clears: 0, plays: 0 }], `${mode} ${land}`);
       const q = { land, d: 1 };
       for (const ev of [end({ mode, land }), end({ mode, land, cleared: false, stars: 0 }), { type: 'answer', eid: 'c' + (++ids), mode, land, d: 1, solvedBy: 'first', q }]) {
@@ -131,10 +134,11 @@ test('国: 記録の置き場は4つ、遊べるのは里のほかの3つ。遊�
       assert.equal(CORE.stageRule({ mode, land, stage: 1 }), null);
     }
     const { zkami, oni } = STATE.summary(s, at(T0), D).tiers;
-    assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [['pf', 'mul', 'dl'], CORE.MODE_TABLE.oni.lands]);
+    assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [open.zkami, open.oni]);
   }
 });
 test('国: 後の版がほかの国に書いた絶対神の記録を、消さずに持ち続ける（保存・控え・クラウドの読み直し）。森だけの記録も読める', () => {
+  const { STATE } = FAKE.shutParts(), runAll = (s, events) => events.reduce((x, ev) => { const r = STATE.applyEvent(x, ev, at(T0), D); assert.ok(r.applied, JSON.stringify(ev)); return r.state; }, s);   // 里を まだ遊べない版の代わり
   const s = viaJson(runAll(fresh(), [...toZkami(), end()]));
   s.tiers.zkami.kj.stages[2] = { stars: 3, clears: 1, plays: 4 };
   const read = STATE.validateState(viaJson(s), D);
@@ -286,7 +290,7 @@ test('表: 8つの間の問題数・いのち・種類。どの間も、神よ�
   const FOREST = ['lcm', 'gcd', 'square', 'divisors', 'pair', 'fermat'];   // 森に出る6つ（峠・塔だけの種類は、森には出ない）
   assert.deepEqual([rows[6].kinds, rows[7].kinds], [FOREST, FOREST]);
   assert.deepEqual([...oneOfEach().keys()].sort(), ['divisors set', 'fermat plain', 'gcd three', 'lcm three', 'pair max', 'pair min', 'pair triple', 'square cube', 'square square']);
-  assert.deepEqual([KAMI.kamiStage(9, 'zkami'), KAMI.kamiStage(1, 'zettai'), CORE.stageRule({ mode: 'zkami', land: 'kj', stage: 1 })], [null, null, null]);
+  assert.deepEqual([KAMI.kamiStage(9, 'zkami'), KAMI.kamiStage(1, 'zettai'), FAKE.shutParts().CORE.stageRule({ mode: 'zkami', land: FAKE.SHUT, stage: 1 })], [null, null, null]);
   assert.deepEqual([CORE.longestRun(), CORE.longestRun(mode => STATE.keeps(mode, 'record'))], [12, 10], '同期が聞かずに取り込む線（1回の いちばん多い問題数）は、絶対神を足しても変わらない');
 });
 test('問題: 作れる全部の問題で、答えは総当たりと同じ・札は12枚まで・キーは15個・印が付く・JSON を往復して同じ。作れる数は、1回に出うる回数の10倍以上', async () => {

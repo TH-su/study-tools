@@ -12,7 +12,7 @@ const STATE = require('../adventure-state.js');
 const STORE = require('../adventure-store.js');
 const SYNC = require('../adventure-sync.js');
 const KOTOWAZA = require('../kotowaza-data.js');
-const OPEN_LANDS = require('./open-lands.js');
+const OPEN_LANDS = require('./open-lands.js'), FAKE = require('./fake-lands.js');
 const BEFORE = require('./before-slots.js'), { before, skip, isNew, news, trim } = BEFORE;
 // この版を出す前に公開していた版と、その1つ前（形の番号 4・3）
 const PUBLIC = require('./before.js')('d1b94c32dd694234daf8a5a4ea1792398697160f'), LAST = require('./before-lap2.js');
@@ -184,11 +184,12 @@ test('神の部品が要る遊び方のうち、いま遊べる物の全部に�
 // Node の require では いつも部品があるので、window だけの場所で、部品を読ませずに見る
 const page = (...files) => { const box = vm.createContext({ window: {} }); for (const f of files) vm.runInContext(read(f), box); return box.window; };
 test('神の部品が無い時: 1回の いちばん多い問題数は、落ちずに今と同じ 12 と 10。森の神は部品の名前つきで始められず、ほかの遊び方は始まる', () => {
-  const { ADV_CORE: core, ADV_STATE: state } = page('adventure-core.js', 'adventure-state.js');
+  const { ADV_CORE: core, ADV_STATE: state } = page('adventure-core.js', 'adventure-state.js'), shut = vm.createContext({ window: {} });
+  vm.runInContext(FAKE.shutSource(), shut);   // 里を「まだ遊べない国」に閉じた core
   assert.deepEqual([core.longestRun(), core.longestRun(mode => state.keeps(mode, 'record'))], [12, 10]);
   for (const mode of ['kami', 'zkami']) {
     assert.throws(() => core.startRun({ mode, land: 'pf', stage: 1 }), /adventure-kami\.js/);
-    assert.equal(core.stageRule({ mode, land: 'kj', stage: 1 }), null, '遊べない国は、部品を呼ぶ前に閉じている');
+    assert.equal(shut.window.ADV_CORE.stageRule({ mode, land: FAKE.SHUT, stage: 1 }), null, '遊べない国は、部品を呼ぶ前に閉じている');
   }
   for (const mode of ['stage', 'ura', 'oni', 'lap2']) assert.ok(core.startRun({ mode, land: 'pf', stage: 1 }));
 });
