@@ -178,6 +178,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await checkPage(p, '開いた地図');
     await switchTier(p.page, 'zkami');
     check('開くと 絶対神の地図・印が消える', await p.page.locator('.adv-view[data-tier="zkami"] .adv-vista[data-sky="zkami"]').count() === 1 && freshTiers(await tierState(p.page)).length === 0 && await mark() === 'seen');
+    check('見た目の印: 「つくる」遊び方だけに data-make が付く（神 base・絶対神 over）', await p.page.evaluate(() => [window.ADV_APP.tierMarks('stage'), ...['oni', 'kami', 'zkami', 'lap2', 'nazo'].map(window.ADV_APP.tierMarks)].map(x => `${x['data-tier']}:${x['data-make']}`).join()) === 'null:null,oni:null,kami:base,zkami:over,lap2:null,null:null' && await p.page.locator('.adv-view[data-tier="zkami"][data-make="over"]').count() === 1);
     await p.page.reload();
     await toMap(p);
     check('読み直しても 絶対神の地図のまま', await p.page.locator('.adv-view[data-tier="zkami"]').count() === 1 && await p.page.locator('.adv-square button[data-state="open"]').count() === 1);

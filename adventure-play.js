@@ -360,7 +360,7 @@
     const h1 = h('h1', { 'data-long': lastTower }, title.flatMap((t, i) => [i ? ' ' : null, h('span', {}, rt(t))]));
     const steps = h('p', { class: 'adv-play-steps' });
     const scene = h('div', { class: 'adv-play-scene', 'data-sky': skyOf(mode) });
-    if (isTier(mode)) root.dataset.tier = mode; else delete root.dataset.tier;
+    A.markTier(root, mode);
     const panel = h('div', { class: 'adv-play-panel' });
     root.append(
       h('header', { class: 'adv-play-head' }, h('button', { class: 'adv-btn adv-btn--back', onclick: quit }, 'やめる'), h1,
@@ -1151,7 +1151,7 @@
       const band = h('div', { class: 'adv-play-intro-band' }, h('span', {}, rt(kicker)), h('b', {}, rt(name)));
       const comer = beast ? art(beast('idle')) : chiefArt('idle'), rule = h('p', {}, rt(line)), extra = bind ? h('p', { class: 'adv-play-intro-bind' }, rt(bind)) : null;
       comer.classList.add('adv-play-intro-boss');
-      const box2 = h('div', { class: 'adv-play-intro', 'data-land': land, 'data-tier': isTier(mode) ? mode : null, onclick: () => finish() }, comer, band, rule, extra);
+      const box2 = h('div', { class: 'adv-play-intro', 'data-land': land, ...A.tierMarks(mode), onclick: () => finish() }, comer, band, rule, extra);
       let over = false;
       const finish = () => {
         if (over) return;
@@ -1475,7 +1475,7 @@
     root.dataset.land = land;
     root.dataset.phase = 'result';
     const h1 = h('h1', { tabindex: -1 }, rt(title));
-    if (tier) root.dataset.tier = mode;
+    if (tier) A.markTier(root, mode);
     const slots = (mode === 'stage' || tier) && sum.cleared ? [1, 2, 3].map(() => art(ART.star(false))) : [];
     const stars = slots.length ? h('div', { class: 'adv-play-stars', role: 'img', 'aria-label': `ほし ${sum.stars}こ` }, slots) : null;
     // 進化はごほうびの演出で見せるので、それまでは遊ぶ前の姿で立つ
