@@ -33,6 +33,7 @@
 // kamiShownLine(q, play) → 文字         「2 × 2 × 3 ＝ 12」「89 × 97 ＝ ？」（空は ''）。解いている間の画面・読み上げは、この2つだけから値を読む
 // kamiSign(q) → '×'|'＋'              札の間の記号
 // kamiValue(q, built) → 数か null       できた値（かけ算かたし算。空は null）。使うのは、答えが決まった後だけ
+// kamiOrder(q, built) → 札の配列         そのつくり方（OPS の行）の並びに そろえた札。結果の1問に残す札は、これ
 // kamiLine(q, built) → 文字             「2 × 2 × 3 ＝ 12」「17 ＋ 47 ＝ 64」（空は ''）。使うのは、答えが決まった後だけ
 // kamiAnswer(q, built?) → 文字          答えの行。答えが1つでない物は、built が正解ならそれ、でなければ例の1つ。結果の1問（run.results）は built（小さい順）を持つ
 // kamiSolution(q) → [行…]               解き方の行（q.explain）
@@ -300,11 +301,13 @@
   const noMultiple = (a, b) => b % a !== 0 && gcd(a, b) > 1;
   const smaller = n => `じょうけんには あうけど、もっと ${n} 数が あるよ`;
 
-  // つくり方（問題の op）ごとの、値・札の並びの そろえ方（同じ中身かを比べる形。並べる順番に意味が無いので、小さい順）・記号・値の上限
+  // つくり方（問題の op）ごとの、値・札の並びの そろえ方（order。同じ中身かを比べる形で、結果に残る札と 答えの式も この並び）・記号・値の上限
+  const BASE_OP = { order: sorted };   // 行に書かなければ これ。並べる順番に意味が無い つくり方は、小さい順
   const OPS = {
-    mul: { value: product, order: sorted, sign: '×', max: KAMI_MAX_VALUE },
-    add: { value: sum, order: sorted, sign: '＋', max: Infinity }
+    mul: { ...BASE_OP, value: product, sign: '×', max: KAMI_MAX_VALUE },
+    add: { ...BASE_OP, value: sum, sign: '＋', max: Infinity }
   };
+  const kamiOrder = (q, built) => OPS[q.op].order(built);
 
   const KINDS = {
     lcm: {
@@ -545,7 +548,7 @@
     return usable ? kindOf(q).look(q, built) : { ok: false, fits: false };
   }
   const kamiStart = () => ({ built: [], mistakes: 0, judged: null });
-  const sameCards = (q, play) => play.judged !== null && same(OPS[q.op].order(play.built), play.judged);
+  const sameCards = (q, play) => play.judged !== null && same(kamiOrder(q, play.built), play.judged);
   const isSolved = (q, play) => sameCards(q, play) && kamiCheck(q, play.built).ok;
   const cardsMax = q => q.need || KAMI_MAX_CARDS;
   function kamiCan(q, play) {
@@ -566,7 +569,7 @@
     if (action.type === 'back') return can.back ? cards('back', built.slice(0, -1)) : no('blocked');
     if (action.type === 'clear') return can.clear ? cards('clear', []) : no('blocked');
     if (action.type !== 'send' || !can.send) return no('blocked');
-    const { ok, fits } = kamiCheck(q, built), judged = OPS[q.op].order(built);
+    const { ok, fits } = kamiCheck(q, built), judged = kamiOrder(q, built);
     if (ok) return { play: { ...play, judged }, result: 'solved', text: '' };
     return { play: { ...play, mistakes: play.mistakes + 1, judged }, result: 'miss', text: q.blind ? TEXT_BLIND : fits ? kindOf(q).more(q) : TEXT_WRONG };   // 値を見せない段では、おしいかどうかも言わない（文のちがいが手がかりになる）
   }
@@ -579,7 +582,7 @@
   const kamiShown = (q, play) => ((kindOf(q).blind || q.blind) && !sameCards(q, play) ? null : kamiValue(q, play.built));
   const kamiShownLine = (q, play) => lineOf(q, play.built, kamiShown(q, play));
   function kamiAnswer(q, built) {
-    const list = q.answer || (built && kamiCheck(q, built).ok ? sorted(built) : exampleOf(q.n, q.form));
+    const list = q.answer || (built && kamiCheck(q, built).ok ? kamiOrder(q, built) : exampleOf(q.n, q.form));
     return list.length > 1 ? kamiLine(q, list) : String(list[0]);
   }
   const kamiSolution = q => q.explain.slice();
@@ -639,7 +642,7 @@
 
   const api = {
     KAMI_RULES, MAKE_RULES, LAND_RULES, KAMI_MAX_CARDS, KAMI_MAX_VALUE, KAMI_HOW, KAMI_KINDS: Object.keys(KINDS),
-    kamiStage, kamiQuestion, kamiStart, kamiAct, kamiCan, kamiCheck, kamiShown, kamiShownLine, kamiSign, kamiValue, kamiLine, kamiAnswer, kamiSolution, kamiKey, kamiBook, kamiNear, kamiPages
+    kamiStage, kamiQuestion, kamiStart, kamiAct, kamiCan, kamiCheck, kamiOrder, kamiShown, kamiShownLine, kamiSign, kamiValue, kamiLine, kamiAnswer, kamiSolution, kamiKey, kamiBook, kamiNear, kamiPages
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_KAMI = api;

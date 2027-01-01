@@ -6,6 +6,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const CORE = require('../adventure-core.js');
 const KAMI = require('../adventure-kami.js');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 
 const STAGES = [1, 2, 3, 4, 5, 6, 7, 8], sorted = list => list.slice().sort((a, b) => a - b);
 
@@ -39,6 +42,21 @@ test('札の並び: 順番だけを入れかえた同じ札は、もう一度 �
   assert.equal(missed.result, 'miss');
   const again = place(KAMI.kamiAct(q, missed.play, { type: 'clear' }).play, [a, b, b]);
   assert.equal(KAMI.kamiCan(q, again).send, false);
+});
+
+test('札の並び: つくり方の行に別の並び（ここでは 置いた順のまま）を書くと、結果の札・答えの式・「同じ札か」の全部が それに従う', () => {
+  const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), text = read('adventure-kami.js'), swapped = text.replace('add: { ...BASE_OP, ', 'add: { ...BASE_OP, order: list => list.slice(), ');
+  assert.notEqual(swapped, text, 'adventure-kami.js の OPS の書き方が変わった');
+  const box = vm.createContext({ window: {} });
+  for (const source of [read('adventure-core.js'), swapped]) vm.runInContext(source, box);
+  const { ADV_CORE: core, ADV_KAMI: kami } = box.window, rng = core.makeRng(1), pair = q => [q.n - 3, 3];
+  let run;
+  do run = core.runNextQuestion(core.startRun({ mode: 'kami', land: 'pf', stage: 5 }), rng, { recent: [] }); while (!(run.q.form === 'any' && run.q.keys.includes(run.q.n - 3) && run.q.n > 6));
+  const { q } = run, put = list => list.reduce((play, p) => kami.kamiAct(q, play, { type: 'put', p }).play, kami.kamiStart(q)), sent = kami.kamiAct(q, put(pair(q)), { type: 'send' });
+  assert.equal(sent.result, 'solved');
+  assert.equal(core.runAnswer({ ...run, play: sent.play }, { solvedBy: 'first' }).results[0].built.join(), pair(q).join());
+  assert.equal(kami.kamiAnswer(q, pair(q)), `${q.n - 3} ＋ 3 ＝ ${q.n}`);
+  assert.equal(kami.kamiCan(q, { ...put(pair(q).reverse()), judged: pair(q) }).send, true, '順番がちがえば、別の札');
 });
 
 /* ---------- 遊び方ごとの決まり ---------- */
