@@ -1137,7 +1137,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     const lines = await p.page.locator('.adv-sync .adv-swap-kami').allTextContents();
     check(`食い違い ${row.key}: 要点の行が、両方の記録に出る`, lines.length === 2 && /まだ/.test(lines[0]) && !/まだ/.test(lines[1]), lines);
     // 遊べる物の名前は画面の表から引く。まだ表に無い置き場だけ、ここに書く
-    const name = await p.page.evaluate(key => window.ADV_APP.tiers[key], row.key) || { kamiRest: '神ハード', oniRest: '鬼ハード（森のほか）', lapOni: '裏（鬼ハード）', lapKami: '裏（神ハード）', lapZkami: '裏（絶対神ハード）' }[row.key];
+    const name = await p.page.evaluate(key => window.ADV_APP.tiers[key], row.key) || { kamiRest: '神ハード', oniRest: '鬼ハード（森のほか）', lapOni: '裏（鬼ハード）', lapKami: '裏（神ハード）', lapZkami: '裏（絶対神ハード）', akuma: '悪魔ハード', uchu: '宇宙ハード', ijigen: '異次元ハード', lapAkuma: '裏（悪魔ハード）', lapUchu: '裏（宇宙ハード）', lapIjigen: '裏（異次元ハード）' }[row.key];
     if (!strength) check(`食い違い ${row.key}: 行の名前と、クリアの数`, lines.join() === `${name} まだ,${name} クリア 1`, lines);
     noError(p, `食い違い ${row.key}`);
     await p.close();

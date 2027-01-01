@@ -176,7 +176,7 @@ async function device(c, { old = false, storage = STORE.memoryStorage() } = {}) 
 test('クラウド: 裏の記録がもう1台へ届く。前の版（shape 3）の端末は書けず、記録を消せない', { skip }, async () => {
   const c = makeCloud(), a = await device(c);
   await a.put(...everyLand());
-  assert.deepEqual([SYNC.SHAPE, a.kind(), c.cur.shape, c.state().tiers], [6, 'ok', 6, a.tiers()]);
+  assert.deepEqual([SYNC.SHAPE, a.kind(), c.cur.shape, c.state().tiers], [7, 'ok', 7, a.tiers()]);
   const b = await device(c);
   assert.deepEqual([b.kind(), b.tiers()], ['ok', viaJson(a.tiers())]);
   const old = await a.again({ old: true }), text = c.cur.text;

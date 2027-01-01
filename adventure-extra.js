@@ -297,7 +297,13 @@
     tierSide(PLAIN_NAME, 'lapPlain'),
     tierSide(LAP_ONI_NAME, 'lapOni'),
     tierSide('裏（神ハード）', 'lapKami'),
-    tierSide('裏（絶対神ハード）', 'lapZkami')
+    tierSide('裏（絶対神ハード）', 'lapZkami'),
+    tierSide('悪魔ハード', 'akuma'),
+    tierSide('宇宙ハード', 'uchu'),
+    tierSide('異次元ハード', 'ijigen'),
+    tierSide('裏（悪魔ハード）', 'lapAkuma'),
+    tierSide('裏（宇宙ハード）', 'lapUchu'),
+    tierSide('裏（異次元ハード）', 'lapIjigen')
   ];
   // 記録ごとの行の配列。どちらの記録にも無い遊び方は出さない
   function sideLines(...records) {

@@ -119,7 +119,7 @@ test('記録: 自分に勝ち・負けの記録がある神・絶対神は、1�
 
 test('表: 対戦の上の強さの記録の場所は、全部 tiers の並びにある。「ある時だけの項目」は、今の形の番号までに知った物だけ', () => {
   const places = ['ura', 'oni', 'speedOni', ...STATE.TIER_EXTRAS.map(x => x.key)], names = Object.keys(STATE.SPEED_TIERS);
-  assert.deepEqual(places, [...ORDER, 'lap2', 'zkami', 'oniRest', 'kamiRest', 'lapPlain', 'lapOni', 'lapKami', 'lapZkami']);
+  assert.deepEqual(places, [...ORDER, 'lap2', 'zkami', 'oniRest', 'kamiRest', 'lapPlain', 'lapOni', 'lapKami', 'lapZkami', 'akuma', 'uchu', 'ijigen', 'lapAkuma', 'lapUchu', 'lapIjigen']);
   Object.values(STATE.SPEED_TIERS).forEach(({ key, after }, i) => {
     assert.ok(places.includes(key), key);
     assert.ok(after === null || names.indexOf(after) < i && names.includes(after), String(after));
@@ -361,11 +361,11 @@ async function device(c, { old = false, storage = STORE.memoryStorage() } = {}) 
   return d;
 }
 
-test('クラウド: 神・絶対神の記録がもう1台へ届く。前の版の端末は shape 6 のクラウドへ書けず、記録を消せない', { skip }, async () => {
-  assert.equal(SYNC.SHAPE, 6);
+test('クラウド: 神・絶対神の記録がもう1台へ届く。前の版の端末は shape 7 のクラウドへ書けず、記録を消せない', { skip }, async () => {
+  assert.equal(SYNC.SHAPE, 7);
   const c = makeCloud(), a = await device(c);
   await a.put(duel('normal'), duel('oni'), duel('kami'), lose('zettai'));
-  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers], ['ok', 6, a.tiers()]);
+  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers], ['ok', 7, a.tiers()]);
   const b = await device(c), want = viaJson(a.tiers());
   assert.deepEqual([b.kind(), b.tiers(), saved(b.storage, V3).tiers], ['ok', want, want]);
   const old = await a.again({ old: true }), text = c.cur.text;
@@ -397,7 +397,7 @@ test('クラウド: shape 2 の記録を聞かずに取り込む時、その版�
   assert.deepEqual([a.adopts, a.tiers(), a.store.get().xp], [['boot'], want, c.state().xp]);
   assert.equal('kami' in a.tiers(), false);
   await c.pass(5000);
-  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers, c.shapes.length - n], ['ok', 6, want, 1]);
+  assert.deepEqual([a.kind(), c.cur.shape, c.state().tiers, c.shapes.length - n], ['ok', 7, want, 1]);
   await c.pass(60000); await a.sync.syncNow();
   assert.deepEqual([a.kind(), c.shapes.length - n], ['ok', 1]);
 });

@@ -1,5 +1,5 @@
 'use strict';
-// 遊び方の表（core の MODE_TABLE）と、これから足す遊び方の記録の置き場（state の TIER_EXTRAS の後ろの6行）の試験。
+// 遊び方の表（core の MODE_TABLE）と、これから足す遊び方の記録の置き場（state の TIER_EXTRAS の、番号 6 の6行と番号 7 の6行）の試験。
 // 置き場を足しても、遊べる物・記録・知らせ・問題が前の版と1字も変わらない事と、置き場の中身が消えない事を見る。
 // 前の版（main の ec572b5。絶対神ハードまでの版）は before-slots.js が git から読む。state・store・sync には、必ず同じ版の部品を deps で渡す。
 const test = require('node:test');
@@ -16,9 +16,12 @@ const OPEN_LANDS = require('./open-lands.js');
 const BEFORE = require('./before-slots.js'), { before, skip, isNew, news, trim } = BEFORE;
 // この版を出す前に公開していた版と、その1つ前（形の番号 4・3）
 const PUBLIC = require('./before.js')('d1b94c32dd694234daf8a5a4ea1792398697160f'), LAST = require('./before-lap2.js');
+// 悪魔・宇宙・異次元の置き場を足す前に公開していた版（形の番号 6）
+const BEFORE7 = require('./before-slots7.js');
 
 const STAGES = [1, 2, 3, 4, 5, 6, 7, 8], CTX = { kotowaza: KOTOWAZA };
 const SLOTS = ['oniRest', 'kamiRest', 'lapPlain', 'lapOni', 'lapKami', 'lapZkami'], REST = ['mul', 'dl', 'kj'], EMPTY = SLOTS.filter(key => !(OPEN_LANDS[key] || []).length), ODD = ['constructor', '__proto__', 'toString', '', null, undefined];
+const SLOTS7 = ['akuma', 'uchu', 'ijigen', 'lapAkuma', 'lapUchu', 'lapIjigen'];   // 番号 7 の置き場
 const viaJson = v => JSON.parse(JSON.stringify(v));
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const D = { tz: 540 }, T0 = '2026-12-29', at = day => Date.parse(day + 'T03:00:00Z');
@@ -120,7 +123,7 @@ test('表: いま遊べる国', () => {
 });
 test('表: 「ふつう」のほかは、どの遊び方の どの国にも記録の置き場が1つだけある。鬼と神の森のほかは、別の鍵', () => {
   const pairs = STATE.TIER_EXTRAS.filter(row => row.shape === 'stages').flatMap(row => row.lands.map(land => `${row.mode || row.key} ${land}`)), first = [...CORE.LANDS.map(land => `ura ${land}`), 'oni pf'];
-  const want = Object.keys(CORE.MODE_TABLE).filter(mode => mode !== 'stage').flatMap(mode => CORE.LANDS.map(land => `${mode} ${land}`));
+  const want = [...new Set([...Object.keys(CORE.MODE_TABLE), ...SLOTS7])].filter(mode => mode !== 'stage').flatMap(mode => CORE.LANDS.map(land => `${mode} ${land}`));
   assert.deepEqual([...first, ...pairs].sort(), want.sort());
   assert.deepEqual([STATE.slotOf('oni', 'mul'), STATE.slotOf('kami', 'kj'), STATE.slotOf('lapPlain', 'pf'), STATE.slotOf('lapZkami', 'dl')], ['oniRest', 'kamiRest', 'lapPlain', 'lapZkami']);
   for (const mode of ['oniRest', 'kamiRest', 'speedKami', ...ODD]) assert.equal(STATE.slotOf(mode, 'mul'), null, String(mode));
@@ -374,7 +377,7 @@ test('クラウド: 前の版が進めた記録（番号 3・4・5）を聞か�
     const n = c.shapes.length, a = await old.again();
     assert.deepEqual([a.adopts, only(a.store.get())], [['boot'], carried ? only(mine) : {}], why);
     await c.pass(65000);
-    assert.deepEqual([a.kind(), c.shapes.slice(n), only(c.state())], ['ok', carried ? [6] : [], carried ? viaJson(only(mine)) : {}], why);
+    assert.deepEqual([a.kind(), c.shapes.slice(n), only(c.state())], ['ok', carried ? [7] : [], carried ? viaJson(only(mine)) : {}], why);
     await c.pass(65000); await a.sync.syncNow();
     assert.equal(c.shapes.length - n, carried ? 1 : 0, `${why}: くり返し送らない`);
   }
@@ -385,7 +388,7 @@ test('クラウド: 置き場の入った記録がもう1台へ届く。前の�
     assert.equal(tab(st).replace(slotted(runAll(fresh(), played())), at(T0), 'import').ok, true);
     const a = await device(c, { storage: st });
     await a.put(tower());
-    assert.deepEqual([a.kind(), c.cur.shape, Object.keys(only(c.state()))], ['ok', 6, SLOTS], name);
+    assert.deepEqual([a.kind(), c.cur.shape, Object.keys(only(c.state()))], ['ok', 7, SLOTS], name);
     const b = await device(c);
     assert.deepEqual([b.kind(), b.store.get().tiers], ['ok', viaJson(a.store.get().tiers)], name);
     const old = await a.again({ version }), text = c.cur.text;
@@ -393,4 +396,171 @@ test('クラウド: 置き場の入った記録がもう1台へ届く。前の�
     await old.put(end({ mode: 'ura' })); old.sync.flush(); await c.pass(5000);
     assert.equal(c.cur.text, text, name);
   }
+});
+
+/* ---------- 悪魔・宇宙・異次元と、その裏の置き場（番号 7）。遊び方の表（core の MODE_TABLE）に行が無くても、落ちず、消さず、作らない ---------- */
+const V7 = 'adv_tiers_v7', VERSIONS7 = [['公開中の版（番号 6）', BEFORE7, 6], ['絶対神まで（番号 5）', BEFORE, 5]], skip7 = skip || BEFORE7.skip;
+const filled = () => slotted(slotted(runAll(fresh(), played())), SLOTS7);   // 番号 6 と 7 の置き場12が、全部入った記録
+const only7 = s => only(s, SLOTS7), main = st => JSON.parse(st.getItem(MAIN)), keysOf = st => Array.from({ length: st.length }, (_, i) => st.key(i));
+const without7 = s => ({ ...s, tiers: Object.fromEntries(Object.entries(s.tiers).filter(([key]) => !SLOTS7.includes(key))) });
+const holds7 = (s, why) => assert.deepEqual(Object.keys(only7(s)), SLOTS7, why);   // 空どうしを比べて合格にしないため
+
+test('番号 7 の置き場: 出来事を書く・読み直す・書き出して読み込む・最初からにして戻す、のどれでも中身が1字も変わらない。ほかの記録とまとめは、置き場が無い時と同じ', () => {
+  const full = filled(), want = JSON.stringify(only7(full)), events = [...played(), tower()];
+  holds7(full);
+  same(STATE.summary(full, at(T0), D), STATE.summary(without7(full), at(T0), D), 'まとめに出ない');
+  const st = STORE.memoryStorage(), a = tab(st);
+  assert.equal(a.replace(full, at(T0), 'import').ok, true);
+  const plain = without7(a.get());
+  for (const ev of events) good(a.commit(ev, at(T0)));
+  same(without7(a.get()), runAll(plain, events), 'ほかの記録は、置き場が無い時と同じに進む');
+  for (const key of [MAIN, 'adv_tiers_v1', V6, V7]) assert.equal(JSON.stringify(only7(JSON.parse(st.getItem(key)))), want, key);
+  const text = st.getItem(MAIN), again = tab(st);
+  assert.deepEqual([again.first.status, again.first.fixed, JSON.stringify(again.get())], ['ok', [], text]);
+  assert.equal(JSON.stringify(only7(again.importCheck(again.exportText()).state)), want);
+  assert.equal(again.replace(fresh(), at(T0), 'reset').ok, true);
+  assert.deepEqual([st.getItem(V7), only7(again.get())], [null, {}], '最初からにすると、置き場の控えも消える');
+  assert.equal(again.restoreFrom('prev', at(T0)).ok, true);
+  assert.equal(JSON.stringify(only7(again.get())), want);
+});
+test('番号 7 の置き場: 無い記録は、読んでも保存しても項目ができない。保存した文字は、公開中の版と1字も同じ', { skip: skip7 }, () => {
+  for (const s of [fresh(), runAll(fresh(), played()), slotted(runAll(fresh(), played()))]) {
+    const events = [end(), end({ mode: 'ura' }), end({ mode: 'oni' }), tower()];
+    const saved = (deps, store) => { const st = STORE.memoryStorage(); st.setItem(MAIN, JSON.stringify(s)); const a = tab(st, deps, store); assert.deepEqual([a.first.status, a.first.fixed], ['ok', []]); same(a.get(), s); for (const ev of events) good(a.commit(ev, at(T0))); return st; };
+    const now = saved(D, STORE), old = saved(depsOf(BEFORE7), BEFORE7.before('store'));
+    assert.deepEqual(keysOf(now).sort(), keysOf(old).sort(), '控えの鍵も増えない');
+    for (const key of keysOf(old)) assert.equal(now.getItem(key), old.getItem(key), key);
+    for (const key of SLOTS7) assert.ok(!now.getItem(MAIN).includes(`"${key}"`), key);
+  }
+});
+test('番号 7 の置き場: 壊れた中身は、その置き場だけを直す。まるごと合わない時は項目を作らない', () => {
+  const full = filled();
+  for (const key of SLOTS7) {
+    const load = v => STATE.validateState({ ...viaJson(full), tiers: { ...viaJson(full.tiers), [key]: v } }, D), others = Object.keys(full.tiers).filter(k => k !== key);
+    for (const bad of [null, 5, 'x', []]) {
+      const r = load(bad);
+      assert.deepEqual([r.ok, r.fixed, r.state.tiers], [true, [`tiers.${key}`], only(full, others)]);
+    }
+    const r = load({ pf: { stages: { 2: { stars: 9, clears: 1, plays: 'x' } } } });
+    assert.deepEqual([r.fixed, r.state.tiers[key].pf.stages[2], Object.keys(r.state.tiers[key]), only(r.state, others)], [[`tiers.${key}.pf.2.stars`, `tiers.${key}.pf.2.plays`], { stars: 0, clears: 1, plays: 0 }, CORE.LANDS, only(full, others)]);
+  }
+});
+test('番号 7 の置き場: 遊べない国の回は、終わりも答えも断り、置き場も作らない。閉じていて、始められない。食い違いの窓が読む口は、中身を数える', () => {
+  const closed = SLOTS7.flatMap(mode => CORE.LANDS.filter(land => !(CORE.MODE_TABLE[mode] || { lands: [] }).lands.includes(land)).map(land => [mode, land]));
+  assert.ok(closed.length > 0);
+  for (const s of [fresh(), runAll(fresh(), played()), filled()]) for (const [mode, land] of closed) {
+    const q = { land, d: 1 }, why = `${mode} ${land}`, before = JSON.stringify(s);
+    for (const ev of [end({ mode, land }), end({ mode, land, cleared: false, stars: 0 }), ...['first', 'retry', 'shown'].map(solvedBy => ({ type: 'answer', eid: 's' + (++ids), mode, land, d: 1, solvedBy, q }))]) {
+      const r = STATE.applyEvent(s, ev, at(T0), D);
+      assert.deepEqual([r.applied, r.rewards, r.state === s], [false, [], true], `${why} ${ev.type}`);
+    }
+    assert.deepEqual([STATE.slotOf(mode, land), STATE.tierOpen(s, mode, land), STATE.tierStage(s, mode, land, 1), CORE.stageRule({ mode, land, stage: 1 })], [mode, 0, { stars: 0, clears: 0, plays: 0 }, null], why);
+    assert.throws(() => CORE.startRun({ mode, land, stage: 1 }), /始められない遊び方です/, why);
+    assert.equal(JSON.stringify(s), before, why);
+  }
+  const full = filled();
+  for (const key of SLOTS7) assert.deepEqual([STATE.heldStages(full, key), STATE.heldStages(fresh(), key)], [CORE.LANDS.flatMap(land => Object.values(full.tiers[key][land].stages)), []], key);
+});
+test('番号 7 の控え: 公開中の版・その前の版の窓が2回保存すると、本体と bak から置き場が消える。今の版で開くと adv_tiers_v7 から戻り、前の版で遊んだ分も残る', { skip: skip7 }, () => {
+  for (const [name, version] of VERSIONS7) for (const keys of [...SLOTS7.map(key => [key]), SLOTS7]) {
+    const why = `${name} ${keys.join()}`, st = STORE.memoryStorage(), a = tab(st);
+    assert.equal(a.replace(slotted(runAll(fresh(), played()), keys), at(T0), 'import').ok, true);
+    const want = viaJson(a.get().tiers), copy = st.getItem(V7), old = tab(st, depsOf(version), version.before('store'));
+    assert.deepEqual([Object.keys(only7({ tiers: want })), old.first.status, old.first.fixed], [keys, 'ok', []], why);
+    for (let i = 0; i < 2; i++) good(old.commit(end({ mode: 'ura', stage: 1 }), at(T0)));
+    for (const key of [MAIN, MAIN + '_bak', 'adv_tiers_v1']) assert.deepEqual(only7(JSON.parse(st.getItem(key))), {}, `${why}: ${key} からは消えている`);
+    assert.equal(st.getItem(V7), copy, `${why}: 前の版は、知らない鍵を書き換えない`);
+    const now = tab(st);
+    assert.deepEqual([now.first.status, now.first.fixed], ['ok', []], why);
+    good(now.commit(tower(), at(T0)));
+    const got = main(st).tiers;
+    assert.deepEqual([Object.keys(got), { ...got, ura: null }, got.ura.pf.stages[1].clears], [Object.keys(want), { ...want, ura: null }, 3], why);
+  }
+});
+test('番号 7 の控え: adv_tiers_v7 が無い時も、壊れている時も、ほかの鍵の控えと、この窓のメモリから戻る', () => {
+  const full = filled(), want = viaJson(only7(full));
+  const make = () => { const st = STORE.memoryStorage(), a = tab(st); assert.equal(a.replace(full, at(T0), 'import').ok, true); st.setItem(MAIN, JSON.stringify(without7(main(st)))); return { st, a }; };
+  for (const [name, text] of [['無い', null], ['途中で切れた', '{"saveId":'], ['中身が無い', JSON.stringify({ saveId: full.saveId, xp: full.xp, tiers: {} })], ['形が違う', '5']]) {
+    const { st } = make();
+    if (text === null) st.removeItem(V7); else st.setItem(V7, text);
+    const now = tab(st);
+    assert.deepEqual([now.first.status, now.first.fixed, viaJson(only7(now.get()))], ['ok', [], want], name);
+    good(now.commit(tower(), at(T0)));
+    assert.deepEqual([only7(main(st)), only7(JSON.parse(st.getItem(V7)))], [want, want], `${name}: 次の保存で、本体にも専用の控えにも戻る`);
+  }
+  const { st, a } = make();
+  for (const key of keysOf(st)) if (key !== MAIN) st.removeItem(key);
+  good(a.commit(tower(), at(T0)));
+  assert.deepEqual(only7(main(st)), want, 'メモリから');
+});
+for (const [where, saves] of [['bak', 1], ['day', 2]]) test(`番号 7 の控え: 専用の控え（adv_tiers_*）が全部無く、置き場が ${where} だけに残っている時も、開くと戻る`, { skip: skip7 }, () => {
+  const st = STORE.memoryStorage(), a = tab(st), key = `${MAIN}_${where}`, holds = k => (st.getItem(k) || '').includes('"ijigen"');
+  assert.equal(a.replace(filled(), at(T0), 'import').ok, true);
+  const want = viaJson(only7(a.get())), old = tab(st, depsOf(BEFORE7), BEFORE7.before('store'));
+  holds7(a.get());
+  // 次の日に公開中の版が保存する。1回目は、置き場のある本体を bak と day に写してから消す。2回目で bak からも消える
+  for (let i = 0; i < saves; i++) good(old.commit(tower(), at('2026-12-30')));
+  for (const k of keysOf(st)) if (k.startsWith('adv_tiers_') || (k !== key && k !== MAIN && holds(k))) st.removeItem(k);
+  assert.deepEqual(keysOf(st).filter(holds), [key]);
+  const now = STORE.create({ ...D, newId: () => 'save-' + (++ids) });
+  assert.equal(now.open({ storage: st, now: at('2026-12-30') }).status, 'ok');
+  assert.deepEqual(viaJson(only7(now.get())), want);
+  good(now.commit(tower(), at('2026-12-30')));
+  assert.deepEqual(only7(main(st)), want, '次の保存で、本体にも戻る');
+});
+test('番号 7 のクラウド: 前の版が進めた記録（番号 5・6）を聞かずに取り込んでも、手元の置き場6つは載ったまま残り、1回だけ送り直す。番号 7 の記録には載せない', { skip: skip7 }, async () => {
+  for (const [name, version, shape] of VERSIONS7) for (const cloudShape of [shape, 7]) {
+    const why = `${name} クラウドの番号 ${cloudShape}`, carried = cloudShape < 7, c = makeCloud(), old = await device(c, { version });
+    await old.put(...upTo('stage', 3), ...upTo('ura', 3));
+    assert.deepEqual([old.kind(), c.cur.shape], ['ok', shape], why);
+    const mine = slotted(old.store.get(), SLOTS7);
+    holds7(mine, why);
+    old.storage.setItem(V7, JSON.stringify({ saveId: mine.saveId, xp: mine.xp, tiers: mine.tiers }));
+    const other = await device(c, { version }); await other.put(tower());
+    c.cur = { ...c.cur, shape: cloudShape };
+    const n = c.shapes.length, a = await old.again();
+    assert.deepEqual([a.adopts, only7(a.store.get())], [['boot'], carried ? only7(mine) : {}], why);
+    await c.pass(65000);
+    assert.deepEqual([a.kind(), c.shapes.slice(n), only7(c.state())], ['ok', carried ? [7] : [], carried ? viaJson(only7(mine)) : {}], why);
+    await c.pass(65000); await a.sync.syncNow();
+    assert.equal(c.shapes.length - n, carried ? 1 : 0, `${why}: くり返し送らない`);
+  }
+});
+test('番号 7 のクラウド: 置き場の入った記録がもう1台へ1字も同じに届く。前の版の端末は「新しい版」で止まり、書けず、消せない。今の版で開き直すと、両方そろう', { skip: skip7 }, async () => {
+  for (const [name, version] of VERSIONS7) {
+    const c = makeCloud(), st = STORE.memoryStorage();
+    assert.equal(tab(st).replace(filled(), at(T0), 'import').ok, true);
+    const a = await device(c, { storage: st });
+    await a.put(tower());
+    holds7(c.state(), name);
+    assert.deepEqual([a.kind(), c.cur.shape], ['ok', 7], name);
+    const b = await device(c), want = viaJson(only7(a.store.get()));
+    assert.deepEqual([b.kind(), b.store.get().tiers], ['ok', viaJson(a.store.get().tiers)], name);
+    const old = await a.again({ version }), text = c.cur.text, clears = () => c.state().tiers.ura.pf.stages[1].clears, was = clears();
+    assert.equal(old.kind(), 'newer', name);
+    await old.put(end({ mode: 'ura' })); await old.put(end({ mode: 'ura' })); old.sync.flush(); await c.pass(5000);
+    assert.equal(c.cur.text, text, name);
+    assert.deepEqual(only7(main(st)), {}, `${name}: 端末の本体からは消えている`);
+    const back = await a.again(); await c.pass(65000);
+    assert.deepEqual([back.kind(), viaJson(only7(back.store.get())), only7(c.state()), clears()], ['ok', want, want, was + 2], name);
+  }
+});
+test('番号 7 のクラウド: 置き場のある端末が、もう1台の進めた置き場つきの記録を聞かずに取り込んでも、両方の分がある', async () => {
+  const c = makeCloud(), st = STORE.memoryStorage();
+  assert.equal(tab(st).replace(filled(), at(T0), 'import').ok, true);
+  const a = await device(c, { storage: st });
+  await a.put(tower());
+  const first = viaJson(only7(a.store.get())), b = await device(c);
+  holds7({ tiers: first });
+  // まだ遊べないので、もう1台の進みは手で入れる（鍵ごとに違う面を、1回クリアした形）
+  const box = main(b.storage), want = viaJson(first);
+  SLOTS7.forEach((key, k) => { for (const tiers of [box.tiers, want]) { const s = tiers[key].kj.stages[k + 1]; s.clears += 1; s.plays += 1; } });
+  b.storage.setItem(MAIN, JSON.stringify(box));
+  const ahead = await b.again();
+  await ahead.put(tower());
+  assert.notDeepEqual(want, first);
+  assert.deepEqual([ahead.kind(), only7(c.state())], ['ok', want]);
+  const back = await a.again(), n = c.shapes.length;
+  await c.pass(65000);
+  assert.deepEqual([back.adopts, back.kind(), viaJson(only7(back.store.get())), only7(main(st)), only7(c.state()), c.shapes.length - n], [['boot'], 'ok', want, want, want, 0]);
 });
