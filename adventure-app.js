@@ -128,8 +128,8 @@
   };
   // 国の地図の遊び方。遊び方で変わる所は、全部この表から読む（戦いの画面も tierOf で読む）。並びは「あそびかた」の窓の順・鍵は play の mode と同じ
   //   lands・lives・make（遊べる国・いのちで戦うか・「つくる」問題か）は、持ち主の core の MODE_TABLE から、下で足す ／ who いのちで戦う相手の名前
-  //   late 前の遊び方が開くまで、地図の1行（つぎに開く物の鍵の文）に数えない。窓には、はじめから鍵つきで出る（前の遊び方は state の openRule、鍵の文は、どの遊び方も lockLine・lockTap が state の openNeed から作る） ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
-  //   fresh 初めて開くまで「あたらしい」の印を国ごとに出す物の、端末の鍵 ／ freshSkip その印を出さない国（印を足す前から遊べた国。省くと無し） ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
+  //   late 前の遊び方が開くまで、地図の1行（つぎに開く物の鍵の文）に数えない。窓には、はじめから鍵つきで出る（前の遊び方は state の openRule、鍵の文は、どの遊び方も lockLine・lockTap が state の openNeed から作る） ／ about 地図の上の1行（国で変わる物は 国を渡すと文を返す関数） ／ sky 空（省くと時刻の空）
+  //   fresh 初めて開くまで「あたらしい」の印を国ごとに出す物の、端末の鍵 ／ freshSkip その印を出さない国（印を足す前から遊べた国。省くと無し） ／ freshFrom 国ごとの印になる前の版で遊べた国（前の版の鍵の 'seen' を「見た」と読むのは、この国だけ。省くと全部。あとから足す遊び方は、写した行から受け継がないように undefined へ戻す） ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
   const TIER_TABLE = {
     stage: { name: 'ふつう' },
     ura: {
@@ -143,10 +143,18 @@
   // 神ハード。問題の部品（adventure-kami.js）が読めない時は、行ごと無い（ほかの遊び方は そのまま遊べる）
   // MAKE_NAMES は、その部品を使う遊び方（「つくる」問題）の全部の名前。部品が読めない回の知らせも、ここから読む
   const KAMI = root.ADV_KAMI, MAKE_NAMES = Object.freeze({ kami: '神ハード', zkami: '絶対神ハード' });
+  // 「つくる」問題の、国ごとの言い方（地図の上の1行）
+  const MAKE_ABOUT = {
+    pf: '素数を おいて、ぴったりの 数を つくろう',
+    // かけ算の峠
+    mul: '素数を おいて、かけ算を 組みなおそう',
+    // 分配の塔
+    dl: '素数を おいて、くくった 数を つくろう'
+  };
   if (KAMI) {
     TIER_TABLE.kami = {
-      name: MAKE_NAMES.kami, who: '神', late: true, about: '素数を おいて、ぴったりの 数を つくろう', sky: 'kami', mark: () => ART.kamiMark(), cry: 'kira', beast: mood => ART.kami({ mood }), beatenMood: 'happy',
-      fresh: 'advcfg_kami_new', lookTitle: 'さいごの 問題の つくり方'
+      name: MAKE_NAMES.kami, who: '神', late: true, about: land => MAKE_ABOUT[land], sky: 'kami', mark: () => ART.kamiMark(), cry: 'kira', beast: mood => ART.kami({ mood }), beatenMood: 'happy',
+      fresh: 'advcfg_kami_new', freshFrom: ['pf'], lookTitle: 'さいごの 問題の つくり方'
     };
     // 絶対神ハード。神と同じ問題・同じ絵の、上の段。見分けは 夜の空と 金の輪（CSS の data-tier）
     TIER_TABLE.zkami = {
@@ -178,9 +186,11 @@
   const bindLines = (binds, noSpare = false, brief = false) => Object.keys(BIND_LINES).filter(name => binds[name]).map(name => BIND_LINES[name](binds, noSpare, brief));
   // 「つくる」問題の しばり（絶対神ハード）を、始める前の窓の言葉で。無い物は出さない。hinted は、二乗の差が ほかの種類に まざる面（二乗の差だけの面は、面の一言が言う）
   const MAKE_BLIND = 'つくった 数は、「できた！」を おすまで 見えないよ';
-  const makeLines = ({ blind, nobook }, hinted) => [
-    blind ? MAKE_BLIND : null, blind ? `まちがえても、おしいかどうかは ひみつ${hinted ? '。ヒントも 出ないよ' : ''}` : null, nobook ? 'ひでんの書は、はじめる まえだけ よめるよ' : null
-  ].filter(Boolean);
+  const MAKE_BIND_LINES = {   // しばりの名前 → 文の並び（BIND_LINES と同じく、並びが出す順）
+    blind: hinted => [MAKE_BLIND, `まちがえても、おしいかどうかは ひみつ${hinted ? '。ヒントも 出ないよ' : ''}`],
+    nobook: () => ['ひでんの書は、はじめる まえだけ よめるよ']
+  };
+  const makeLines = (binds, hinted) => Object.keys(MAKE_BIND_LINES).filter(name => binds[name]).flatMap(name => MAKE_BIND_LINES[name](hinted));
   // 裏の森は、同じ素数の2度目を 0.3秒の間 受け取らない（音も出ない）。それを先に言う（BRIEF は、始める前の窓の短い形。下のボタンに かくれる行をへらす）
   const PACE_LINE = 'おなじ 素数を つづけて おすときは、すこし まを あけてね', PACE_BRIEF = 'おなじ 素数は まを あけて おそう';
   // 裏の森は、「素数だ！」でだけ終わる（core の pfAct）
@@ -231,7 +241,7 @@
   /* ---------- ふりがな ---------- */
   const READINGS = {
     素因数: 'そいんすう', 素数: 'そすう', 分配法則: 'ぶんぱいほうそく', 分配: 'ぶんぱい', 分解: 'ぶんかい', 約数: 'やくすう', 平方数: 'へいほうすう', 平方: 'へいほう', 立方数: 'りっぽうすう', 二乗の差: 'にじょうのさ', 倍数: 'ばいすう',
-    合体の間: 'がったいのま', 合体: 'がったい', わかちあいの間: 'わかちあいのま', 平方の間: 'へいほうのま', 約数の間: 'やくすうのま', ふたつの素数の間: 'ふたつのそすうのま', 二乗の差の間: 'にじょうのさのま', まぜまぜの間: 'まぜまぜのま', 絶対神の間: 'ぜったいしんのま', 神の間: 'かみのま', '真・': 'しん', 絶対神: 'ぜったいしん', 神: 'かみ', 峠: 'とうげ', 塔: 'とう', 里: 'さと', 森: 'もり',
+    合体の間: 'がったいのま', 合体: 'がったい', わかちあいの間: 'わかちあいのま', 平方の間: 'へいほうのま', 約数の間: 'やくすうのま', ふたつの素数の間: 'ふたつのそすうのま', 二乗の差の間: 'にじょうのさのま', まぜまぜの間: 'まぜまぜのま', つりあいの間: 'つりあいのま', かけ算の間: 'かけざんのま', くくり出しの間: 'くくりだしのま', くくりの間: 'くくりのま', まとめの間: 'まとめのま', 項: 'こう', 絶対神の間: 'ぜったいしんのま', 神の間: 'かみのま', '真・': 'しん', 絶対神: 'ぜったいしん', 神: 'かみ', 峠: 'とうげ', 塔: 'とう', 里: 'さと', 森: 'もり',
     番人: 'ばんにん', 鬼: 'おに', 裏: 'うら', 相棒: 'あいぼう', 称号: 'しょうごう', 控え: 'ひかえ'
   };
   const HARD_WORDS = new RegExp(Object.keys(READINGS).sort((a, b) => b.length - a.length).join('|'), 'g');   // 長い語から当てる
@@ -1192,7 +1202,7 @@
       // 書けない端末では、次に開いた時にもう一度 印が出るだけ
     }
   }
-  // 1回だけ読む。国ごとの項目がまだ無い遊び方は、前の版の鍵が 'seen' なら、いま開いている国を全部「見た」にする（見た子に、もう1度出さない）
+  // 1回だけ読む。国ごとの項目がまだ無い遊び方は、前の版の鍵が 'seen' なら、いま開いている国を「見た」にする（見た子に、もう1度出さない。その鍵の時代に無かった国は除く＝freshFrom）
   function loadSeen() {
     if (seenLands) return;
     seenLands = {};
@@ -1203,14 +1213,14 @@
       // 読めない・壊れた値は、まだ何も見ていないのと同じ
     }
     let copied = false;
-    for (const [tier, { fresh, lands }] of Object.entries(TIER_TABLE)) {
+    for (const [tier, { fresh, lands, freshFrom = lands }] of Object.entries(TIER_TABLE)) {
       if (!fresh || own(seenLands, tier)) continue;
       try {
         if (root.localStorage.getItem(fresh) !== 'seen') continue;
       } catch (e) {
         continue;   // 読めない端末では、開くまで印が出るだけ
       }
-      seenLands[tier] = lands.filter(land => STATE.tierOpen(state(), tier, land) > 0);
+      seenLands[tier] = freshFrom.filter(land => STATE.tierOpen(state(), tier, land) > 0);
       copied = true;
     }
     if (copied) keepSeen();
@@ -1930,8 +1940,8 @@
     rival: r => ({ name: ART.RIVALS[r.rival].name, line: `${ART.RIVALS[r.rival].tagline}と きょうそう できるよ`, picture: rivalArt(r.rival, 'happy') }),
     ura: r => ({ name: `${LANDS[r.land].name}の ハード`, line: '地図の「あそびかた」から えらべるよ', picture: ART.boss(r.land, 'idle') }),
     oni: r => ({ name: `${LANDS[r.land].name}の 鬼ハード`, line: 'いのちが なくなったら おしまい。きみに ときぬけるかな？', picture: ART.oni({ mood: 'happy' }) }),
-    kami: () => ({ name: '神ハード', line: '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
-    zkami: () => ({ name: MAKE_NAMES.zkami, line: '数を つくっても、できあがるまで 見えないよ。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
+    kami: r => ({ name: `${LANDS[r.land].name}の ${MAKE_NAMES.kami}`, line: '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
+    zkami: r => ({ name: `${LANDS[r.land].name}の ${MAKE_NAMES.zkami}`, line: '数を つくっても、できあがるまで 見えないよ。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     lap2: r => ({ name: TIERS.lap2, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
     lapPlain: r => ({ name: TIERS.lapPlain, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
     lapOni: r => ({ name: TIERS.lapOni, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
