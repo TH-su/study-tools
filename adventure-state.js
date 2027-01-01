@@ -20,7 +20,7 @@
 //            残すのは questionRef の形、同じ問題かどうかは questionKey で決める（ことわざは型が違っても見出しが同じなら1件）
 //            review では、出した問題でなく reviewDue で受け取った q を返す（core が作り直せず別の問題を出しても、元の1件が進むように）
 //     primes その数の素因数（同じ素数が2つなら2つ並べる＝core の q.factors）
-//     mode は 'ura'（ハード）・'oni'（鬼ハード。land は 'pf' だけ）もある。どちらも ちから（rating）は動かさない（ハードでまちがえた問題は、リベンジで答えた時も動かさない）。鬼は、苦手な段（stats）とリベンジにも入れない
+//     mode は 'ura'（ハード）・'oni'（鬼ハード。遊べる国は core の MODE_TABLE の lands）もある。どちらも ちから（rating）は動かさない（ハードでまちがえた問題は、リベンジで答えた時も動かさない）。鬼は、苦手な段（stats）とリベンジにも入れない
 //     mode 'kami'（神ハード。land は 'pf' だけ・d は 12）は、日の問題数だけに数える。段の成績・ちから・リベンジ・図鑑・印には入れない。鬼と神は q を見ない（省いてよい）
 //     mode 'zkami'（絶対神ハード。land は 'pf' だけ・d は 12）と 'lap2'・'lapPlain'（裏（ハード）・裏（ふつう）。4つの国）も、神と同じ所にだけ入れる（ことわざの札にも入れない）
 //     primes・kira・marks は、解き方を見せた時（shown）は数えない。marks は「その印を持つ生き物だったか」の真偽
@@ -61,7 +61,7 @@
 //     rival は記録・出来事・rewards のどれも 0〜7（0始まり・ADV_SPEED.RIVALS と同じ）
 //   {type:'unlock',what:'speed'|'trial'|'tower'|'solo'|'rival'|'stage',land,stage,rival}
 //   ハード・鬼: {type:'stars',tier:'ura'|'oni',land,stage,stars,best}
-//     {type:'unlock',what:'ura',land}（ふつうのステージのクリアで、ハードが開いた時）{…,what:'uraStage'|'oniStage'|'kamiStage'|'lap2Stage',land,stage}（つぎのステージ）{…,what:'oni',land:'pf'}（鬼が開いた時）{…,what:'speedOni',rival}（その相手への初勝利で）
+//     {type:'unlock',what:'ura',land}（ふつうのステージのクリアで、ハードが開いた時）{…,what:'uraStage'|'oniStage'|'kamiStage'|'lap2Stage',land,stage}（つぎのステージ）{…,what:'oni',land}（その国の鬼が開いた時）{…,what:'speedOni',rival}（その相手への初勝利で）
 //     鬼の初勝利の {…,what:'speedKami',rival} と、神の初勝利の {…,what:'speedZettai',rival} は、画面が名前を知るまで出さない（SPEED_TOLD に足すと出る）。その強さが もう開いていた時（自分の勝ち負けの記録がある時）は、知らせは出ない
 //     神: {type:'stars',tier:'kami',…} {type:'unlock',what:'kami',land:'pf'}（鬼ハードのクリアで、神が開いた時）{…,what:'kamiStage',land,stage}。神を足す前に鬼をもうクリアしていた記録では、開いていても知らせは出ない
 //     絶対神: 神と同じ形で tier と what が 'zkami'・'zkamiStage'（神ハードのクリアで開く）
@@ -84,7 +84,8 @@
 //   裏（ハード）の記録は tiers.lap2 ＝ {国:{stages:…}}（4つの国。中の形はハードと同じ）。これも、最初の裏の runEnd で作るまでは項目そのものが無い
 //   絶対神ハードの記録は tiers.zkami ＝ {国:{stages:…}}（置き場は4つの国・遊べるのは森だけ。中の形は神と同じ）。これも、最初の絶対神の runEnd で作るまでは項目そのものが無い
 //   裏（ふつう）の記録は tiers.lapPlain（形も、作る時も、裏（ハード）と同じ）
-//   tiers.oniRest・kamiRest（鬼・神の、森のほかの3つの国）と、lapOni・lapKami・lapZkami（裏の 鬼・神・絶対神。4つの国）は、置き場だけ。まだ遊べないので、この版が作る事は無く、ある時は中身を変えずに持ち続ける
+//   鬼ハードの、森のほかの3つの国の記録は tiers.oniRest、裏（鬼ハード）の記録は tiers.lapOni（4つの国）。形も、作る時も、裏（ハード）と同じ。遊べる国（core の MODE_TABLE の lands）でない国の分は、置き場だけ
+//   tiers.kamiRest（神の、森のほかの3つの国）と、lapKami・lapZkami（裏の 神・絶対神。4つの国）は、置き場だけ。まだ遊べないので、この版が作る事は無く、ある時は中身を変えずに持ち続ける
 //   こういう「ある時だけの項目」は、下の TIER_EXTRAS の表に1行ずつ書く。作る・読む・控える・戻す・クラウドから取り込む所は、全部この表を読む（store・sync も）
 // slotOf(mode, land) → その遊び方の、その国の記録を置く鍵（tiers の中の名前）か null。鍵があっても、遊べるとは限らない（遊べる国は core の MODE_TABLE の lands）
 // tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（表 SPEED_TIERS に無い強さは、開いていない・0勝0敗。speedOniOf(state, i) は鬼の分）
@@ -92,7 +93,7 @@
 //   裏（ハード）・裏（ふつう）は、その国のハードのボスをクリアしていれば 全部の面（裏のクリアの数は見ない）
 //   裏（鬼ハード）は、その国のハードのボスをクリアしていれば、鬼ハードでクリアした最大の番号まで（自分のクリアの数は見ない）
 //   その遊び方でクリアした面があれば、最大の番号＋1（ボスの条件を足す前から裏を遊んでいた国も、これで続きが開く）
-//   まだ1面もクリアしていなければ、ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は 森のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先を、絶対神は 神ハードの ZKAMI_OPEN_AT（2）から先をクリアしていれば 1。裏は、1回でも終えていれば 1（条件を足す前から遊んでいた国の、開いていた面を閉じない）。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く。神・絶対神は、自分の勝ち負けの記録があれば、それだけでも開いている
+//   まだ1面もクリアしていなければ、ハードは その国の lands[land].open が URA_OPEN_AT（3）から、鬼は その国のハードの ONI_OPEN_AT（2）から先を、神は 鬼ハードの KAMI_OPEN_AT（2）から先を、絶対神は 神ハードの ZKAMI_OPEN_AT（2）から先をクリアしていれば 1。裏は、1回でも終えていれば 1（条件を足す前から遊んでいた国の、開いていた面を閉じない）。スピードの鬼は、その相手に1度勝っていれば開く。神は鬼で1度、絶対神は神で1度勝っていれば開く。神・絶対神は、自分の勝ち負けの記録があれば、それだけでも開いている
 // heldStages(state, key) → 置き場 key（TIER_EXTRAS の鍵）にある、全部の国のステージ [{stars, clears, plays}…]。遊べるかに関係なく読む。無い・形の合わない所があっても落ちない
 // openRule(tier) → はじめて開く条件 {after 前の遊び方（null は はじめから開いている）, at そこの このステージをクリアしたら, all 開いたら全部の面が開く遊び方にだけ付く true, upto この遊び方でクリアした面まで開く物にだけ付く、その名前} か null（条件の無い遊び方＝閉じている）。地図の立つ所が使う
 // openNeed(state, tier, land, stage?) → その面（省くと1面）を開けるために、次にクリアする所 {mode, stage} か null（もう開いている・条件の無い遊び方）。画面の鍵の文は、どれもここから作る
@@ -168,7 +169,7 @@
     { key: 'speedZettai', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
     { key: LAP2, since: 4, copy: 'adv_tiers_v4', shape: 'stages', lands: LANDS },
     { key: ZKAMI, since: 5, copy: 'adv_tiers_v5', shape: 'stages', lands: LANDS },
-    // ここから下は、裏（ふつう）の lapPlain と 裏（鬼ハード）の lapOni のほかは、置き場だけ（まだ遊べない）
+    // ここから下は、裏（ふつう）の lapPlain・裏（鬼ハード）の lapOni・鬼ハードの森のほかの国の oniRest のほかは、置き場だけ（まだ遊べない）
     { key: 'oniRest', mode: 'oni', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: ['mul', 'dl', 'kj'] },
     { key: 'kamiRest', mode: KAMI, since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: ['mul', 'dl', 'kj'] },
     { key: 'lapPlain', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },

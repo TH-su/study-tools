@@ -9,9 +9,9 @@ module.exports = {
   oni: open({
     pf: true,
     // かけ算の峠（鬼）
-    mul: false,
+    mul: true,
     // 分配の塔（鬼）
-    dl: false,
+    dl: true,
     // ことわざの里（鬼）
     kj: false
   }),
@@ -22,9 +22,9 @@ module.exports = {
   lapOni: open({
     pf: true,
     // かけ算の峠（裏の鬼）
-    mul: false,
+    mul: true,
     // 分配の塔（裏の鬼）
-    dl: false,
+    dl: true,
     // ことわざの里（裏の鬼）
     kj: false
   }),

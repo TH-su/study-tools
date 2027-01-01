@@ -199,7 +199,8 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
   {
     const a = await place(3), store = await a.page.evaluate(() => ({ ...localStorage }));
     await a.close();
-    for (const [name, over, ended] of [['峠の絶対神', { land: 'mul' }], ['峠の絶対神（終わった回）', { land: 'mul' }, true], ['峠の鬼', { mode: 'oni', land: 'mul' }], ['9面のハード', { mode: 'ura', stage: 9 }], ['9面のふつう', { mode: 'stage', stage: 9 }]]) {
+    const noOni = CORE.LANDS.find(land => !CORE.MODE_TABLE.oni.lands.includes(land));   // 鬼ハードを まだ遊べない国（全部の国で遊べるようになったら、その場面は無い）
+    for (const [name, over, ended] of [['峠の絶対神', { land: 'mul' }], ['峠の絶対神（終わった回）', { land: 'mul' }, true], ...(noOni ? [['遊べない国の鬼', { mode: 'oni', land: noOni }]] : []), ['9面のハード', { mode: 'ura', stage: 9 }], ['9面のふつう', { mode: 'stage', stage: 9 }]]) {
       const kept = JSON.parse(store.adv_session_v1), { data } = kept;
       Object.assign(data.run, over);
       for (const k of ['land', 'stage']) if (k in over) data.params[k] = over[k];

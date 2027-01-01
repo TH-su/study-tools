@@ -27,7 +27,7 @@
 //     play は、1日の回数の上限に達していると始めず「きょうは ここまで」を出して false（宝箱 mode:'chest' は止めない）。
 //     speed は開ける（ずかんのように見るだけはできる）。対戦を始める前に speed の画面が summary().limitReached を見て止める。
 //     play から次へ移ると、履歴の play は次の画面に置き換わる（ブラウザの「戻る」で終わった戦いを始め直さない）。
-//     play のパラメータ: {mode:'stage'|'trial'|'chest', land, stage} ／ {mode:'ura'（ハード）|'oni'（鬼ハード。森だけ）, land, stage} ／ {mode:'tower', floor} ／ {mode:'review'}
+//     play のパラメータ: {mode:'stage'|'trial'|'chest', land, stage} ／ {mode:'ura'（ハード）|'oni'（鬼ハード。遊べる国は core の MODE_TABLE）, land, stage} ／ {mode:'tower', floor} ／ {mode:'review'}
 //     再読み込みで戻った時は {...session の params, mode, resume:true}。続きは session.get() から読む
 // state() ／ summary()                         今の記録 ／ ADV_STATE.summary の値（どちらも書き換えない）
 // nextStop() → {kind, land, stage, floor, practice, assist, detour, reason, params, text, how}   次の行き先。ことわざのデータが無い時は、別の開いている国を選ぶ。
@@ -129,14 +129,15 @@
   // 国の地図の遊び方。遊び方で変わる所は、全部この表から読む（戦いの画面も tierOf で読む）。並びは「あそびかた」の窓の順・鍵は play の mode と同じ
   //   lands・lives・make（遊べる国・いのちで戦うか・「つくる」問題か）は、持ち主の core の MODE_TABLE から、下で足す ／ who いのちで戦う相手の名前
   //   late 前の遊び方が開くまで、地図の1行（つぎに開く物の鍵の文）に数えない。窓には、はじめから鍵つきで出る（前の遊び方は state の openRule、鍵の文は、どの遊び方も lockLine・lockTap が state の openNeed から作る） ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
-  //   fresh 初めて開くまで「あたらしい」の印を出す物の、端末の鍵 ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
+  //   fresh 初めて開くまで「あたらしい」の印を国ごとに出す物の、端末の鍵 ／ freshSkip その印を出さない国（印を足す前から遊べた国。省くと無し） ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
   const TIER_TABLE = {
     stage: { name: 'ふつう' },
     ura: {
       name: 'ハード', about: 'とき方を 見ずに、いっぱつで とこう', sky: 'yuu'
     },
     oni: {
-      name: '鬼ハード', who: '鬼', about: 'いのちが なくなる前に ときぬこう', sky: 'oni', mark: () => ART.oniMark(), cry: 'boss', beast: mood => ART.oni({ mood }), beatenMood: 'sad'
+      name: '鬼ハード', who: '鬼', about: 'いのちが なくなる前に ときぬこう', sky: 'oni', mark: () => ART.oniMark(), cry: 'boss', beast: mood => ART.oni({ mood }), beatenMood: 'sad',
+      fresh: 'advcfg_oni_new', freshSkip: ['pf']
     }
   };
   // 神ハード。問題の部品（adventure-kami.js）が読めない時は、行ごと無い（ほかの遊び方は そのまま遊べる）
@@ -158,7 +159,7 @@
   TIER_TABLE.lap2 = { name: '裏（ハード）', about: lapAbout('lap2'), sky: 'lap2' };
   TIER_TABLE.lapPlain = { name: '裏（ふつう）', about: lapAbout('lapPlain'), sky: 'lap2', fresh: 'advcfg_lapplain_new' };
   // 裏（鬼ハード）。相手・開いた時の音・いのちの見せ方は鬼の物、空と色は裏の物
-  TIER_TABLE.lapOni = { ...TIER_TABLE.oni, name: '裏（鬼ハード）', about: lapAbout('lapOni'), sky: 'lap2', fresh: 'advcfg_laponi_new' };
+  TIER_TABLE.lapOni = { ...TIER_TABLE.oni, name: '裏（鬼ハード）', about: lapAbout('lapOni'), sky: 'lap2', fresh: 'advcfg_laponi_new', freshSkip: [] };
   const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
   // 遊べる国・いのちで戦うか・「つくる」問題かを、core の表から写す。足すのは今ある行だけ（表にあっても、まだ遊べない遊び方や部品の無い遊び方の行は作らない）
   if (CORE) for (const mode of Object.keys(TIER_TABLE)) { const { lands, lives, make } = CORE.MODE_TABLE[mode]; Object.assign(TIER_TABLE[mode], { lands, lives, make }); }
@@ -1178,16 +1179,54 @@
     }
     return own(TIERS, kept) ? kept : 'stage';
   }
-  // 「あたらしい」の印を出すか。開いていて、まだ1度も遊んでいない・開いてもいない時だけ。置くのは 'seen' の1つだけで、ほかの値は「まだ」と同じ。見本では読み書きしない
-  const seenNow = new Set();   // もう開いた遊び方。端末に書けない時も、開いている間は2度出さない
-  function isFresh(tier, land) {
-    const { fresh } = tierOf(tier);
-    if (!fresh || demo || seenNow.has(tier) || STATE.tierOpen(state(), tier, land) === 0 || summary().tiers[tier][land].plays > 0) return false;
+  // 「あたらしい」の印。遊び方 × 国で1回、その国の その遊び方の地図を開くまで出す（開いていて、まだ1度も遊んでいない時だけ）。見本では読み書きしない
+  // 端末に置く物は2つ: NEW_LANDS_KEY の {遊び方: [見た国…]} と、遊び方ごとの fresh の鍵の 'seen'（国ごとにする前の版の物。その版へ戻しても同じに動くように、今も書く。ほかの値は「まだ」と同じ）
+  const NEW_LANDS_KEY = 'advcfg_new_lands';
+  let seenLands = null;   // 開いている間の値。端末に書けない時も、これで2度出さない
+  function keepSeen() {
     try {
-      return root.localStorage.getItem(fresh) !== 'seen';
+      root.localStorage.setItem(NEW_LANDS_KEY, JSON.stringify(seenLands));
     } catch (e) {
-      return true;   // 読めない端末では、開くまで印が出るだけ
+      // 書けない端末では、次に開いた時にもう一度 印が出るだけ
     }
+  }
+  // 1回だけ読む。国ごとの項目がまだ無い遊び方は、前の版の鍵が 'seen' なら、いま開いている国を全部「見た」にする（見た子に、もう1度出さない）
+  function loadSeen() {
+    if (seenLands) return;
+    seenLands = {};
+    try {
+      const kept = JSON.parse(root.localStorage.getItem(NEW_LANDS_KEY));
+      if (kept && typeof kept === 'object') seenLands = Object.fromEntries(Object.entries(kept).filter(([, lands]) => Array.isArray(lands)).map(([tier, lands]) => [tier, LAND_KEYS.filter(land => lands.includes(land))]));
+    } catch (e) {
+      // 読めない・壊れた値は、まだ何も見ていないのと同じ
+    }
+    let copied = false;
+    for (const [tier, { fresh, lands }] of Object.entries(TIER_TABLE)) {
+      if (!fresh || own(seenLands, tier)) continue;
+      try {
+        if (root.localStorage.getItem(fresh) !== 'seen') continue;
+      } catch (e) {
+        continue;   // 読めない端末では、開くまで印が出るだけ
+      }
+      seenLands[tier] = lands.filter(land => STATE.tierOpen(state(), tier, land) > 0);
+      copied = true;
+    }
+    if (copied) keepSeen();
+  }
+  const hasMark = (tier, land) => { const { fresh, freshSkip = [] } = tierOf(tier); return Boolean(fresh) && !freshSkip.includes(land); };   // その国で、印を出す事がある遊び方か
+  function isFresh(tier, land) {
+    if (demo || !hasMark(tier, land)) return false;
+    loadSeen();   // 開いているかを見る前に読む（前の版の鍵の読み替えは、後から開く国を「見た」にしないように、最初の地図で済ませる）
+    if (STATE.tierOpen(state(), tier, land) === 0 || summary().tiers[tier][land].plays > 0) return false;
+    return !own(seenLands, tier) || !seenLands[tier].includes(land);
+  }
+  function markSeen(tier, land) {
+    if (demo || !hasMark(tier, land)) return;
+    loadSeen();
+    const lands = own(seenLands, tier) ? seenLands[tier] : [];
+    if (lands.includes(land)) return;
+    seenLands[tier] = [...lands, land];
+    keepSeen();
   }
   function showTier(tier) {
     tierNow = own(TIERS, tier) ? tier : 'stage';
@@ -1195,7 +1234,9 @@
     if (demo) return;
     const { fresh } = tierOf(tierNow);
     if (fresh) {
-      seenNow.add(tierNow);
+      loadSeen();
+      // 空の項目を先に置く。無いまま下の 'seen' を書くと、次に読んだ時、まだ見ていない国まで「見た」になる
+      if (!own(seenLands, tierNow)) { seenLands[tierNow] = []; keepSeen(); }
       try {
         root.localStorage.setItem(fresh, 'seen');
       } catch (e) {
@@ -1208,7 +1249,7 @@
       // 書けない端末では、次に開いた時に「ふつう」から始まるだけ
     }
   }
-  // 閉じている物・森に無い鬼ハードは、ふつうに戻して見せる（覚えた値は残すので、森へ戻れば また鬼ハード）
+  // 閉じている物・その国に無い遊び方は、ふつうに戻して見せる（覚えた値は残すので、ある国へ戻れば また同じ遊び方）
   const mapTier = land => { const tier = wantedTier(); return tier === 'stage' || STATE.tierOpen(state(), tier, land) > 0 ? tier : 'stage'; };
   // 閉じている遊び方の、開く条件の文。lockTap は押した時（どの国の話かも言う）、lockLine は地図の1行と 窓の行、lockSquare は閉じたマスの窓。文を作るのは、この3つだけで、次にクリアする所は どれも state の openNeed から
   function lockTap(tier, land) {
@@ -1287,6 +1328,8 @@
   function tierSwitch(land, now) {
     // 地図の1行に出すのは、閉じている最初の1つ。late の物は、前の遊び方が開くまで数えない
     const first = Object.keys(TIERS).filter(tier => { const { lands, late } = tierOf(tier); return lands.includes(land) && (!late || !isShut(STATE.openRule(tier).after, land)); }).find(tier => isShut(tier, land));
+    // 前の遊び方の同じ面で開く物（裏の鬼）の、その条件の文。細い画面では出さない（adventure.css）
+    const { upto } = (first && STATE.openRule(first)) || {}, follows = Boolean(upto) && STATE.openNeed(state(), first, land).mode === upto;
     const back = isBack(now), backs = tiersIn(land, true), hasNew = side => tiersIn(land, side).some(tier => isFresh(tier, land));
     const side = (text, toBack) => {
       const shut = toBack && !back && backs.every(tier => isShut(tier, land));
@@ -1302,7 +1345,7 @@
       }, shut ? art(ART.lockIcon(), 'adv-tier-mark') : null, text, toBack !== back && hasNew(toBack) ? newMark() : null);
     };
     return h('div', { class: 'adv-tiers' },
-      first ? h('p', { class: 'adv-tiers-lock' }, rt(lockLine(first, land), [TIERS[first]])) : null,
+      first ? h('p', { class: 'adv-tiers-lock', 'data-follow': follows }, rt(lockLine(first, land), [TIERS[first]])) : null,
       h('div', { class: 'adv-tiers-row' },
         h('button', { class: 'adv-tier adv-way', ...tierColor(now, land), 'aria-haspopup': 'dialog', onclick: () => { sfx('tap'); pickSheet(land, now); } },
           h('span', { class: 'adv-way-tag' }, 'あそびかた'), tierMark(now, false), h('span', { class: 'adv-way-name' }, rt(TIERS[now])), art(OPENS, 'adv-way-more'), hasNew(back) ? newMark() : null),
@@ -1324,13 +1367,15 @@
   }
   // ハード・鬼ハードの、どんな問題か（段は core の stageRule の物）と、クリアの決まり
   const NO_HINT_ART = '見た目の ヒントは ないよ';
+  // 峠・分配の鬼の「れい」。その面の作り手の12問のうち、weight がいちばん大きい式
+  const mulDlLine = (land, stage, tier, weight) => `れい  ${Array.from({ length: 12 }, (_, i) => CORE.genOniQuestion(stage, CORE.makeRng(100 * stage + i), { recent: [] }, land, tier)).reduce((a, b) => (weight(b) > weight(a) ? b : a)).prompt}`;
   // 鬼ハードと、その裏の分。国 → 文を作る口（鬼を遊べる国には、ここに行が要る。null は、まだ無い国）。れいの数は、その遊び方の作り手から
   const ONI_LINE = {
     pf: (stage, tier) => `れい  ${Math.max(...Array.from({ length: 12 }, (_, i) => CORE.genOniQuestion(stage, CORE.makeRng(100 * stage + i), { recent: [] }, 'pf', tier).n))}。${NO_HINT_ART}`,
     // かけ算の峠（mul）
-    mul: null,
-    // 分配の塔（dl）
-    dl: null,
+    mul: (stage, tier) => mulDlLine('mul', stage, tier, q => q.answer),
+    // 分配の塔（dl）。答えの大きさと難しさが逆なので、計算の重さで選ぶ
+    dl: (stage, tier) => mulDlLine('dl', stage, tier, CORE.dlWeight),
     // ことわざの里（kj）
     kj: null
   };
@@ -1488,6 +1533,7 @@
       const wanted = LANDS[params.land] ? params.land : s.last.land;
       const land = wanted === 'kj' && !hasKotowaza() ? 'pf' : wanted;
       const tier = params.trial ? 'stage' : mapTier(land), normal = tier === 'stage';
+      if (!normal) markSeen(tier, land);   // 国を移って着いた時・読み直した後も、ここで印が消える
       const stars = starsOf(sum.tiers, tier, land);
       // この国の中で次に押すマス。全部クリアした国では、いちばん先のマスに相棒が立つだけにする
       const target = normal ? landTarget(land) : null, open = normal ? s.lands[land].open : STATE.tierOpen(s, tier, land);
@@ -1699,7 +1745,8 @@
   const onStartOver = fn => { starters.push(fn); };
   onStartOver(() => {
     showTier('stage');
-    seenNow.clear();
+    seenLands = {};
+    root.localStorage.removeItem(NEW_LANDS_KEY);
     for (const { fresh } of Object.values(TIER_TABLE)) if (fresh) root.localStorage.removeItem(fresh);
   });
   function startOver() {
@@ -1877,7 +1924,7 @@
     solo: () => ({ name: 'ひとりで タイムアタック', line: '時間の 中で かけらを いくつ 取れるかな', picture: ART.stopwatch() }),
     rival: r => ({ name: ART.RIVALS[r.rival].name, line: `${ART.RIVALS[r.rival].tagline}と きょうそう できるよ`, picture: rivalArt(r.rival, 'happy') }),
     ura: r => ({ name: `${LANDS[r.land].name}の ハード`, line: '地図の「あそびかた」から えらべるよ', picture: ART.boss(r.land, 'idle') }),
-    oni: () => ({ name: '鬼ハード', line: 'いのちが なくなったら おしまい。きみに ときぬけるかな？', picture: ART.oni({ mood: 'happy' }) }),
+    oni: r => ({ name: `${LANDS[r.land].name}の 鬼ハード`, line: 'いのちが なくなったら おしまい。きみに ときぬけるかな？', picture: ART.oni({ mood: 'happy' }) }),
     kami: () => ({ name: '神ハード', line: '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     zkami: () => ({ name: MAKE_NAMES.zkami, line: '数を つくっても、できあがるまで 見えないよ。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     lap2: r => ({ name: TIERS.lap2, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
