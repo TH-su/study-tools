@@ -143,17 +143,19 @@
   // 神ハード。問題の部品（adventure-kami.js）が読めない時は、行ごと無い（ほかの遊び方は そのまま遊べる）
   // MAKE_NAMES は、その部品を使う遊び方（「つくる」問題）の全部の名前。部品が読めない回の知らせも、ここから読む
   const KAMI = root.ADV_KAMI, MAKE_NAMES = Object.freeze({ kami: '神ハード', zkami: '絶対神ハード' });
-  // 「つくる」問題の、国ごとの言い方（地図の上の1行と、神が開いた知らせ）
-  const MAKE_ABOUT = {
-    pf: '素数を おいて、ぴったりの 数を つくろう',
+  // 「つくる」問題の、国ごとの言い方。国を足す時は、ここに1行。ほかの画面は A.makeText から読む（行の無い国は undefined）
+  //   about 地図の上の1行と、神が開いた知らせ ／ of ボスに かった時の「きみは 〇〇 神だ！」 ／ what おうちの方へ の説明の「〇〇では…をつくります」
+  const MAKE_TEXTS = {
+    pf: { about: '素数を おいて、ぴったりの 数を つくろう', of: '数を つくる', what: '最小公倍数・最大公約数・平方数・約数の個数などの条件に合う数' },
     // かけ算の峠
-    mul: '素数を おいて、かけ算を 組みなおそう',
+    mul: { about: '素数を おいて、かけ算を 組みなおそう', of: 'かけ算の', what: 'かけ算と同じ数や、式の左右がつり合う数' },
     // 分配の塔
-    dl: '素数を おいて、くくった 数を つくろう'
+    dl: { about: '素数を おいて、くくった 数を つくろう', of: '分配の', what: 'くくり出せるいちばん大きい数や、まとめて計算した数' }
   };
+  const makeText = (land, key) => (own(MAKE_TEXTS, land) ? MAKE_TEXTS[land][key] : undefined);
   if (KAMI) {
     TIER_TABLE.kami = {
-      name: MAKE_NAMES.kami, who: '神', late: true, about: land => MAKE_ABOUT[land], sky: 'kami', mark: () => ART.kamiMark(), cry: 'kira', beast: mood => ART.kami({ mood }), beatenMood: 'happy',
+      name: MAKE_NAMES.kami, who: '神', late: true, about: land => makeText(land, 'about'), sky: 'kami', mark: () => ART.kamiMark(), cry: 'kira', beast: mood => ART.kami({ mood }), beatenMood: 'happy',
       fresh: 'advcfg_kami_new', freshFrom: ['pf'], lookTitle: 'さいごの 問題の つくり方'
     };
     // 絶対神ハード。神と同じ問題・同じ絵の、上の段。見分けは 夜の空と 金の輪（CSS の data-tier）
@@ -1940,7 +1942,7 @@
     rival: r => ({ name: ART.RIVALS[r.rival].name, line: `${ART.RIVALS[r.rival].tagline}と きょうそう できるよ`, picture: rivalArt(r.rival, 'happy') }),
     ura: r => ({ name: `${LANDS[r.land].name}の ハード`, line: '地図の「あそびかた」から えらべるよ', picture: ART.boss(r.land, 'idle') }),
     oni: r => ({ name: `${LANDS[r.land].name}の 鬼ハード`, line: 'いのちが なくなったら おしまい。きみに ときぬけるかな？', picture: ART.oni({ mood: 'happy' }) }),
-    kami: r => ({ name: `${LANDS[r.land].name}の ${MAKE_NAMES.kami}`, line: [MAKE_ABOUT[r.land], 'きみに できるかな？'].filter(Boolean).join('。'), picture: ART.kami({ mood: 'happy' }) }),
+    kami: r => ({ name: `${LANDS[r.land].name}の ${MAKE_NAMES.kami}`, line: [makeText(r.land, 'about'), 'きみに できるかな？'].filter(Boolean).join('。'), picture: ART.kami({ mood: 'happy' }) }),
     zkami: r => ({ name: `${LANDS[r.land].name}の ${MAKE_NAMES.zkami}`, line: '数を つくっても、できあがるまで 見えないよ。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     lap2: r => ({ name: TIERS.lap2, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
     lapPlain: r => ({ name: TIERS.lapPlain, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
@@ -2446,7 +2448,7 @@
 
   root.ADV_APP = {
     view, go, state, summary, hasKotowaza, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, onCover, covered,
-    nextStop, tiers: TIERS, tierOf, makeNames: MAKE_NAMES, bindLines, makeBlind: MAKE_BLIND, paceLine: PACE_LINE, endLine: END_LINE, bookPage, sumLine, showTier, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, quitFor, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, cloud, onAdopt, clock, demo, demoScene, demoState, motion, celebrate
+    nextStop, tiers: TIERS, tierOf, makeNames: MAKE_NAMES, makeText, bindLines, makeBlind: MAKE_BLIND, paceLine: PACE_LINE, endLine: END_LINE, bookPage, sumLine, showTier, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, quitFor, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, cloud, onAdopt, clock, demo, demoScene, demoState, motion, celebrate
   };
   // ほかの画面のファイルが全部読まれてから始める
   if (doc.readyState === 'complete') boot();

@@ -1233,14 +1233,6 @@
     if (run.questions.length < REVIEW_QUESTIONS) return true;
     return tally.ended && C.runSummary(run).cleared ? !tally.gain : A.summary().reviewXpLeft === 0;
   }
-  // 「つくる」問題の ボスに かった時の、国ごとの言い方
-  const MAKE_OF = {
-    pf: '数を つくる',
-    // かけ算の峠
-    mul: 'かけ算の',
-    // 分配の塔
-    dl: '分配の'
-  };
   function headline(mode, params, sum, drill, away) {
     const lack = sum.needFirst - sum.firstCount;
     const name = params.stage ? stageName(params.stage) : '', boss = params.stage === BOSS_STAGE;
@@ -1260,7 +1252,7 @@
       },
       make: () => {
         const left = sum.toGo.questions, { who } = A.tierOf(mode);
-        if (sum.cleared) return boss ? [`${C.kamiRoom(mode, params.land, params.stage).name}を クリア！！`, sum.stars === 3 ? `いのちを まもりきった！ きみは ${MAKE_OF[params.land]} ${who}だ！` : `${who}も おどろく 力だ！ きみは ${MAKE_OF[params.land]} ${who}だ！`] : [`${A.tiers[mode]} ${name} クリア！`, sum.stars === 3 ? `おてつき 0！ ${who}も にっこり！` : `いのちを ${sum.livesLeft}こ のこして つくりきった！ すごい！`];
+        if (sum.cleared) return boss ? [`${C.kamiRoom(mode, params.land, params.stage).name}を クリア！！`, sum.stars === 3 ? `いのちを まもりきった！ きみは ${A.makeText(params.land, 'of')} ${who}だ！` : `${who}も おどろく 力だ！ きみは ${A.makeText(params.land, 'of')} ${who}だ！`] : [`${A.tiers[mode]} ${name} クリア！`, sum.stars === 3 ? `おてつき 0！ ${who}も にっこり！` : `いのちを ${sum.livesLeft}こ のこして つくりきった！ すごい！`];
         return [`あと ${left}問だった！`, left === sum.total ? (C.stageRule({ mode, land: params.land, stage: params.stage }).binds ? 'ちずに もどって、ひでんの書を よもう' : 'ひでんの書を よんで、もういちど いこう！') : `${sum.total}問中 ${sum.total - left}問 つくれたよ。${who}も 見ていたよ`];
       },
       stage: () => (sum.escaped ? ['ボスは にげていった', 'とき方は 見たね。もう一度 ちょうせんしよう']

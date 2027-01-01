@@ -84,3 +84,18 @@ test('決まり: 「つくる」遊び方は、遊べる国があれば、どれ
   assert.ok(making.length >= 2);
   for (const [mode, { lands }] of making) for (const land of lands) for (const stage of STAGES) assert.equal(CORE.startRun({ mode, land, stage }).mode, mode);
 });
+
+/* ---------- 国ごとの言い方 ---------- */
+// 画面の表は DOM の要る部品の中にあるので、表の所だけを切り出して読む
+test('国ごとの言い方: 「つくる」遊び方を遊べる国の全部に、3つの文（地図の1行・ボスに かった時・おうちの方へ）がある。今ある3つの国の文は、整理の前と同じ', () => {
+  const found = fs.readFileSync(path.join(__dirname, '..', 'adventure-app.js'), 'utf8').match(/const MAKE_TEXTS = (\{[\s\S]*?\n  \});/);
+  assert.ok(found, 'adventure-app.js の MAKE_TEXTS の書き方が変わった');
+  const table = new Function(`return ${found[1]};`)(), lands = [...new Set(Object.values(CORE.MODE_TABLE).filter(row => row.make).flatMap(row => row.lands))];
+  assert.ok(lands.length >= 3);
+  for (const land of lands) assert.deepEqual(['about', 'of', 'what'].filter(key => !(table[land] && typeof table[land][key] === 'string' && table[land][key].trim())), [], `${land} に無い文`);
+  assert.deepEqual([table.pf, table.mul, table.dl], [
+    { about: '素数を おいて、ぴったりの 数を つくろう', of: '数を つくる', what: '最小公倍数・最大公約数・平方数・約数の個数などの条件に合う数' },
+    { about: '素数を おいて、かけ算を 組みなおそう', of: 'かけ算の', what: 'かけ算と同じ数や、式の左右がつり合う数' },
+    { about: '素数を おいて、くくった 数を つくろう', of: '分配の', what: 'くくり出せるいちばん大きい数や、まとめて計算した数' }
+  ]);
+});
