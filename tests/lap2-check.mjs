@@ -1061,15 +1061,16 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
 
   /* おうちの方へ: 遊べる裏の全部で、遊んだ裏だけが、記録の行・題・図鑑の あゆみに出る。決まりの段落は、いつも全部ある */
   const LAND_NAMES = { pf: '素因数の森', mul: 'かけ算の峠', dl: '分配の塔', kj: 'ことわざの里' }, oniWhere = OPEN_LANDS.lapOni.length === 4 ? '4つの国で遊べ' : `${OPEN_LANDS.lapOni.map(land => LAND_NAMES[land]).join('・')}だけで`;
-  // 国ごとの、問題の数と いのち（1面からの順）。森は 5〜7問・3・2・1こ、里は 7〜12問・2・1こ
-  const sizeOf = land => { const rules = [1, 2, 3, 4, 5, 6, 7, 8].map(stage => CORE.stageRule({ mode: LAP_ONI, land, stage })), totals = rules.map(r => r.total); return `${OPEN_LANDS.lapOni.length > 1 ? `${LAND_NAMES[land]}では、` : ''}問題の数（${Math.min(...totals)}〜${Math.max(...totals)}問）と「いのち」（${[...new Set(rules.map(r => r.lives))].join('・')}こ）は、鬼ハードと同じです。`; };
+  // 問題の数と いのちは、遊べる国の全部をまとめて言う（森・峠・塔は 5〜7問・3・2・1こ、里は 7〜12問・2・1こ）
+  const lapOniRows = OPEN_LANDS.lapOni.flatMap(land => [1, 2, 3, 4, 5, 6, 7, 8].map(stage => CORE.stageRule({ mode: LAP_ONI, land, stage }))), lapOniTotals = lapOniRows.map(r => r.total);
+  const lapOniSize = `問題の数（${Math.min(...lapOniTotals)}〜${Math.max(...lapOniTotals)}問）と「いのち」（${[...new Set(lapOniRows.map(r => r.lives))].join('・')}こ）は、鬼ハードと同じです。`;
   for (const [played, name, land, landName, all] of [[MODE, NAME, 'dl', '分配の塔', 32], [PLAIN, PLAIN_NAME, 'dl', '分配の塔', 32], [LAP_ONI, LAP_ONI_NAME, 'pf', '素因数の森', 8 * OPEN_LANDS.lapOni.length]]) {
     const p = await open('#parent', { ...PHONE, reduced: true, storage: saved({ lap: { [land]: 2 }, mode: played }) }), others = [NAME, PLAIN_NAME, LAP_ONI_NAME].filter(x => x !== name), at = `おうちの方へ ${name}だけ遊んだ`;
     await p.page.evaluate(() => window.ADV_APP.go('parent'));
     const rows = await p.page.locator('.adv-tbl--hard tbody tr').evaluateAll(list => list.map(tr => [...tr.children].map(c => c.textContent).join(' '))), text = (await p.page.locator('.adv-parent').textContent()).replace(/\s/g, '');
     check(`${at}: 記録の行`, rows.filter(x => x.includes('裏')).join() === `${name} ${landName} 2回 2/8 4/24`, rows);
     check(`${at}: 記録の題`, await p.page.getByRole('heading', { name: `ハード・鬼ハード・${name}の記録`, exact: true }).isVisible());
-    check(`${at}: 決まりの段落は、どの裏もある`, [NAME, PLAIN_NAME].every(x => text.includes(`「${x}」は、`)) && text.includes(`「${LAP_ONI_NAME}」は${oniWhere}、鬼ハードをもう1周する遊び方です。ハードのボスをクリアすると、鬼ハードでクリアしたステージまで開きます。`) && OPEN_LANDS.lapOni.every(l => text.includes(sizeOf(l))) && text.includes('（ステージ4からは、選んだ素数も見えません）。最後に残った素数は「素数だ！」で答えます。押すと、いのちが1つ減ります。') && !/undefined|NaN|null/.test(text));
+    check(`${at}: 決まりの段落は、どの裏もある`, [NAME, PLAIN_NAME].every(x => text.includes(`「${x}」は、`)) && text.includes(`「${LAP_ONI_NAME}」は${oniWhere}、鬼ハードをもう1周する遊び方です。ハードのボスをクリアすると、鬼ハードでクリアしたステージまで開きます。`) && text.includes(lapOniSize) && lapOniSize.includes('（5〜12問）') && text.includes('（ステージ4からは、選んだ素数も見えません）。最後に残った素数は「素数だ！」で答えます。押すと、いのちが1つ減ります。') && !/undefined|NaN|null/.test(text));
     check(`${at}: 裏（ふつう）の開く条件・ふつうとの違い・まちがえてよい数・成績に入らない事`, ['その国のハードのボスをクリアすると、裏（ハード）と一緒に開きます', 'どのステージもふつうより大きい数が出ます', 'ふつうより2つ上のステージの大きさの問題が出ます（ステージ7とボスは、ふつうのいちばん難しい問題）', 'ステージ3までは、ふつうより問題が2問多く出ます', 'いっぱつで解けなくてもよいのは、素因数の森が3問（ボスは2問）、かけ算の峠・分配の塔・ことわざの里がステージ3まで2問、ステージ4から1問までです。そのうち、解き方を見てよいのは、ステージ6までは1問だけです', '苦手なところ・リベンジ・図鑑・札に入らないのは、裏（ハード）と同じです'].every(x => text.includes(x)), text.slice(text.indexOf(`「${PLAIN_NAME}」は`), text.indexOf(`「${PLAIN_NAME}」は`) + 600));
     await checkPage(p, at);
     await p.page.evaluate(() => window.ADV_APP.go('zukan'));
@@ -1093,8 +1094,8 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     check('おうちの方へ: 裏の文は、森・ほかの国・チャンス1回・記録の4つの段落', await p.page.locator('.adv-parent p').evaluateAll((list, head) => { const at = list.findIndex(x => x.textContent.startsWith(head)); return [1, 2, 3].map(i => list[at + i].textContent.slice(0, 5)); }, `「${NAME}」は`).then(heads => heads.join('|') === 'かけ算の峠|ステージ7|まちがえた'));
     check('おうちの方へ: 裏が開く条件・開いたら全部選べる事・前から遊んでいた国の事を言い、「はじめから」とは言わない', rules.includes(`「${NAME}」は、4つの国をもう1周する遊び方で、その国のハードのボスをクリアすると開きます。開いたら、8つのステージを全部選べます。前から裏を遊んでいた国では、今まで開いていたステージは、そのまま遊べます。`) && !/はじめから選べ|裏モード/.test(rules), rules.slice(rules.indexOf(`「${NAME}」は`), rules.indexOf(`「${NAME}」は`) + 200));
     check('おうちの方へ: 遊び方の決まりの見出し', await p.page.getByRole('heading', { name: `ハード・鬼ハード・${NAME}・${PLAIN_NAME}・${LAP_ONI_NAME}`, exact: true }).isVisible());
-    check('おうちの方へ: 鬼ハードの いのちは、国ごとに言う。神ハードは「も」と言わない（鬼が森だけでは ないので）', rules.includes('（ステージの番号が進むほど少なく、素因数の森は3・2・1こ、') && rules.includes('ことわざの里は2・1こ') && rules.includes('「神ハード」は素因数の森だけで、'), rules.slice(rules.indexOf('「鬼ハード」は'), rules.indexOf('「鬼ハード」は') + 200));
-    check('おうちの方へ: 裏（鬼ハード）の里の違いを言う', rules.includes('ことわざの里では、問題の数（7〜12問）と「いのち」（2・1こ）は、鬼ハードと同じです。選ぶ答えが、4つから6つに増えます。鬼ハードと同じく、まちがえてもヒントは出ません。ことわざを見て意味の文を選ぶ問題は、出ません。正解しても、図鑑・札には入りません。'), rules.slice(rules.indexOf(`「${LAP_ONI_NAME}」は`), rules.indexOf(`「${LAP_ONI_NAME}」は`) + 700));
+    check('おうちの方へ: 鬼ハードの いのちを言う。神ハードは「も」と言わない（鬼が森だけでは ないので）', rules.includes('（ステージの番号が進むほど少なく、3・2・1こ）') && rules.includes('「神ハード」は素因数の森だけで、'), rules.slice(rules.indexOf('「鬼ハード」は'), rules.indexOf('「鬼ハード」は') + 200));
+    check('おうちの方へ: 裏（鬼ハード）の里の違いを言う', rules.includes('ことわざの里では、問題の数は7〜12問、「いのち」は2・1こです。選ぶ答えが、4つから6つに増えます。鬼ハードと同じく、まちがえてもヒントは出ません。ことわざを見て意味の文を選ぶ問題は、出ません。正解しても、図鑑・札には入りません。'), rules.slice(rules.indexOf(`「${LAP_ONI_NAME}」は`), rules.indexOf(`「${LAP_ONI_NAME}」は`) + 700));
     check('おうちの方へ: 森の終わり方を言う', rules.includes('最後に残った素数は、押しても割れません。「素数だ！」で答えます。'), rules.slice(rules.indexOf(`「${NAME}」は`), rules.indexOf(`「${NAME}」は`) + 200));
     check('おうちの方へ: 森の問題の大きさを、どの面がハードより大きいかで言う', rules.includes('ステージ1・2・7とボスは、ハードより大きい数も出ます。ほかのステージは、ハードと同じ大きさです。'), rules.slice(rules.indexOf(`「${NAME}」は`), rules.indexOf(`「${NAME}」は`) + 260));
     check('おうちの方へ: 裏の決まり', text.includes('ステージ4からは、選んだ素数も見えません') && text.includes('ステージ7とボスは、1問につき答えられるのは1回だけ') && !/undefined|NaN|null/.test(text));

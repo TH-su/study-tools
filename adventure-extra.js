@@ -173,21 +173,25 @@
       h('p', {}, `${landName('pf')}では、使う素数はふつうと同じで、${wide.length === last - 1 ? 'どのステージも' : `ステージ${wide.join('・')}とボスは`}ふつうより大きい数が出ます。${others}では、ふつうより2つ上のステージの大きさの問題が出ます（ステージ${firstBind('once')}とボスは、ふつうのいちばん難しい問題）。ステージ${same - 1}までは、ふつうより問題が${more}問多く出ます。`),
       h('p', {}, `いっぱつで解けなくてもよいのは、${landName('pf')}が${spare(at('pf', 1))}問（ボスは${spare(at('pf', last))}問）、${others}がステージ${same - 1}まで${spare(first)}問、ステージ${same}から${spare(at('mul', same))}問までです。そのうち、解き方を見てよいのは、ステージ${firstBind('once') - 1}までは${at('pf', 1).maxShown}問だけです。苦手なところ・リベンジ・図鑑・札に入らないのは、${LAP_NAME}と同じです。`)];
   }
-  // 裏（鬼ハード）の、国ごとの違い。国 → 文（rules は、その国の1面からボスまでの決まり）
-  const LAP_ONI_TEXT = {
-    pf: rules => `割った後の数を画面に出さないので、暗算して覚えておく必要があります（ステージ${rules.findIndex(r => r.binds.nolist) + 1}からは、選んだ素数も見えません）。最後に残った素数は「素数だ！」で答えます。押すと、いのちが1つ減ります。`,
-    kj: () => '選ぶ答えが、4つから6つに増えます。鬼ハードと同じく、まちがえてもヒントは出ません。ことわざを見て意味の文を選ぶ問題は、出ません。正解しても、図鑑・札には入りません。'
+  // 裏（鬼ハード）の、国ごとの説明。国 → 「〇〇では、」に続く文を作る口（同じ文の国は、1つにまとめて言う。ここに無い国は、下の lapOniRules の共通の文だけ）。at(国, 面) は、その面の決まり
+  const biggerNoHint = () => '鬼ハードより大きい数の問題が出て、まちがえてもヒントが出ません。';
+  const LAP_ONI_NOTES = {
+    pf: (at, stages) => `割った後の数を画面に出さないので、暗算して覚えておく必要があります（ステージ${stages.find(stage => at('pf', stage).binds.nolist)}からは、選んだ素数も見えません）。最後に残った素数は「素数だ！」で答えます。押すと、いのちが1つ減ります。`,
+    // かけ算の峠（mul）
+    mul: biggerNoHint,
+    // 分配の塔（dl）
+    dl: biggerNoHint,
+    // ことわざの里（kj）
+    kj: (at, stages) => { const rules = stages.map(stage => at('kj', stage)), totals = rules.map(r => r.total); return `問題の数は${Math.min(...totals)}〜${Math.max(...totals)}問、「いのち」は${[...new Set(rules.map(r => r.lives))].join('・')}こです。選ぶ答えが、4つから6つに増えます。鬼ハードと同じく、まちがえてもヒントは出ません。ことわざを見て意味の文を選ぶ問題は、出ません。正解しても、図鑑・札には入りません。`; }
   };
-  // 裏（鬼ハード）の説明。数は、始める前の決まり（stageRule）から読む。遊べる国が無ければ、出さない。国が2つ以上なら、国ごとの段落に分ける
+  // 裏（鬼ハード）の説明。数は、始める前の決まり（stageRule）から読む。遊べる国が無ければ、出さない
   function lapOniRules({ rule, last, onlyIn, livesOf }) {
     if (!laps().includes('lapOni')) return [];
-    const lands = landsOf('lapOni'), head = `「${LAP_ONI_NAME}」は${onlyIn('lapOni')}、鬼ハードをもう1周する遊び方です。ハードのボスをクリアすると、鬼ハードでクリアしたステージまで開きます。`;
-    const tail = `鬼ハードよりもクリアしにくいので、届かないのが普通です。苦手なところ・リベンジ・図鑑に入らないのは、${LAP_NAME}と同じです。`;
-    const body = land => {
-      const rules = Array.from({ length: last }, (_, i) => rule('lapOni', land, i + 1)), totals = rules.map(r => r.total);
-      return `問題の数（${Math.min(...totals)}〜${Math.max(...totals)}問）と「いのち」（${livesOf('lapOni', [land])}こ）は、鬼ハードと同じです。${LAP_ONI_TEXT[land](rules)}`;
-    };
-    return lands.length === 1 ? [h('p', {}, head + body(lands[0]) + tail)] : [h('p', {}, head + tail), ...lands.map(land => h('p', {}, `${landName(land)}では、${body(land)}`))];
+    const lands = landsOf('lapOni'), stages = Array.from({ length: last }, (_, i) => i + 1), at = (land, stage) => rule('lapOni', land, stage), totals = lands.flatMap(l => stages.map(stage => at(l, stage).total)), notes = new Map();
+    for (const l of lands.filter(x => LAP_ONI_NOTES[x])) { const note = LAP_ONI_NOTES[l](at, stages); notes.set(note, [...(notes.get(note) || []), landName(l)]); }
+    return [
+      h('p', {}, `「${LAP_ONI_NAME}」は${onlyIn('lapOni')}、鬼ハードをもう1周する遊び方です。ハードのボスをクリアすると、鬼ハードでクリアしたステージまで開きます。問題の数（${Math.min(...totals)}〜${Math.max(...totals)}問）と「いのち」（${livesOf('lapOni')}こ）は、鬼ハードと同じです。鬼ハードよりもクリアしにくいので、届かないのが普通です。苦手なところ・リベンジ・図鑑に入らないのは、${LAP_NAME}と同じです。`),
+      ...[...notes].map(([note, names]) => h('p', {}, `${names.join('・')}では、${note}`))];
   }
   function hardRules() {
     const { stageRule, RULES } = root.ADV_CORE, { URA_OPEN_AT, ONI_OPEN_AT, KAMI_OPEN_AT, ZKAMI_OPEN_AT } = root.ADV_STATE;
@@ -198,14 +202,13 @@
     const others = LANDS.filter(l => l !== 'pf').map(landName).join('・'), firstRule = rule('lap2', 'mul', 1), more = firstRule.total - rule('ura', 'mul', 1).total;
     const allFrom = Array.from({ length: last }, (_, i) => i + 1).find(stage => (r => r.needFirst === r.total)(rule('lap2', 'mul', stage)));
     const wideIn = (mode, base) => Array.from({ length: last - 1 }, (_, i) => i + 1).filter(stage => root.ADV_CORE.lapWidth(base, stage, rule(mode, 'pf', stage).ds[0]).wide), wide = wideIn('lap2', 'ura');   // 森の、裏だけ数の幅が広い面（ボスも広い）
-    const livesOf = (mode, lands = landsOf(mode)) => [...new Set(lands.flatMap(l => Array.from({ length: last }, (_, i) => rule(mode, l, i + 1).lives)))].join('・');
-    const oniLands = landsOf('oni'), lives = oniLands.length === 1 ? `${livesOf('oni')}こ` : oniLands.map(l => `${landName(l)}は${livesOf('oni', [l])}こ`).join('、');
+    const livesOf = mode => [...new Set(landsOf(mode).flatMap(l => Array.from({ length: last }, (_, i) => rule(mode, l, i + 1).lives)))].join('・'), lives = livesOf('oni');
     const onlyIn = mode => (landsOf(mode).length === LANDS.length ? '4つの国で遊べ' : `${landsOf(mode).map(landName).join('・')}だけで`);
     return [
       h('p', {}, `慣れた子のための、任意の遊び方です。「ハード」は、その国のステージ${URA_OPEN_AT - 1}をクリアすると開きます。問題が難しくなり、クリアに要る「いっぱつ」も増え、ステージでは解き方を見るとクリアになりません。`),
       h('p', {}, `要る「いっぱつ」は、${LANDS.map(l => `${landName(l)}が${need(rule('ura', l, 1))}`).join('、')}です。ボスは、どの国も${need(rule('ura', 'pf', last))}です。`),
-      h('p', {}, `「鬼ハード」は${onlyIn('oni')}、ハードのステージ${ONI_OPEN_AT}をクリアすると開きます。全部の問題を解ききるとクリアです。1回まちがえるごとに「いのち」（ステージの番号が進むほど少なく、${lives}）が1つ減り、無くなると終わります。なかなかクリアできない難しさにしてあります。`),
-      root.ADV_KAMI ? h('p', {}, `「神ハード」${oniLands.length === 1 ? 'も' : 'は'}${landName('pf')}だけで、鬼ハードのステージ${KAMI_OPEN_AT}をクリアすると開きます。素数の札を置いて、条件に合う数を「つくる」遊び方で、最小公倍数・最大公約数・平方数・約数の個数などの考え方を使います。考え方は、始める前に「ひでんの書」で読めます。いのち（${livesOf('kami')}こ）とクリアの決まりは、鬼ハードと同じです。`) : null,
+      h('p', {}, `「鬼ハード」は${onlyIn('oni')}、ハードのステージ${ONI_OPEN_AT}をクリアすると開きます。全部の問題を解ききるとクリアです。1回まちがえるごとに「いのち」（ステージの番号が進むほど少なく、${lives}こ）が1つ減り、無くなると終わります。なかなかクリアできない難しさにしてあります。`),
+      root.ADV_KAMI ? h('p', {}, `「神ハード」${landsOf('oni').length === 1 ? 'も' : 'は'}${landName('pf')}だけで、鬼ハードのステージ${KAMI_OPEN_AT}をクリアすると開きます。素数の札を置いて、条件に合う数を「つくる」遊び方で、最小公倍数・最大公約数・平方数・約数の個数などの考え方を使います。考え方は、始める前に「ひでんの書」で読めます。いのち（${livesOf('kami')}こ）とクリアの決まりは、鬼ハードと同じです。`) : null,
       root.ADV_KAMI ? h('p', {}, `「絶対神ハード」は、神ハードのステージ${ZKAMI_OPEN_AT}をクリアすると開く、その上の段です。問題の種類は神ハードと同じですが、つくった数が「できた！」を押すまで見えないので、暗算で確かめる必要があります。二乗の差のヒントと「おしい」の知らせはなく、「ひでんの書」は始める前にだけ読めます。いのちは${livesOf('zkami')}こです。クリアできなくて当たり前の難しさにしてあります。`) : null,
       h('p', {}, `「${LAP_NAME}」は、4つの国をもう1周する遊び方で、その国のハードのボスをクリアすると開きます。開いたら、${last}つのステージを全部選べます。前から裏を遊んでいた国では、今まで開いていたステージは、そのまま遊べます。${landName('pf')}では、割った後の数を画面に出さないので、暗算して覚えておく必要があります（ステージ${firstBind('nolist')}からは、選んだ素数も見えません）。最後に残った素数は、押しても割れません。「素数だ！」で答えます。ステージ${wide.join('・')}とボスは、ハードより大きい数も出ます。ほかのステージは、ハードと同じ大きさです。`),
       h('p', {}, `${others}では、ハードより2つ上のステージの大きさの問題が出ます（ステージ${once}とボスは、いちばん難しい問題）。ステージ${allFrom - 1}まではハードより問題が${more}問多く、まちがえてよいのは${firstRule.total - firstRule.needFirst}問までです。ステージ${allFrom}からは、全問いっぱつでクリアです。まちがえてもヒントは出ません。`),

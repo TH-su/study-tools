@@ -65,11 +65,11 @@
 //   makeName(mode) → 神の部品（adventure-kami.js の kamiStage・MAKE_RULES など）へ渡す遊び方の名前。裏は元の遊び方の名前、ほかは そのまま。画面もこれを通す
 //   遊び方ごとの決まり（問題の数・クリアの線・段・いのち・まもり・おまけ・★）は、中の表 PLANS に1つにまとめてある。鬼の数の種類と いのちは ONI_RULES
 //     裏（MODE_TABLE に base がある遊び方）は PLANS に無い。元の遊び方の決まりに、表 LAP_RULES の裏の決まりを重ねて作る（lapPlan。元の遊び方の しばりは残して、裏の しばりを足す）。今 LAP_RULES にあるのは、元がハードの裏（lap2）・元がふつうの裏（lapPlain）・元が鬼の裏（lapOni）
-//   mode 'ura' はハード（4つの国・stage 1〜8）、'oni' は鬼ハード（遊べる国は MODE_TABLE・stage 1〜8）。ふつうの 'stage' とは別の遊び方で、記録も別（state の tiers）
+//   mode 'ura' はハード（4つの国・stage 1〜8）、'oni' は鬼ハード（遊べる国は MODE_TABLE の lands・stage 1〜8）。ふつうの 'stage' とは別の遊び方で、記録も別（state の tiers）
 //     ハード: 段は 5〜11・ボスは 10〜12。要る いっぱつは 森8・峠5・分配5・里9・ボス9 で、解き方を見たら届かない。ボスの まもりは 相棒のちからの数−2。
 //       ヒントを先に出さない・続けてまちがえても やさしくしない・assist は効かない
 //     鬼: いのち（おてつきできる回数の上限）が 0 になったら、その場で終わり（届かない）。最後の問題まで行けばクリア。おてつき0で★3、あれば★2。まもりは無い。
-//       まちがえた数はリベンジに残さない（items.missed は空）。経験値は1問が d＝12 の式、おまけは d＝12 の式の2倍（ボスは さらに2倍）
+//       まちがえた数はリベンジに残さない（items.missed は空）。経験値は1問がその問題の d の式（森は いつも12）、おまけは その面のいちばん上の段の式の2倍（ボスは さらに2倍）
 //     神（mode 'kami'・land は 'pf' だけ）: 数をつくる問題。問題と手の口・数の範囲・問題数・いのちは adventure-kami.js（この部品が無いと、神だけ始められない）。
 //       いのち・★・届かない時の決まりは鬼と同じ。おまけは鬼の1.5倍。リベンジにも図鑑（items.primes）にも残さず、キラは出ない。
 //       run.q は kamiQuestion の q、run.play は kamiStart の様子。結果の1問は built（置いた札・小さい順）も持つ
@@ -78,9 +78,7 @@
 //       blind 割った後の数を見せない（同じ素数を2回以上使う数だけを出す。genRepeat） ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
 //       once の面（7・8面）は、しばりの表に書いた数まで落としてよく、こえたら その場で終わる（needFirst は 問題数 − その数）。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
 //     裏（ふつう）（mode 'lapPlain'。4つの国）: ふつうの決まりに、表 LAP_RULES.stage を重ねた物。しばり・問題数は裏（ハード）と同じで、落としてよい数と 見てよい解き方が 1問ずつ多い。森の段は ふつうと同じ（数の幅は、どの面も裏の表 PLAIN_WIDTH）、ほかの国は ふつうの2つ上の面の段（PLAIN_DS_REST）。やさしくする事・ヒントは無い
-//     裏（鬼ハード）（mode 'lapOni'・遊べる国は MODE_TABLE）: 鬼の決まり（問題の数・いのち・★・おまけ・ヒントの文）はそのままで、しばり（表 LAP_ONI_BINDS）を重ねた物。リベンジにも図鑑・札にも残さない
-//       森: 1〜3面は blind、4面からは nolist も。たくさん掛けた数は、同じ素数を2回以上使う数だけ
-//       里: six 選ぶ数が6つ（ほかの しばりと同じく、問題 q の印にもなる）。意味の文を選ぶ型（t2m）は出ない
+//     裏（鬼ハード）（mode 'lapOni'・遊べる国は MODE_TABLE の lands）: 鬼の決まり（問題の数・いのち・★・おまけ・ヒントの文）はそのままで、国ごとの しばり（表 LAP_ONI_BINDS）を重ねた物。森は 1〜3面が blind、4面からは nolist も。たくさん掛けた数は、同じ素数を2回以上使う数だけ。峠・分配は nohint で、鬼より上の段（ONI_RULES の lap）の問題が出る。里は six（選ぶ数が6つ。ほかの しばりと同じく、問題 q の印にもなる）で、意味の文を選ぶ型（t2m）は出ない。リベンジにも図鑑・札にも残さない
 //   stageRule({ mode:'stage'|'ura'|'oni'|'kami'|'zkami'|'lap2'|'lapPlain'|'lapOni', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数。しばりのある面だけ binds（{blind:true, …}）も持つ
 //   longestRun(only) → 1回で答える問題の、いちばん多い数（全部の遊び方の中で。今は 裏（ハード）の里と、里の鬼・その裏の12問。only(mode) で遊び方をしぼれる） ／ lapWidth(元の遊び方, stage, d) → 裏の森の数の幅 {cap 上限, count:[少, 多] 素数の個数, wide 裏だけの幅か}（使う素数は段 d の物。lap2Width(stage, d) は元がハードの分） ／ lap2Line(land, stage, ハードの決まり＋once) → 裏のクリアの線（試験も使う）
 //   missLimit(run) → 今の問題で、この回数まちがえたら解き方を見せる ／ missesLeft(run) → あと何回まちがえられるか ／ solvedByOf(run) → 今の問題の solvedBy
@@ -236,8 +234,10 @@
 
   // 鬼ハードの出題。国 → 面ごとの決まり。難しさは この表だけで決まる（tests/hard-rates.mjs の表を見て決めた）。国を足す時は、自分の国の行（null は、まだ無い国）だけを書き換える。下の ONI_HANDS・LAP_ONI_BINDS、MODE_TABLE の lands、画面の ONI_LINE も同じ。間の注は動かさない（別の国を足す変更と、行がぶつからないように）
   //   どの国も: questions 問題の数 ／ lives いのち（この回数目の おてつきで終わり）
-  //   森: mix 数の種類の割合 ／ 里: 問題は どの面も段12の物で、面の差は この2つだけ。里のハードは「おてつき合計1回まで」と同じなので、いのち3では上限の12問でもハードより易しい（いのち2も、11問から）
-  //   裏（鬼ハード）も同じ表を使い、many だけを「同じ素数を2回以上・違う素数を2つ以上 使う数」に しぼる（oniPool）
+  //   森: mix 数の種類の割合
+  //   峠・分配: ds 出す段 ／ lap 裏（鬼ハード）で出す段。13 は「いちばん上の段の、上」（MUL_DL_OVER）
+  //   里: 問題は どの面も段12の物で、面の差は 問題の数と いのちだけ。里のハードは「おてつき合計1回まで」と同じなので、いのち3では上限の12問でもハードより易しい（いのち2も、11問から）
+  //   森の裏（鬼ハード）も同じ表を使い、many だけを「同じ素数を2回以上・違う素数を2つ以上 使う数」に しぼる（oniPool）
   //   three 3×（13以上） ／ pair 素数2つの積 ／ many 素数を count こ掛けた数 ／ prime 47 より大きい素数の生き物（どれも cap まで）
   const ONI_RULES = {
     pf: [null,
@@ -251,9 +251,27 @@
       { questions: 7, lives: 1, mix: { three: 0.05, pair: 0.35, many: 0.5, prime: 0.1 }, pair: { from: 13, cap: 2500 }, many: { count: [3, 5], from: 7, cap: 5000000 }, prime: { cap: 997 } }
     ],
     // かけ算の峠（mul）
-    mul: null,
+    mul: [null,
+      { questions: 7, lives: 3, ds: [9], lap: [10] },
+      { questions: 7, lives: 3, ds: [9, 10], lap: [10, 11] },
+      { questions: 7, lives: 3, ds: [10], lap: [11] },
+      { questions: 6, lives: 2, ds: [10, 11], lap: [11, 12] },
+      { questions: 6, lives: 2, ds: [11], lap: [12] },
+      { questions: 6, lives: 2, ds: [11, 12], lap: [12, 13] },
+      { questions: 5, lives: 1, ds: [12], lap: [13] },
+      { questions: 7, lives: 1, ds: [12], lap: [13] }
+    ],
     // 分配の塔（dl）
-    dl: null,
+    dl: [null,
+      { questions: 7, lives: 3, ds: [9, 10, 11], lap: [11, 12] },
+      { questions: 7, lives: 3, ds: [10, 11, 12], lap: [11, 12, 13] },
+      { questions: 7, lives: 3, ds: [11, 12], lap: [12, 13] },
+      { questions: 6, lives: 2, ds: [10, 11, 12], lap: [11, 12, 13] },
+      { questions: 6, lives: 2, ds: [11, 12], lap: [12, 13] },
+      { questions: 6, lives: 2, ds: [11, 12, 13], lap: [13] },
+      { questions: 5, lives: 1, ds: [11, 12], lap: [12, 13] },
+      { questions: 7, lives: 1, ds: [12, 13], lap: [13] }
+    ],
     // ことわざの里（kj）
     kj: [null,
       { questions: 11, lives: 2 }, { questions: 12, lives: 2 }, { questions: 7, lives: 1 }, { questions: 8, lives: 1 },
@@ -471,11 +489,25 @@
       `＝${a * b}`
     ], `${splitA ? a : b} を ${parts.join(' と ')} に わけて、べつべつに かけてみよう`];
   }
-  function genMul(d, rng) {
-    const [a, b] = drawMulPair(rng, NUMBER_RULES.mul[d]);
+  // rule は数の範囲の行（NUMBER_RULES.mul の1行と同じ形）
+  function makeMul(d, rule, rng) {
+    const [a, b] = drawMulPair(rng, rule);
     const [explain, hint] = mulWay(d, a, b);
     return { land: 'mul', d, prompt: `${a}×${b}＝□`, answer: a * b, explain, hint };
   }
+  const genMul = (d, rng) => makeMul(d, NUMBER_RULES.mul[d], rng);
+  // 峠・分配の鬼の、いちばん上の段の上（段13）の数の範囲。問題の d は いちばん上の段のまま（形・経験値・残す形が、今までと同じになる）
+  const MUL_DL_OVER = {
+    mul: { a: [301, 999], b: [301, 999] },   // 3けた×3けた の、大きい方
+    dl: { a: [52, 99], b: [21, 49] }         // ax+ab＝a(x+□) の、ab が4けた
+  };
+  // 面の行（ONI_RULES）から段を1つ引く（裏は lap の段）。返すのは [問題の d, 数の範囲の行]
+  function mulDlLevel(land, stage, rng, mode) {
+    const row = ONI_RULES[land][stage], level = pick(rng, modeOf(mode).lap ? row.lap : row.ds);
+    return level > MAX_D ? [MAX_D, MUL_DL_OVER[land]] : [level, NUMBER_RULES[land][level]];
+  }
+  const mulDlDs = land => stage => [...new Set(ONI_RULES[land][stage].ds.map(d => Math.min(d, MAX_D)))];   // 外へ見せる段（段13 は いちばん上の段に数える）
+  const genOniMul = (stage, rng, ctx, mode) => makeMul(...mulDlLevel('mul', stage, rng, mode), rng);
 
   function drawPairWithSum(rng, rule, sum) {
     const cs = candidates(rule.c);
@@ -574,12 +606,15 @@
   ];
   const numbersIn = prompt => prompt.match(/[0-9]+/g).map(Number);
   // 段2から上は、答えの数が式の中にそのまま書いてある問題を出さない（段1だけは、形を覚えるために写す）
-  function genDl(d, rng) {
+  // rule は数の範囲の行（NUMBER_RULES.dl の同じ段の行と同じ形）
+  function makeDl(d, rule, rng) {
     for (;;) {
-      const [prompt, answer, explain, hint] = DL_MAKERS[d](rng, NUMBER_RULES.dl[d]);
+      const [prompt, answer, explain, hint] = DL_MAKERS[d](rng, rule);
       if (d === 1 || !numbersIn(prompt).includes(answer)) return { land: 'dl', d, prompt, answer, explain, hint };
     }
   }
+  const genDl = (d, rng) => makeDl(d, NUMBER_RULES.dl[d], rng);
+  const genOniDl = (stage, rng, ctx, mode) => makeDl(...mulDlLevel('dl', stage, rng, mode), rng);
   // 答えを出す計算の重さ。かけ算・わり算は、けた数どうしの積（後ろの0は数えない）。たし算・ひき算は、1けたにつき 0.1（ひく時は1けた分たす）
   const plainDigits = n => String(n).replace(/0+$/, '').length;
   const times = (a, b) => plainDigits(a) * plainDigits(b);
@@ -755,9 +790,9 @@
   const ONI_HANDS = {
     pf: { make: genOniPf, ds: () => [MAX_D], hint: '小さい 素数から じゅんに たしかめよう' },   // hint は、どの数でも同じ文（数の種類が分からないように）
     // かけ算の峠（mul）
-    mul: null,
+    mul: { make: genOniMul, ds: mulDlDs('mul') },
     // 分配の塔（dl）
-    dl: null,
+    dl: { make: genOniDl, ds: mulDlDs('dl') },
     // ことわざの里（kj）
     kj: { make: genOniKj, ds: () => [MAX_D] }
   };
@@ -916,9 +951,9 @@
     oni: modeRow(null, openLands({
       pf: true,
       // かけ算の峠（mul）の鬼
-      mul: false,
+      mul: true,
       // 分配の塔（dl）の鬼
-      dl: false,
+      dl: true,
       // ことわざの里（kj）の鬼
       kj: true
     }), { lives: true, zukan: true }),
@@ -929,9 +964,9 @@
     lapOni: modeRow('oni', openLands({
       pf: true,
       // かけ算の峠（mul）の裏の鬼
-      mul: false,
+      mul: true,
       // 分配の塔（dl）の裏の鬼
-      dl: false,
+      dl: true,
       // ことわざの里（kj）の裏の鬼
       kj: true
     }), { lives: true }),
@@ -989,9 +1024,9 @@
   const LAP_ONI_BINDS = {
     pf: [null, ...Array(3).fill({ blind: true }), ...Array(5).fill({ blind: true, nolist: true })],
     // かけ算の峠（mul）
-    mul: null,
+    mul: [null, ...Array(8).fill({ nohint: true })],
     // 分配の塔（dl）
-    dl: null,
+    dl: [null, ...Array(8).fill({ nohint: true })],
     // ことわざの里（kj）
     kj: [null, ...Array(8).fill({ six: true })]
   };

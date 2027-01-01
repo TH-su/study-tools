@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { runChecks, SIZES, SHORT, TINY } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
-const STATE = require('../adventure-state.js'), CORE = require('../adventure-core.js'), SPEED = require('../adventure-speed.js');
+const STATE = require('../adventure-state.js'), CORE = require('../adventure-core.js'), SPEED = require('../adventure-speed.js'), OPEN_LANDS = require('./open-lands.js');
 const KOTOWAZA = new Function(fs.readFileSync(new URL('../kotowaza-data.js', import.meta.url), 'utf8') + ';return KOTOWAZA')();
 
 const SCENES = ['zukan', 'tower', 'settings', 'parent'];
@@ -642,6 +642,26 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     check('おうちの方へ: ハードの決まりの数', text.includes(`素因数の森が${ura.total}問中${ura.needFirst}問`) && text.includes(`ステージ${STATE.URA_OPEN_AT - 1}をクリアすると開きます`) && !/undefined|NaN|null/.test(text));
     await checkPage(p, 'おうちの方へ ハードの記録');
     await p.close();
+  }
+  /* 鬼ハード・裏（鬼ハード）の説明は、国ごとに分けて言う。森の決まり（割った後の数・「素数だ！」）が、ほかの国の話に読めない。遊べる国が森だけの時は、前の言い方に戻る */
+  {
+    const lines = async opts => {
+      const p = await start(record(), opts);
+      await go(p, 'parent');
+      const all = await p.page.locator('.adv-rules p').allTextContents();
+      check('おうちの方へ 国ごとの説明: 文に穴が無い・エラー0', !/undefined|NaN|null/.test(all.join('')) && p.log.errors.length === 0, p.log.errors);
+      await checkPage(p, 'おうちの方へ 国ごとの説明');
+      await p.close();
+      return all;
+    };
+    const names = lands => lands.map(land => CORE.LAND_NAMES[land]).join('・'), where = lands => (lands.length === CORE.LANDS.length ? '4つの国で遊べ' : `${names(lands)}だけで`);
+    const all = await lines(), at = all.findIndex(x => x.startsWith('「裏（鬼ハード）」は')), kami = all.find(x => x.startsWith('「神ハード」'));
+    check('おうちの方へ 裏（鬼ハード）: どの国でも同じ決まり（遊べる国・問題の数・いのち）を先に言う', all[at].startsWith(`「裏（鬼ハード）」は${where(OPEN_LANDS.lapOni)}、鬼ハードをもう1周する遊び方です。`) && all[at].includes('問題の数（5〜12問）と「いのち」（3・2・1こ）は、鬼ハードと同じです。') && !/素数|割った後/.test(all[at]), all[at]);
+    check('おうちの方へ 裏（鬼ハード）: 森の決まりは、森の話として言う', all[at + 1] === '素因数の森では、割った後の数を画面に出さないので、暗算して覚えておく必要があります（ステージ4からは、選んだ素数も見えません）。最後に残った素数は「素数だ！」で答えます。押すと、いのちが1つ減ります。', all[at + 1]);
+    check('おうちの方へ 裏（鬼ハード）: 峠・塔の決まり', all[at + 2] === 'かけ算の峠・分配の塔では、鬼ハードより大きい数の問題が出て、まちがえてもヒントが出ません。', all[at + 2]);
+    check('おうちの方へ: 鬼ハードを遊べる国が森だけでない時、「神ハードも」とは言わない', all.some(x => x.startsWith(`「鬼ハード」は${where(OPEN_LANDS.oni)}、`)) && kami.startsWith('「神ハード」は素因数の森だけで、'), kami);
+    const source = fs.readFileSync(new URL('../adventure-core.js', import.meta.url), 'utf8'), swap = { 'adventure-core.js': source.replace(/((?:oni: modeRow\(null|lapOni: modeRow\('oni'), )openLands\(\{[^}]*\}\)/g, "$1['pf']") }, only = await lines({ swap });
+    check('おうちの方へ: 遊べる国が森だけなら「神ハードも」・裏（鬼ハード）は森の分だけ', swap['adventure-core.js'] !== source && only.some(x => x.startsWith('「神ハード」も素因数の森だけで、')) && only.some(x => x.startsWith('「裏（鬼ハード）」は素因数の森だけで、')) && !only.some(x => x.includes('鬼ハードより大きい数の問題')), only.filter(x => x.includes('神ハード')));
   }
   /* おてつきの罰の数は、強さごとに対戦の部品から読む */
   {

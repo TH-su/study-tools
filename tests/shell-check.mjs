@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { runChecks, openPicker, switchTier, tierState, SIZES, SHORT, TINY, TIER_PARTS } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
-const CORE = require('../adventure-core.js'), STATE = require('../adventure-state.js');
+const CORE = require('../adventure-core.js'), STATE = require('../adventure-state.js'), OPEN_LANDS = require('./open-lands.js');
 const SCENES = ['home-new', 'home-rich', 'map', 'onboard', 'levelup', 'evolve', 'save-error', 'corrupt', 'assist', 'detour', 'milestone', 'perk'];
 const OTHER_APPS = { pf_history: '[1,2]', mul_best: '9', dl_x: '{"a":1}', kj_seen: 'はい' };
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
@@ -1105,6 +1105,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     });
     return JSON.stringify(s);
   };
+  const upTo = (mode, land, top) => Array.from({ length: top }, (_, i) => [mode, land, i + 1]);
   const URA = [['stage', 'pf', 1], ['stage', 'pf', 2]], ONI = [...URA, ['ura', 'pf', 1], ['ura', 'pf', 2]];
   const tierOf = p => p.page.evaluate(() => document.querySelector('.adv-view').dataset.tier || 'stage');
   const openMap = (p, land) => p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
@@ -1306,6 +1307,125 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     check('あたらしい: 開いたら、どこからも消える', !seen.mark && !seen.other.fresh && !seen.list.some(x => x.fresh), seen);
     await p.close();
   }
+  // 「あたらしい」は国ごと。鍵 advcfg_new_lands は {遊び方: [見た国…]}。前の版の鍵（遊び方ごとの 'seen'）は、はじめの1回だけ国ごとに読み替える
+  {
+    const NEW = 'advcfg_new_lands', ALL_SEEN = { advcfg_lapplain_new: 'seen', advcfg_laponi_new: 'seen' };
+    const boss = (land, oni = 0) => [...['stage', 'ura'].flatMap(mode => Array.from({ length: 8 }, (_, i) => [mode, land, i + 1])), ...Array.from({ length: oni }, (_, i) => ['oni', land, i + 1])];
+    const start = (list, storage) => open('', { storage: { adv_state_v1: hardRecord(...list), ...storage }, reduced: true });
+    const at = async (p, land) => { await openMap(p, land); return tierState(p.page); };
+    const marks = seen => [...(seen.mark ? ['ボタン'] : []), ...(seen.other.fresh ? [seen.other.name] : []), ...seen.list.filter(x => x.fresh).map(x => x.mode)].join();
+    const kept = p => p.page.evaluate(k => localStorage.getItem(k), NEW);
+    const finish = async (name, p) => { check(`あたらしい ${name}: エラー0`, p.log.errors.length === 0, p.log.errors); await p.close(); };
+    {   // ほかの国を見た後でも、まだ見ていない国では出る。見た国には出ない
+      const p = await start([...boss('pf'), ...boss('kj')], { advcfg_lapplain_new: 'seen', [NEW]: '{"lapPlain":["pf"]}' });
+      const pf = await at(p, 'pf'), kj = await at(p, 'kj');
+      check('あたらしい 国ごと: 見た国は0・まだの国は「うら」に出る', !pf.other.fresh && kj.other.fresh, [marks(pf), marks(kj)]);
+      await switchTier(p.page, 'lapPlain');
+      const opened = await tierState(p.page), back = await at(p, 'pf');
+      check('あたらしい 国ごと: 開くと消え、前に見た国は0のまま', !opened.mark && !opened.list.some(x => x.fresh) && !back.list.some(x => x.mode === 'lapPlain' && x.fresh), [marks(opened), marks(back)]);
+      await reload(p);
+      const again = await at(p, 'kj');
+      check('あたらしい 国ごと: 読み直しても出ない', !again.mark && !again.list.some(x => x.fresh), marks(again));
+      await finish('国ごと', p);
+    }
+    {   // 裏のまま「ほかの国」で移っても、着いた地図で消える
+      const p = await start([...boss('pf'), ...boss('kj')], { advcfg_tier: 'lapPlain' });
+      await openMap(p, 'pf');
+      await p.page.getByRole('button', { name: 'ことわざの里へ' }).click();
+      const seen = await tierState(p.page);
+      check('あたらしい ほかの国へ移る: 着いた時点で「あそびかた」に印が無い', seen.now === 'lapPlain' && !seen.mark && !seen.list.some(x => x.fresh), marks(seen));
+      check('あたらしい ほかの国へ移る: 両方の国を見た事になる', JSON.parse(await kept(p)).lapPlain.join() === 'pf,kj', await kept(p));
+      await finish('ほかの国へ移る', p);
+    }
+    {   // 前の版の鍵だけがある端末: いま開いている国には、もう1度出さない。読み直しても同じ。その後に開いた国では出る
+      const p = await start([...boss('pf', 1), ...boss('mul')], ALL_SEEN), backs = async () => { const out = []; for (const land of ['pf', 'mul']) out.push(land, (await at(p, land)).other.fresh); await switchTier(p.page, 'lap2'); const mul = await tierState(p.page); return [...out, mul.list.filter(x => ['lapPlain', 'lapOni'].includes(x.mode) && x.fresh).length].join(); };
+      check('あたらしい 前の版の鍵: 開いている国には出ない', await backs() === 'pf,false,mul,false,0');
+      await reload(p);
+      await openMap(p, 'mul'); await switchTier(p.page, 'stage');
+      check('あたらしい 前の版の鍵: 読み直しても出ない', await backs() === 'pf,false,mul,false,0');
+      await switchTier(p.page, 'stage');
+      await p.page.evaluate(list => list.forEach(([mode, land, stage], i) => window.ADV_APP.commit({ type: 'runEnd', eid: 'late:' + i, mode, land, stage, cleared: true, stars: 2, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 1000 })), boss('dl'));
+      await reload(p);
+      const dl = await at(p, 'dl');
+      check('あたらしい 前の版の鍵: 読み替えて読み直した後に開いた国では、出る', dl.other.fresh, marks(dl));
+      await finish('前の版の鍵', p);
+    }
+    {   // 前の版の鍵だけがある端末で、開いている物を もう全部遊んでいる子: 読み替えは最初の地図で済み、その後に開いた国では出る
+      const p = await start([...boss('pf'), ['lapPlain', 'pf', 1], ...upTo('stage', 'kj', 8), ...upTo('ura', 'kj', 7)], { advcfg_lapplain_new: 'seen' });
+      await openMap(p, 'pf');
+      check('あたらしい 前の版の鍵・遊んだ後: 最初の地図で、開いている国だけを読み替える', await kept(p) === '{"lapPlain":["pf"]}', await kept(p));
+      await p.page.evaluate(() => window.ADV_APP.commit({ type: 'runEnd', eid: 'late:boss', mode: 'ura', land: 'kj', stage: 8, cleared: true, stars: 2, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 1000 }));
+      await reload(p);
+      const kj = await at(p, 'kj');
+      check('あたらしい 前の版の鍵・遊んだ後: その後に開いた国では、出る', kj.other.fresh, marks(kj));
+      await finish('前の版の鍵・遊んだ後', p);
+    }
+    {   // 鬼ハードの印は、印を足す前から遊べた森では出ない。森の裏（鬼ハード）の印は、今までどおり
+      const p = await start([...boss('pf', 0)], { advcfg_lapplain_new: 'seen' }), before = await at(p, 'pf');
+      check('あたらしい 森の鬼ハード: まだ遊んでいなくても出ない', marks(before) === '' && before.list.some(x => x.mode === 'oni' && !x.locked), marks(before));
+      await finish('森の鬼ハード', p);
+      const q = await start([...boss('pf', 1)], { advcfg_lapplain_new: 'seen' }), after = await at(q, 'pf');
+      check('あたらしい 森の裏（鬼ハード）: 開いたら「うら」に出る', marks(after) === 'うら', marks(after));
+      await finish('森の裏（鬼ハード）', q);
+    }
+    const rest = OPEN_LANDS.oni.filter(land => land !== 'pf');
+    {   // 森のほかの国の鬼ハード: 配った時に もう開いている子にも、国ごとに1回出る。地図を開くと消え、読み直しても出ない
+      const p = await start(rest.flatMap(land => [...upTo('stage', land, 2), ...upTo('ura', land, 2)]), {});
+      for (const land of rest) {
+        await openMap(p, land); await switchTier(p.page, 'stage');
+        const seen = await at(p, land);
+        check(`あたらしい 鬼ハード ${land}: 「あそびかた」のボタンと、窓の行に出る`, marks(seen) === 'ボタン,oni', marks(seen));
+        await switchTier(p.page, 'oni');
+        const opened = await tierState(p.page);
+        await reload(p);
+        const again = await at(p, land);
+        await switchTier(p.page, 'stage');
+        const front = await tierState(p.page);
+        check(`あたらしい 鬼ハード ${land}: 開くと消え、読み直しても出ない`, [opened, again, front].map(marks).join('') === '' && opened.now === 'oni' && again.now === 'oni', [opened, again, front].map(marks));
+      }
+      await finish('鬼ハード', p);
+    }
+    for (const land of OPEN_LANDS.lapOni.filter(l => l !== 'pf')) {   // 森の裏（鬼ハード）を見た子に、別の国の分が出る
+      const list = [...boss('pf', 1), ...boss(land, 1)], p = await start(list, { ...ALL_SEEN, [NEW]: JSON.stringify({ lapPlain: CORE.LANDS, lapOni: ['pf'] }) });
+      const pf = await at(p, 'pf'), mine = await at(p, land);
+      await switchTier(p.page, 'lapOni');
+      const opened = await tierState(p.page), back = await at(p, 'pf');
+      check(`あたらしい 裏（鬼ハード） ${land}: 森で見た子にも、この国では出て、開くと消える。森は0のまま`, [pf, mine, opened, back].map(marks).join('/') === '/うら//', [pf, mine, opened, back].map(marks));
+      await finish(`裏（鬼ハード） ${land}`, p);
+      const q = await start(list, { advcfg_lapplain_new: 'seen', advcfg_tier: 'lapOni' });
+      await openMap(q, 'pf');
+      await q.page.getByRole('button', { name: `${CORE.LAND_NAMES[land]}へ` }).click();
+      const moved = await tierState(q.page);
+      check(`あたらしい 裏（鬼ハード） ${land}: 「ほかの国」で移って着いた時点で、印が無い`, moved.now === 'lapOni' && marks(moved) === '', marks(moved));
+      await finish(`裏（鬼ハード） ${land} へ移る`, q);
+      // 前の版の鍵だけがある端末では、もう開いている 裏（ふつう）・裏（鬼ハード）に、もう1度出さない
+      const r = await start(list, ALL_SEEN), seen = [];
+      for (const again of [false, true]) { if (again) await reload(r); for (const l of ['pf', land]) seen.push(marks(await at(r, l))); }
+      check(`あたらしい 前の版の鍵 ${land}: 裏（ふつう）・裏（鬼ハード）に もう1度出ない。読み直しても同じ`, seen.join('') === '', seen);
+      await finish(`前の版の鍵 ${land}`, r);
+    }
+    for (const bad of ['{', '3', '"seen"', 'null', '[]', '{"lapPlain":"pf","lapOni":{"pf":1}}', '{"lapPlain":["x","constructor"]}']) {
+      const p = await start(boss('pf'), { [NEW]: bad }), seen = await at(p, 'pf');
+      check(`あたらしい こわれた値 ${bad}: 地図が開き、まだ見ていない印が出る`, seen.other.fresh, marks(seen));
+      await finish(`こわれた値 ${bad}`, p);
+    }
+    {   // 端末に書けない時も、開いている間は2度出ない。最初からにすると、国ごとの鍵も消える
+      const p = await start(boss('pf'), {});
+      await p.page.evaluate(() => { const set = Storage.prototype.setItem; window.canWrite = () => { Storage.prototype.setItem = set; }; Storage.prototype.setItem = () => { throw new Error('いっぱい'); }; });
+      await openMap(p, 'pf');
+      await switchTier(p.page, 'lapPlain'); await switchTier(p.page, 'stage');
+      const seen = await tierState(p.page);
+      check('あたらしい 書けない端末: 開いている間は2度出ない', !seen.other.fresh && await kept(p) === null, marks(seen));
+      await p.page.evaluate(() => window.canWrite());
+      await switchTier(p.page, 'lap2'); await openMap(p, 'pf'); await switchTier(p.page, 'lapPlain');
+      await reload(p);
+      await openMap(p, 'pf'); await switchTier(p.page, 'lapPlain');
+      check('あたらしい 最初から: 消す前は、見た国が端末にある', JSON.parse(await kept(p)).lapPlain.join() === 'pf', await kept(p));
+      await p.page.evaluate(() => window.ADV_APP.startOver());
+      check('あたらしい 最初から: 国ごとの鍵も消え、印がまた出る', await kept(p) === null && (await at(p, 'pf')).other.fresh, await kept(p));
+      await finish('書けない端末・最初から', p);
+    }
+  }
   // 見本では、切り替えても端末に書かない・読まない
   {
     // 始めの値（鬼）と ちがう遊び方で終える。書いてしまうと、値が変わって分かる
@@ -1373,7 +1493,6 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   }
   // 低い画面: 次に押すマスが送らずに見えて、「いまここ」が切り替えのボタンに重ならず、国のひとこと（裏のしばり・ちからだめしの説明）も出ている
   // 320×454 のボスの面のうち、説明が2行になる物（ちからだめし・森の裏）だけは、前の版でも画面に入らない高さなので、マスを見ない
-  const upTo = (mode, land, top) => Array.from({ length: top }, (_, i) => [mode, land, i + 1]);
   const LOW = [TINY, { width: 320, height: 501 }, { width: 320, height: 529 }, { width: 320, height: 547 }, { width: 360, height: 500 }, { width: 390, height: 500 }];
   for (const size of LOW) for (const [land, mode, trial] of [['pf', 'stage'], ['mul', 'stage'], ['dl', 'stage'], ['kj', 'stage'], ['pf', 'stage', true], ['pf', 'ura'], ['pf', 'kami'], ['pf', 'lap2'], ['pf', 'lapPlain']]) for (const next of [7, 8]) {
     const list = mode === 'stage' ? upTo('stage', land, next - 1) : [...upTo('stage', 'pf', 8), ...upTo('ura', 'pf', mode === 'ura' ? next - 1 : 8), ['oni', 'pf', 1], ['oni', 'pf', 2], ...(['kami', 'lap2', 'lapPlain'].includes(mode) ? upTo(mode, 'pf', next - 1) : [])];
@@ -1420,9 +1539,48 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
       check(`${at}: 切れた大きさ0`, lost.length === 0, lost);
     }
   }
+  // 裏（鬼ハード）の鍵の1行は、細い画面では出さない（2行になり、地図が下がって次のマスが切れる）。1行がある記録（鬼ハード0面）と無い記録（1面）で、次のマスの下のはしが同じ。森は、神ハードの鍵の文が先に出るので、どちらの記録でも1行は同じ
+  {
+    const SCREENS = [320, 337, 360, 375, 390, 430, 431, 500, 559].flatMap(width => [454, 568, 640, 800].map(height => [width, height])), follow = 'ステージ1を クリアすると 裏（鬼ハード）が ひらくよ';
+    const seen = Object.fromEntries(Object.keys(OPEN_LANDS).map(mode => [mode, CORE.LANDS])), marked = JSON.stringify(seen);   // 印の有無で高さが変わらないように、どちらの記録でも「見た」にする
+    const visit = async (land, next, oni, width) => {
+      const p = await open('', { width, height: 800, storage: { adv_state_v1: hardRecord(...upTo('stage', land, 8), ...upTo('ura', land, 8), ...upTo('oni', land, oni), ...upTo('lap2', land, next - 1)), advcfg_tier: 'lap2', advcfg_new_lands: marked }, reduced: true });
+      await openMap(p, land);
+      return p;
+    };
+    for (const land of OPEN_LANDS.lapOni) {
+      const own = !OPEN_LANDS.kami.includes(land);   // 神ハードの無い国では、裏（鬼ハード）が 閉じている最初の1つ
+      for (const next of [1, 4, 7, 8]) {
+        const bottoms = [];
+        for (const oni of [0, 1]) {   // 窓どうしで保存を分け合うので、1つずつ開く
+          const p = await visit(land, next, oni, 320), out = [];
+          for (const [width, height] of SCREENS) { await p.page.setViewportSize({ width, height }); out.push(await p.page.evaluate(() => { scrollTo(0, 0); return document.querySelector('[data-next]').getBoundingClientRect().bottom; })); }
+          await p.close();
+          bottoms.push(out);
+        }
+        const [with1, without] = bottoms;
+        const moved = SCREENS.map(([w, h], i) => [`${w}×${h}`, Math.round(with1[i]), Math.round(without[i])]).filter((x, i) => Math.abs(with1[i] - without[i]) > 1);
+        check(`鍵の1行と次のマス ${land} ${next}面: 1行がある記録でも、マスが下がらない`, moved.length === 0, moved);
+      }
+      if (!own) continue;
+      for (const width of [560, 820]) {
+        const p = await visit(land, 4, 0, width), line = await p.page.locator('.adv-tiers-lock').evaluate(e => ({ shown: e.checkVisibility(), text: e.textContent, lines: e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight) }));
+        check(`鍵の1行 ${land} 幅${width}: 出ていて、1行に収まる`, line.shown && line.text.includes(follow) && line.lines < 2, line);
+        await p.close();
+      }
+      const p = await visit(land, 4, 0, 390), sheet = await tierState(p.page), row = sheet.list.find(x => x.mode === 'lapOni');
+      check(`鍵の1行 ${land} 幅390: 地図には出ず、窓の行に開く条件が出る`, !await p.page.locator('.adv-tiers-lock').isVisible() && row.locked && row.lock.includes(follow), row);
+      await p.close();
+      // ハードのボスがまだの時の1行は、細い画面でも今までどおり出る
+      const early = await open('', { width: 390, height: 800, storage: { adv_state_v1: hardRecord(...upTo('stage', land, 8), ...upTo('ura', land, 2), ...upTo('lap2', land, 1)) }, reduced: true });
+      await openMap(early, land);
+      check(`鍵の1行 ${land} 幅390: ハードのボスの前の1行は出る`, await early.page.locator('.adv-tiers-lock').isVisible());
+      await early.close();
+    }
+  }
   // 1だんに並ぶ いちばん細い幅で、いちばん長い名前と、鍵つきの「うら」。名前・矢印・札がボタンの中で重ならない。「あたらしい」は札にも鍵の1行の字にも重ならない
-  for (const width of [320, 328, 329, 338, 359, 360, 374, 375, 390]) for (const [mode, kami] of [['zkami', 2], ['stage', 0]]) {   // どちらも「あたらしい」が付く記録（絶対神を まだ1回も見ていない・神を まだ見ていない）
-    const at = `切り替えの中 幅${width} ${mode}`, list = [...upTo('stage', 'pf', 8), ...upTo('ura', 'pf', 7), ['oni', 'pf', 1], ['oni', 'pf', 2], ...upTo('kami', 'pf', kami)];
+  for (const width of [320, 328, 329, 338, 359, 360, 374, 375, 390]) for (const [mode, top] of [['zkami', 1], ['stage', 0]]) {   // どちらも「あたらしい」が付く記録（神を まだ見ていない。今 見ている遊び方の印は、地図を開くと消えるので、絶対神は その記録だけがある形で開く）
+    const at = `切り替えの中 幅${width} ${mode}`, list = [...upTo('stage', 'pf', 8), ...upTo('ura', 'pf', 7), ['oni', 'pf', 1], ['oni', 'pf', 2], ...upTo('zkami', 'pf', top)];
     const p = await open('', { width, height: 700, storage: { adv_state_v1: hardRecord(...list), advcfg_tier: mode }, reduced: true });
     await openMap(p, 'pf');
     const seen = await p.page.evaluate(() => {
@@ -1492,7 +1650,7 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
       }
       return { out, big };
     }).then(r => { check('ハードの知らせ: 大きい札は、鬼ハードと 対戦の神・絶対神', r.big.join() === '0,0,1,0,0,1,1', r.big); return r.out; });
-    const want = ['分配の塔の ハードが ひらいたよ', 'ハード ボスが ひらいたよ', '鬼ハード', '鬼ハード ステージ3が ひらいたよ', '「鬼」が ひらいたよ', '「神」」が ひらいたよ', '「絶対神」」が ひらいたよ'];
+    const want = ['分配の塔の ハードが ひらいたよ', 'ハード ボスが ひらいたよ', '素因数の森の 鬼ハード', '鬼ハード ステージ3が ひらいたよ', '「鬼」が ひらいたよ', '「神」」が ひらいたよ', '「絶対神」」が ひらいたよ'];
     check('ハードの知らせ: 7つとも出る', want.every((w, i) => said[i].includes(w)) && !/undefined/.test(said.join()), said);
     check('ハードの知らせ: エラー0', p.log.errors.length === 0, p.log.errors);
     await p.close();
