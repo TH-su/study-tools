@@ -580,6 +580,12 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
       if (await p.page.locator('dialog').count()) await closeBook(p);
       const ask = (await p.page.locator('.adv-kami-ask').textContent()).replace(/\s/g, '');
       check(`${head} ${form}: 問いと助けの行`, [...q.prompt, q.help || ''].every(t => ask.includes(t.replace(/\s/g, ''))), ask);
+      if (q.kind === 'fermat') {
+        await press(p, 'あそびかた');
+        const lines = (await p.page.locator('dialog .adv-book-lines li').allTextContents()).join('|').replace(/\s/g, '');
+        check(`${head} ${form}: 「？」の書の「つぎの 平方数」の行は、近い平方数で当たらない事もある 峠の8面だけ`, lines.includes('(a＋b)×(a−b)') && lines.includes('もういちどためす') === (land === 'mul' && stage === 8), lines);
+        await closeBook(p);
+      }
       await solve(p);
       await press(p, 'かいせつ');
       const rows = await p.page.locator('.adv-play-solution li').allTextContents();

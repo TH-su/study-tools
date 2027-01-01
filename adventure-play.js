@@ -324,8 +324,8 @@
     h('ul', {}, howLines(q).concat(chance, goal || []).map(t => h('li', {}, rt(t)))));
 
   // 神ハードの「？」は、その問題の ひでんの書と、手の説明
-  function kamiHow(q, chance, goal) {
-    const page = K.kamiBook(q.kind, q.form === 'cube', false, q.land);
+  function kamiHow(q, chance, goal, name, stage, mode) {
+    const near = K.kamiNear(q.kind, stage, C.makeName(mode), q.land), page = K.kamiBook(q.kind, q.form === 'cube', near, q.land);
     return { title: rt(page.title), body: A.bookPage(page, [K.KAMI_HOW, chance, goal]) };
   }
   // 解いている間は書を読めない段（絶対神ハード）では、書の行だけを抜いた窓
@@ -431,7 +431,7 @@
       if (ui.q.once) return A.bindLines({ once: true }, maxShown === 0)[0];
       return `チャンスは ${C.MISS_LIMIT[ui.q.land]}回。 ${ui.q.nohint || ui.q.blind ? 'まちがえても ヒントは 出ないよ' : 'まちがえると ヒントが 出るよ'}`;
     };
-    const howTo = () => A.ask({ ...(ui.q.nobook ? makeHow : kindOf(ui.q) === 'kami' ? kamiHow : landHow)(ui.q, chance(), goal(), A.tiers[mode]), ok: 'わかった', cancel: null }).then(holdAgain);
+    const howTo = () => A.ask({ ...(ui.q.nobook ? makeHow : kindOf(ui.q) === 'kami' ? kamiHow : landHow)(ui.q, chance(), goal(), A.tiers[mode], params.stage, mode), ok: 'わかった', cancel: null }).then(holdAgain);
     // 「つぎへ」「はじめる」や登場の絵の二度押しが、次に出た問題の1手目に入らないよう、少しの間 答えの手を捨てる（いのち1つの鬼ハードでは、その1手で終わってしまう）
     // data-hold は受け取らない物: 'all' 答えのボタンの全部 ／ 'send' 数を打つ国の「こたえる」・神ハードの「できた！」だけ。data-dropped は、手を捨てた後（CSS が薄く見せる）
     let holdNo = 0;

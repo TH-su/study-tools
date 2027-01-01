@@ -37,7 +37,8 @@
 // kamiAnswer(q, built?) → 文字          答えの行。答えが1つでない物は、built が正解ならそれ、でなければ例の1つ。結果の1問（run.results）は built（小さい順）を持つ
 // kamiSolution(q) → [行…]               解き方の行（q.explain）
 // kamiKey(q) → 文字列                   同じ問題かどうかの印（core の questionKey も、これを返す）
-// kamiBook(kind, cube?, near?, land?) → { kind, title, lines:[行…], examples:[問題の印…] }   ひでんの書の1枚。examples は、行に載せた例の印（出題しない問題）。cube が true なら、立方数の行も入れる。near が true なら、1回目の平方数で当たらない時の行も入れる（表の fermat に near がある間）。問題からは kamiBook(q.kind, q.form === 'cube')
+// kamiBook(kind, cube?, near?, land?) → { kind, title, lines:[行…], examples:[問題の印…] }   ひでんの書の1枚。examples は、行に載せた例の印（出題しない問題）。cube が true なら、立方数の行も入れる。near が true なら、1回目の平方数で当たらない時の行も入れる（表の fermat に near がある間）。問題からは kamiBook(q.kind, q.form === 'cube', kamiNear(…), q.land)
+// kamiNear(kind, stage, tier?, land?) → 真偽   その面の その種類の頁に、near の行が要るか（面の表から決める）。始める前の窓（kamiPages）と、解いている間の「？」の両方が、これで決める
 // KAMI_MAX_CARDS ／ KAMI_MAX_VALUE      札の数とかけ算の値の上限 ／ KAMI_HOW 手の説明の1行
 (function (root) {
   'use strict';
@@ -626,15 +627,19 @@
     const book = bookOf(kind, land);
     return book ? { kind, title: book.title, lines: book.lines.concat((cube && book.cube) || [], (near && book.near) || []), examples: examplesOf(kind, land) } : null;
   }
+  const formsOf = (tier, stage, land) => (ruleOf(tier, stage, land) || { forms: {} }).forms;
+  // 二乗の差が、いちばん近い平方数では当たらない事もある間か
+  function kamiNear(kind, stage, tier = 'kami', land = 'pf') {
+    return Object.values(own(formsOf(tier, stage, land), kind) || {}).some(range => Boolean(range.near));
+  }
   function kamiPages(stage, tier = 'kami', land = 'pf') {
-    const { forms } = ruleOf(tier, stage, land) || { forms: {} };
-    // cube 立方数も出る間か ／ near 二乗の差が、いちばん近い平方数では当たらない事もある間か
-    return Object.keys(forms).map(kind => kamiBook(kind, Boolean(forms[kind].cube), Object.values(forms[kind]).some(range => range.near), land));
+    const forms = formsOf(tier, stage, land);
+    return Object.keys(forms).map(kind => kamiBook(kind, Boolean(forms[kind].cube), kamiNear(kind, stage, tier, land), land));   // cube は、立方数も出る間か
   }
 
   const api = {
     KAMI_RULES, MAKE_RULES, LAND_RULES, KAMI_MAX_CARDS, KAMI_MAX_VALUE, KAMI_HOW, KAMI_KINDS: Object.keys(KINDS),
-    kamiStage, kamiQuestion, kamiStart, kamiAct, kamiCan, kamiCheck, kamiShown, kamiShownLine, kamiSign, kamiValue, kamiLine, kamiAnswer, kamiSolution, kamiKey, kamiBook, kamiPages
+    kamiStage, kamiQuestion, kamiStart, kamiAct, kamiCan, kamiCheck, kamiShown, kamiShownLine, kamiSign, kamiValue, kamiLine, kamiAnswer, kamiSolution, kamiKey, kamiBook, kamiNear, kamiPages
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_KAMI = api;

@@ -109,6 +109,31 @@ test('書: その面に出る種類の頁が、その国の言い方で出る。
   assert.notEqual(KAMI.kamiBook('gcd', false, false, 'dl').title, KAMI.kamiBook('gcd').title, '森の頁は森の言い方のまま');
 });
 
+// 解いている間の「？」が出す頁。画面の kamiHow（adventure-play.js）を切り出して動かす（式を写すと、画面だけが変わった時に気づけない）
+const HELP = new Function('K', 'C', 'A', 'rt', `${(fs.readFileSync(path.join(__dirname, '..', 'adventure-play.js'), 'utf8').match(/function kamiHow\([\s\S]*?\n  \}/) || ['throw new Error("adventure-play.js の kamiHow の書き方が変わった")'])[0]} return kamiHow;`)(KAMI, CORE, { bookPage: page => page }, t => t);
+const helpOf = (q, stage, mode) => { const { title, body } = HELP(q, 'チャンス', 'めあて', '名前', stage, mode); assert.equal(title, body.title); return body; };
+const BOOK_TIERS = TIERS.filter(tier => !CORE.stageRule({ mode: tier, land: 'pf', stage: 1 }).binds), CUBE_LINE = '3回 かけた数は、どの素数も 3の倍数こ', NEAR_LINE = 'ひいた 答えが 平方数に ならない時は、つぎの 数の 平方数で もういちど ためす';
+test('「？」の書: 遊べる国の、神の全部の面・出る種類と形の全部で、始める前の窓の同じ種類の頁と同じ行（裏の名前で呼んでも同じ）', async () => {
+  const { supply } = await import('./zkami-rates.mjs'), near = [];
+  assert.deepEqual(BOOK_TIERS, ['kami'], '解いている間に書を読める段（絶対神は、書の行を出さない）');
+  for (const tier of BOOK_TIERS) for (const land of CORE.MODE_TABLE[tier].lands) for (const stage of STAGES) for (const { kind, form, all: [q] } of supply(tier, stage, land)) {
+    const at = `${land} ${tier} ${stage}面 ${kind} ${form}`, page = KAMI.kamiPages(stage, tier, land).find(p => p.kind === kind), help = helpOf(q, stage, tier);
+    // ただ1つの例外: 森の神7面は、平方数と立方数の両方が出る。窓は立方数の行を出し、「？」は立方数の問題の時だけ出す（公開中からの動き。森の見え方は変えない）
+    const only = at === 'pf kami 7面 square square' ? [CUBE_LINE] : [];
+    assert.deepEqual([help.title, [...help.lines, ...only]], [page.title, page.lines], at);
+    assert.deepEqual(helpOf(q, stage, 'lapKami'), help, `${at} 裏`);
+    if (help.lines.includes(NEAR_LINE)) near.push(at);
+  }
+  assert.deepEqual(near, ['mul kami 8面 fermat plain'], 'つぎの平方数の行が出る所');
+});
+test('「？」の書: 森の神の全部の面で、行は前の版（7c03de9）の画面が出していた物と同じ', { skip }, async () => {
+  const { supply } = await import('./zkami-rates.mjs'), old = before('kami');
+  for (const stage of STAGES) for (const { kind, form, all: [q] } of supply('kami', stage)) {
+    const was = old.kamiBook(kind, form === 'cube'), help = helpOf(q, stage, 'kami');   // 前の版の画面が していた決め方
+    assert.deepEqual([help.title, help.lines], [was.title, was.lines], `${stage}面 ${kind} ${form}`);
+  }
+});
+
 /* ---------- 神が開いた知らせ ---------- */
 // 画面の2つの表（adventure-app.js の MAKE_ABOUT と UNLOCKS）を、ファイルから切り出して動かす。文は手で書いた物
 test('知らせ: 神ハードが開いた時の文は、その国の言い方。「つくる」問題で遊べる国の全部に言い方の行があり、行の無い国でも undefined や空の文にならない', () => {
