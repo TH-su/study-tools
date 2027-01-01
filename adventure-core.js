@@ -12,9 +12,9 @@
 //   genQuestion(land, d, rng, ctx) → q        どの国も hint（先に出すヒント）を持つ
 //     pf      { land, d, n, keys, factors, isPrimeCreature, shadow, hint }
 //     mul・dl { land, d, prompt（□ がちょうど1つ）, answer, explain:[行…], hint }
-//     kj      { land, d, form:'m2t'|'t2m'|'blank'|'sim'|'opp', prompt, choices:[4つ], answerIndex, t, explain:{t,y,m,e}, hint }
+//     kj      { land, d, form:'m2t'|'t2m'|'blank'|'sim'|'opp', prompt, choices:[4つ。里の裏（鬼ハード）は6つ], answerIndex, t, explain:{t,y,m,e}, hint }
 //             t は問いの見出し（カードに数える物）、explain は正解の見出しの説明（sim・opp だけ t と違う）
-//   genOniQuestion(stage, rng, ctx, land) → q  鬼ハードの問題（stage は 1〜8。land は省くと 'pf'。決まりの表に無い国・面は投げる）。森の物は、形は pf と同じで d は 12。キーは 47 までの15個のまま、どの数もキーと「素数だ！」で解ける
+//   genOniQuestion(stage, rng, ctx, land) → q  鬼ハードの問題（stage は 1〜8。land は省くと 'pf'。決まりの表に無い国・面は投げる）。里の物は、形は kj と同じで d は 12・nohint:true（まちがえてもヒントを出さない）。森の物は、形は pf と同じで d は 12。キーは 47 までの15個のまま、どの数もキーと「素数だ！」で解ける
 //             印が2つ付く: hints:false（下）と quiet:true（鬼の問題。pfAct が、割れる素数を教えず、連打を数えない）。hint はどの数でも同じ文
 //   q.hints が false の物は、目の数などで答えが分からない描き方にする（ADV_ART.creature の hints:false へそのまま渡す）。ハードの森（そこからリベンジに入った物も）と鬼だけに付き、ほかには項目が無い
 //   questionKey(q) → 文字列                   同じ問題かどうかの印
@@ -78,9 +78,9 @@
 //       blind 割った後の数を見せない（同じ素数を2回以上使う数だけを出す。genRepeat） ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
 //       once の面（7・8面）は、しばりの表に書いた数まで落としてよく、こえたら その場で終わる（needFirst は 問題数 − その数）。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
 //     裏（ふつう）（mode 'lapPlain'。4つの国）: ふつうの決まりに、表 LAP_RULES.stage を重ねた物。しばり・問題数は裏（ハード）と同じで、落としてよい数と 見てよい解き方が 1問ずつ多い。森の段は ふつうと同じ（数の幅は、どの面も裏の表 PLAIN_WIDTH）、ほかの国は ふつうの2つ上の面の段（PLAIN_DS_REST）。やさしくする事・ヒントは無い
-//     裏（鬼ハード）（mode 'lapOni'・遊べる国は MODE_TABLE の lands）: 鬼の決まり（問題の数・いのち・★・おまけ・ヒントの文）はそのままで、国ごとの しばり（表 LAP_ONI_BINDS）を重ねた物。森は 1〜3面が blind、4面からは nolist も。たくさん掛けた数は、同じ素数を2回以上使う数だけ。峠・分配は nohint で、鬼より上の段（ONI_RULES の lap）の問題が出る。リベンジにも図鑑にも残さない
+//     裏（鬼ハード）（mode 'lapOni'・遊べる国は MODE_TABLE の lands）: 鬼の決まり（問題の数・いのち・★・おまけ・ヒントの文）はそのままで、国ごとの しばり（表 LAP_ONI_BINDS）を重ねた物。森は 1〜3面が blind、4面からは nolist も。たくさん掛けた数は、同じ素数を2回以上使う数だけ。峠・分配は nohint で、鬼より上の段（ONI_RULES の lap）の問題が出る。里は six（選ぶ数が6つ。ほかの しばりと同じく、問題 q の印にもなる）で、意味の文を選ぶ型（t2m）は出ない。リベンジにも図鑑・札にも残さない
 //   stageRule({ mode:'stage'|'ura'|'oni'|'kami'|'zkami'|'lap2'|'lapPlain'|'lapOni', land, stage, level }) → { total, needFirst, maxShown, ds:[出す段…], boss, shields, lives } か null（無いステージ）　始める前に画面へ出す数。しばりのある面だけ binds（{blind:true, …}）も持つ
-//   longestRun(only) → 1回で答える問題の、いちばん多い数（全部の遊び方の中で。今は 裏の里の12問。only(mode) で遊び方をしぼれる） ／ lapWidth(元の遊び方, stage, d) → 裏の森の数の幅 {cap 上限, count:[少, 多] 素数の個数, wide 裏だけの幅か}（使う素数は段 d の物。lap2Width(stage, d) は元がハードの分） ／ lap2Line(land, stage, ハードの決まり＋once) → 裏のクリアの線（試験も使う）
+//   longestRun(only) → 1回で答える問題の、いちばん多い数（全部の遊び方の中で。今は 裏（ハード）の里と、里の鬼・その裏の12問。only(mode) で遊び方をしぼれる） ／ lapWidth(元の遊び方, stage, d) → 裏の森の数の幅 {cap 上限, count:[少, 多] 素数の個数, wide 裏だけの幅か}（使う素数は段 d の物。lap2Width(stage, d) は元がハードの分） ／ lap2Line(land, stage, ハードの決まり＋once) → 裏のクリアの線（試験も使う）
 //   missLimit(run) → 今の問題で、この回数まちがえたら解き方を見せる ／ missesLeft(run) → あと何回まちがえられるか ／ solvedByOf(run) → 今の問題の solvedBy
 //     どれも run.play.mistakes から毎回数える。今の問題が無い時は null
 //   startRun({ mode:'stage'|'ura'|'oni'|'kami'|'zkami'|'lap2'|'lapPlain'|'trial'|'tower'|'review'|'chest', land, stage, floor, level, assist, replayHalf, questions:[ref…] }) → run
@@ -236,6 +236,7 @@
   //   どの国も: questions 問題の数 ／ lives いのち（この回数目の おてつきで終わり）
   //   森: mix 数の種類の割合
   //   峠・分配: ds 出す段 ／ lap 裏（鬼ハード）で出す段。13 は「いちばん上の段の、上」（MUL_DL_OVER）
+  //   里: 問題は どの面も段12の物で、面の差は 問題の数と いのちだけ。里のハードは「おてつき合計1回まで」と同じなので、いのち3では上限の12問でもハードより易しい（いのち2も、11問から）
   //   森の裏（鬼ハード）も同じ表を使い、many だけを「同じ素数を2回以上・違う素数を2つ以上 使う数」に しぼる（oniPool）
   //   three 3×（13以上） ／ pair 素数2つの積 ／ many 素数を count こ掛けた数 ／ prime 47 より大きい素数の生き物（どれも cap まで）
   const ONI_RULES = {
@@ -272,7 +273,10 @@
       { questions: 7, lives: 1, ds: [12, 13], lap: [13] }
     ],
     // ことわざの里（kj）
-    kj: null
+    kj: [null,
+      { questions: 11, lives: 2 }, { questions: 12, lives: 2 }, { questions: 7, lives: 1 }, { questions: 8, lives: 1 },
+      { questions: 9, lives: 1 }, { questions: 10, lives: 1 }, { questions: 11, lives: 1 }, { questions: 12, lives: 1 }
+    ]
   };
   const THREE_FROM = 13;
   // 素数 list から count こ（同じ物もよい）掛けて cap までに収まる組を全部。小さい順の並び
@@ -679,7 +683,7 @@
   function tooClose(data, a, b) {
     return linked(a, b) || a.m === b.m || a.kw.some(v => b.kw.includes(v)) || data.some(x => x !== a && x !== b && linked(a, x) && linked(x, b));
   }
-  function drawWrongItems(rng, data, asked, answer, rule) {
+  function drawWrongItems(rng, data, asked, answer, rule, count) {
     const meaning = rule.form === 't2m';
     const isFar = x => x !== asked && x !== answer && !tooClose(data, x, answer) && !tooClose(data, x, asked);
     // 意味の文が同じ見出しがもう1つある物は、そちらも使える時だけ誤答にする
@@ -694,18 +698,19 @@
     const chosen = [];
     for (const fits of steps) {
       for (const x of pool) {
-        if (chosen.length === 3) return chosen;
+        if (chosen.length === count) return chosen;
         const repeated = chosen.some(y => y === x || (meaning && y.m === x.m));
         if (!repeated && fits(x) && allowed(x)) chosen.push(x);
       }
     }
     return chosen;
   }
-  function makeKj(d, asked, rule, rng, data) {
+  // wrongs は誤答の数
+  function makeKj(d, asked, rule, rng, data, wrongs = 3) {
     const isRelated = rule.form === 'sim' || rule.form === 'opp';
     const answerHead = isRelated ? pick(rng, asked[rule.form]) : asked.t;
     const answer = data.find(x => x.t === answerHead);
-    const items = shuffle(rng, [answer, ...drawWrongItems(rng, data, asked, answer, rule)]);
+    const items = shuffle(rng, [answer, ...drawWrongItems(rng, data, asked, answer, rule, wrongs)]);
     const [prompt, hint] = {
       m2t: () => [asked.m, `さいしょの 文字は「${asked.y.charAt(0)}」だよ`],
       t2m: () => [asked.t, `こんなふうに 使うよ。「${asked.e}」`],
@@ -728,6 +733,19 @@
     const rule = pickWeighted(rng, KJ_RULES[d]);
     const asked = pick(rng, data.filter(x => canAsk(x, rule.form) && (!rule.kotowazaOnly || x.k === 'ことわざ')));
     return makeKj(d, asked, rule, rng, data);
+  }
+  // 里の鬼の1問。段12の問題で、ヒントは出さない。裏の six の面は、選ぶ数が6つで、長い意味の文が並ぶ型（t2m）は出さない
+  //   その回に もう問いになった見出しが答えになる問題は、作り直す（「A のはんたいは B」の後の「B のはんたいは A」は、さっきの問いが答えになる）。KJ_ONI_REDRAW 回で避けられなければ、そのまま出す
+  const KJ_ONI_REDRAW = 20;
+  function genOniKj(stage, rng, ctx, mode) {
+    const data = kotowazaOf(ctx), recent = ctx.recent || [], six = Boolean(modeOf(mode).lap && LAP_ONI_BINDS.kj[stage].six);
+    const rows = six ? KJ_RULES[MAX_D].filter(([, { form }]) => form !== 't2m') : KJ_RULES[MAX_D];
+    let q;
+    for (let i = 0; i < KJ_ONI_REDRAW && (!q || recent.includes(`kj:${q.explain.t}`)); i++) {
+      const rule = pickWeighted(rng, rows);
+      q = makeKj(MAX_D, pick(rng, data.filter(x => canAsk(x, rule.form))), rule, rng, data, six ? 5 : 3);
+    }
+    return Object.assign(q, { nohint: true });
   }
   function kjFromRef(ref, rng, ctx) {
     const data = kotowazaOf(ctx);
@@ -776,7 +794,7 @@
     // 分配の塔（dl）
     dl: { make: genOniDl, ds: mulDlDs('dl') },
     // ことわざの里（kj）
-    kj: null
+    kj: { make: genOniKj, ds: () => [MAX_D] }
   };
   // その国の鬼の、面の決まりと作り方。ONI_RULES と ONI_HANDS の両方に行がある時だけ（片方でも無ければ null。その国は始められない）
   const oniRow = (land, stage) => (ONI_HANDS[land] && ONI_RULES[land] && ONI_RULES[land][stage] ? { ...ONI_RULES[land][stage], ...ONI_HANDS[land] } : null);
@@ -937,7 +955,7 @@
       // 分配の塔（dl）の鬼
       dl: true,
       // ことわざの里（kj）の鬼
-      kj: false
+      kj: true
     }), { lives: true, zukan: true }),
     kami: modeRow(null, ['pf'], MAKING),
     zkami: modeRow(null, ['pf'], MAKING),
@@ -950,7 +968,7 @@
       // 分配の塔（dl）の裏の鬼
       dl: true,
       // ことわざの里（kj）の裏の鬼
-      kj: false
+      kj: true
     }), { lives: true }),
     lapKami: modeRow('kami', [], MAKING),
     lapZkami: modeRow('zkami', [], MAKING)
@@ -1010,7 +1028,7 @@
     // 分配の塔（dl）
     dl: [null, ...Array(8).fill({ nohint: true })],
     // ことわざの里（kj）
-    kj: null
+    kj: [null, ...Array(8).fill({ six: true })]
   };
 
   const lifeStars = (firstCount, total) => (firstCount === total ? 3 : 2);   // いのちの遊び方と、裏の★
@@ -1056,7 +1074,7 @@
   //   total 問題の数（0 は始められない） ／ needFirst・maxShown クリアの線（null は決まり無し） ／ ds 出す段（2つ以上なら、その中から引く）
   //   boss ボスか ／ shields まもり ／ lives いのち（どちらも null は無し） ／ bonus クリアのおまけの元（相棒のちからを掛ける前）
   //   stars ★の数え方（null は★なし） ／ toGo 届かなかった時に、足りない いっぱつと 見すぎた解き方の数を渡すか ／ easier 2問続けてまちがえたら1段やさしくするか ／ plainArt 絵で答えが分からない描き方にするか ／ review まちがいをリベンジへ残すか ／ zukan 解いた物を図鑑（素数・ことわざの札）に数えるか（この2つは、地図の遊び方では MODE_TABLE の record・zukan。PLANS には書かない）
-  //   binds しばり {blind, nolist, nohint, once, nobook}（意味はファイルの頭）。問題 q の印にもなる
+  //   binds しばり {blind, nolist, nohint, once, nobook, six}（意味はファイルの頭）。問題 q の印にもなる
   const PLAN = { total: 0, needFirst: null, maxShown: null, ds: null, boss: false, shields: null, lives: null, bonus: 0, stars: null, toGo: false, easier: false, plainArt: false, review: true, zukan: true, binds: {} };
   const isStageNo = stage => Number.isInteger(stage) && stage >= 1 && stage <= STAGES;
   // 「つくる」問題の遊び方の決まり。段のちがいは MAKE_TIERS と、adventure-kami.js の表だけ

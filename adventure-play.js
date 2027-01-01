@@ -25,7 +25,7 @@
     pf: { boss: '森の ぬし', ask: 'どの 素数で われる？ もう われなければ「素数だ！」', out: 'さいごの 数は こう わけるよ' },
     mul: { boss: '峠の ぬし', ask: '□に 入る 数は いくつかな？', out: 'さいごの 問題は こう とくよ' },
     dl: { boss: '塔の ぬし', ask: '□に 入る 数は いくつかな？', out: 'さいごの 問題は こう とくよ' },
-    kj: { boss: '里の ぬし', ask: '4つの 中から えらんでね' }
+    kj: { boss: '里の ぬし', ask: '4つの 中から えらんでね', out: 'こたえは これだよ' }
   };
   const kindOf = q => (q.kami ? 'kami' : q.land);   // 問題の型。見せ方と入力は、これで引く
   const KJ_ASK = {
@@ -315,7 +315,7 @@
     pf: { picture: pfPicture, lines: ['われる 素数を おして、数を 小さくしよう', 'もう われなければ「素数だ！」'] },
     mul: { picture: () => splitBox(13, 10, 2, '13×12＝130＋26＝156'), lines: ['□に 入る 数を けいさんして「こたえる」', '大きい 数は、10と のこりに わけると かんたん'] },
     dl: { picture: () => splitBox(3, 10, 2, '3×(10＋2)＝3×10＋3×2'), lines: ['□に 入る 数を けいさんして「こたえる」', 'かっこの 外の 数は、中の 両方に かかるよ'] },
-    kj: { picture: kjPicture, lines: ['ことばと いみを つなげよう', '4つの 中から 1つ えらんでね'] }
+    kj: { picture: kjPicture, lines: ['ことばと いみを つなげよう', '中から 1つ えらんでね'] }
   };
   // 割った後の数を見せない問題では、「数を 小さくしよう」と言わない
   const howLines = q => (q.blind ? ['われる 素数を おそう', ...A.bindLines({ blind: q.blind, nolist: q.nolist }), A.paceLine, A.endLine] : HOW[q.land].lines);

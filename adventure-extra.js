@@ -180,7 +180,9 @@
     // かけ算の峠（mul）
     mul: biggerNoHint,
     // 分配の塔（dl）
-    dl: biggerNoHint
+    dl: biggerNoHint,
+    // ことわざの里（kj）
+    kj: (at, stages) => { const rules = stages.map(stage => at('kj', stage)), totals = rules.map(r => r.total); return `問題の数は${Math.min(...totals)}〜${Math.max(...totals)}問、「いのち」は${[...new Set(rules.map(r => r.lives))].join('・')}こです。選ぶ答えが、4つから6つに増えます。鬼ハードと同じく、まちがえてもヒントは出ません。ことわざを見て意味の文を選ぶ問題は、出ません。正解しても、図鑑・札には入りません。`; }
   };
   // 裏（鬼ハード）の説明。数は、始める前の決まり（stageRule）から読む。遊べる国が無ければ、出さない
   function lapOniRules({ rule, last, onlyIn, livesOf }) {

@@ -656,7 +656,7 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     };
     const names = lands => lands.map(land => CORE.LAND_NAMES[land]).join('・'), where = lands => (lands.length === CORE.LANDS.length ? '4つの国で遊べ' : `${names(lands)}だけで`);
     const all = await lines(), at = all.findIndex(x => x.startsWith('「裏（鬼ハード）」は')), kami = all.find(x => x.startsWith('「神ハード」'));
-    check('おうちの方へ 裏（鬼ハード）: どの国でも同じ決まり（遊べる国・問題の数・いのち）を先に言う', all[at].startsWith(`「裏（鬼ハード）」は${where(OPEN_LANDS.lapOni)}、鬼ハードをもう1周する遊び方です。`) && all[at].includes('問題の数（5〜7問）と「いのち」（3・2・1こ）は、鬼ハードと同じです。') && !/素数|割った後/.test(all[at]), all[at]);
+    check('おうちの方へ 裏（鬼ハード）: どの国でも同じ決まり（遊べる国・問題の数・いのち）を先に言う', all[at].startsWith(`「裏（鬼ハード）」は${where(OPEN_LANDS.lapOni)}、鬼ハードをもう1周する遊び方です。`) && all[at].includes('問題の数（5〜12問）と「いのち」（3・2・1こ）は、鬼ハードと同じです。') && !/素数|割った後/.test(all[at]), all[at]);
     check('おうちの方へ 裏（鬼ハード）: 森の決まりは、森の話として言う', all[at + 1] === '素因数の森では、割った後の数を画面に出さないので、暗算して覚えておく必要があります（ステージ4からは、選んだ素数も見えません）。最後に残った素数は「素数だ！」で答えます。押すと、いのちが1つ減ります。', all[at + 1]);
     check('おうちの方へ 裏（鬼ハード）: 峠・塔の決まり', all[at + 2] === 'かけ算の峠・分配の塔では、鬼ハードより大きい数の問題が出て、まちがえてもヒントが出ません。', all[at + 2]);
     check('おうちの方へ: 鬼ハードを遊べる国が森だけでない時、「神ハードも」とは言わない', all.some(x => x.startsWith(`「鬼ハード」は${where(OPEN_LANDS.oni)}、`)) && kami.startsWith('「神ハード」は素因数の森だけで、'), kami);

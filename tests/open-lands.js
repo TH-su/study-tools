@@ -13,7 +13,7 @@ module.exports = {
     // 分配の塔（鬼）
     dl: true,
     // ことわざの里（鬼）
-    kj: false
+    kj: true
   }),
   kami: ['pf'],
   zkami: ['pf'],
@@ -26,7 +26,7 @@ module.exports = {
     // 分配の塔（裏の鬼）
     dl: true,
     // ことわざの里（裏の鬼）
-    kj: false
+    kj: true
   }),
   lapKami: [],
   lapZkami: []

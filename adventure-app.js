@@ -171,6 +171,8 @@
   const BIND_LINES = {
     blind: ({ nolist }, noSpare, brief) => `${nolist ? 'わった あとの 数も、えらんだ 素数も' : 'わった あとの 数は'} 見えないよ${brief ? '' : '。あたまの 中で おぼえて とこう'}`,
     nohint: (_, noSpare, brief) => `まちがえても ヒントは 出ないよ${brief ? '' : '。じぶんの 力だけで とこう'}`,
+    // ことわざの里の裏（鬼ハード）
+    six: () => '6つの 中から えらぶよ',
     once: (_, noSpare) => `チャンスは 1回。${noSpare ? '1問でも まちがえたら、そこで おしまい' : 'まちがえたら、つぎの 問題へ すすむよ'}`
   };
   const bindLines = (binds, noSpare = false, brief = false) => Object.keys(BIND_LINES).filter(name => binds[name]).map(name => BIND_LINES[name](binds, noSpare, brief));
@@ -1376,8 +1378,13 @@
     mul: (stage, tier) => mulDlLine('mul', stage, tier, q => q.answer),
     // 分配の塔（dl）。答えの大きさと難しさが逆なので、計算の重さで選ぶ
     dl: (stage, tier) => mulDlLine('dl', stage, tier, CORE.dlWeight),
-    // ことわざの里（kj）
-    kj: null
+    // ことわざの里（kj）。出る型の名前を、FORMS の並びで
+    kj: (stage, tier) => {
+      const ctx = { kotowaza: hasKotowaza() ? KOTOWAZA : [], recent: [] }, rng = CORE.makeRng(100 * stage), noHint = 'ヒントは 出ないよ';
+      if (!ctx.kotowaza.length) return noHint;   // データがまだ届いていない時は、型を言えない
+      const seen = new Set(Array.from({ length: 200 }, () => CORE.genOniQuestion(stage, rng, ctx, 'kj', tier).form));
+      return `${Object.keys(FORMS).filter(form => seen.has(form)).map(form => FORMS[form]).join('・')}。${noHint}`;
+    }
   };
   function tierLine(tier, land, stage, { ds }) {
     if (CORE.makeName(tier) === 'oni') return ONI_LINE[land](stage, tier);

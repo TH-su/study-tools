@@ -41,7 +41,7 @@ test('決まり: クリアのおまけ・★は表の鬼と同じ。図鑑・リ
       for (let i = 0; !CORE.runSummary(run).done; i++) {
         run = CORE.runNextQuestion(run, rng, CTX);
         if (mode === MODE) assert.equal(run.kira, false);
-        run = CORE.runAnswer({ ...run, play: { ...run.play, mistakes: i === 1 && rule(stage).lives > 1 ? 1 : 0 } }, { solvedBy: i === 1 && rule(stage).lives > 1 ? 'retry' : 'first' });
+        run = CORE.runAnswer({ ...run, play: { ...run.play, mistakes: i === 1 && rule(stage, MODE, land).lives > 1 ? 1 : 0 } }, { solvedBy: i === 1 && rule(stage, MODE, land).lives > 1 ? 'retry' : 'first' });
       }
       return CORE.runSummary(run);
     };

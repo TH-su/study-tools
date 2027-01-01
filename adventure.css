@@ -472,7 +472,7 @@ html[data-theme="night"] .adv-tier[aria-disabled] { background: var(--adv-paper)
 }
 @media (max-width: 336px) { [data-view="map"] .adv-head h1 { font-size: min(var(--adv-fs-xl), 7vw); } [data-view="map"] .adv-head-stars { font-size: var(--adv-fs-s); } }   /* いちばん長い題（里）と 2けたの★が1行に並ぶ */
 @media (min-width: 375px) and (max-width: 430px) and (max-height: 640px) {   /* 低い画面のスマホ。題のまわりを詰めて、つぎのマスを1画面に入れる */
-  [data-view="map"] .adv-head { row-gap: 2px; padding-block: 8px; }
+  [data-view="map"] .adv-head { row-gap: 2px; padding-block: 7px; }   /* 7px: 里の 裏（ハード）のボスのマスが 430×454 に入る（8px だと 1.2px 切れる） */
   .adv-head > .adv-map-about { line-height: 1.35; }
 }
 @media (max-width: 328px) {
