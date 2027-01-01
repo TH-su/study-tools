@@ -1,6 +1,6 @@
 'use strict';
 // 前の版（渡したコミット）の部品を、git から読んで返す。今の版と同じ種・同じ出来事で比べて、今までの遊び方が1つも変わっていない事を見るため。
-// 使う側は、どの版かを決めた薄い物（before-hard.js・before-kami.js・before-speedkami.js・before-lap2.js・before-zkami.js・before-slots.js・before-overlay.js・before-lapopen.js・before-lapplain.js・before-laponi.js・before-oni-lands.js・before-onikj.js・before-slots7.js）を読む。
+// 使う側は、どの版かを決めた薄い物（before-hard.js・before-kami.js・before-speedkami.js・before-lap2.js・before-zkami.js・before-slots.js・before-overlay.js・before-lapopen.js・before-lapplain.js・before-laponi.js・before-oni-lands.js・before-onikj.js・before-kami-lands.js・before-slots7.js）を読む。
 // slots.test.js（置き場を足す前に公開していた版も見る）と before.test.js（この道具の試験）だけは、これを直に読む。
 // beforeAt(コミット) → { before, partOf, isNew, news, trim, COMMIT, skip }
 //   isNew(遊び方, 国) その版では遊べず、今の版では遊べる組か（両方の版の stageRule から決める） ／ trim(まとめ) そういう組の行を外した、今の版のまとめ

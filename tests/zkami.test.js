@@ -49,7 +49,7 @@ test('神: 問題の列・手の答え・見える値・一言・書は、前の
     }
   }
   assert.deepEqual(KAMI.KAMI_RULES, OLD.KAMI_RULES);
-  for (const kind of KAMI.KAMI_KINDS) assert.deepEqual([KAMI.kamiBook(kind), KAMI.kamiBook(kind, true)], [OLD.kamiBook(kind), OLD.kamiBook(kind, true)]);
+  for (const kind of OLD.KAMI_KINDS) assert.deepEqual([KAMI.kamiBook(kind), KAMI.kamiBook(kind, true)], [OLD.kamiBook(kind), OLD.kamiBook(kind, true)]);
 });
 test('core: どの遊び方も、同じ種なら問題の列・途中・結果・決まりの全部が前の版と同じ', { skip }, () => {
   const OLD = before('core'), refs = CORE.LANDS.map((land, i) => OLD.questionRef(OLD.genQuestion(land, 4 + i, OLD.makeRng(i), CTX)));
@@ -118,8 +118,8 @@ test('記録: 神のステージ2のクリアで開き、知らせが1回だけ�
   assert.deepEqual([zkami.pf.open, zkami.pf.plays, zkami.pf.cleared, zkami.pf.stars, zkami.pf.starsMax], [2, 2, 1, 3, 24]);
   assert.deepEqual(STATE.validateState(viaJson(s), D).state || STATE.validateState(viaJson(s), D), STATE.validateState(s, D).state || STATE.validateState(s, D));
 });
-test('国: 記録の置き場は4つ、遊べるのは森だけ。ほかの国では、鬼と同じに閉じていて、終わりも答えも断る。まとめの国も森だけ', () => {
-  assert.deepEqual([STATE.TIER_EXTRAS.find(x => x.key === 'zkami').lands, CORE.MODE_TABLE.zkami.lands], [CORE.LANDS, ['pf']]);
+test('国: 記録の置き場は4つ、遊べるのは里のほかの3つ。遊べない国では閉じていて、終わりも答えも断る。まとめの国も同じ3つ', () => {
+  assert.deepEqual([STATE.TIER_EXTRAS.find(x => x.key === 'zkami').lands, CORE.MODE_TABLE.zkami.lands], [CORE.LANDS, ['pf', 'mul', 'dl']]);
   for (const s of [fresh(), runAll(fresh(), toZkami()), runAll(fresh(), [...toZkami(), ...upTo('zkami', 8)])]) {
     for (const mode of ['zkami', 'oni']) for (const land of CORE.LANDS.filter(l => !CORE.MODE_TABLE[mode].lands.includes(l))) {
       assert.deepEqual([STATE.tierOpen(s, mode, land), STATE.tierStage(s, mode, land, 1)], [0, { stars: 0, clears: 0, plays: 0 }], `${mode} ${land}`);
@@ -131,7 +131,7 @@ test('国: 記録の置き場は4つ、遊べるのは森だけ。ほかの国�
       assert.equal(CORE.stageRule({ mode, land, stage: 1 }), null);
     }
     const { zkami, oni } = STATE.summary(s, at(T0), D).tiers;
-    assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [['pf'], CORE.MODE_TABLE.oni.lands]);
+    assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [['pf', 'mul', 'dl'], CORE.MODE_TABLE.oni.lands]);
   }
 });
 test('国: 後の版がほかの国に書いた絶対神の記録を、消さずに持ち続ける（保存・控え・クラウドの読み直し）。森だけの記録も読める', () => {
@@ -283,9 +283,10 @@ test('表: 8つの間の問題数・いのち・種類。どの間も、神よ�
   const rows = STAGES.map(stage => KAMI.kamiStage(stage, 'zkami'));
   assert.deepEqual(rows.map(r => [r.questions, r.lives]), [[7, 2], [7, 2], [7, 2], [7, 1], [8, 1], [8, 1], [8, 1], [9, 1]]);
   rows.forEach((r, i) => { const was = KAMI.kamiStage(i + 1); assert.ok(r.questions >= was.questions && r.lives <= was.lives && (r.questions > was.questions || r.lives < was.lives) && r.name !== was.name, r.name); });
-  assert.deepEqual([rows[6].kinds, rows[7].kinds], [KAMI.KAMI_KINDS, KAMI.KAMI_KINDS]);
+  const FOREST = ['lcm', 'gcd', 'square', 'divisors', 'pair', 'fermat'];   // 森に出る6つ（峠・塔だけの種類は、森には出ない）
+  assert.deepEqual([rows[6].kinds, rows[7].kinds], [FOREST, FOREST]);
   assert.deepEqual([...oneOfEach().keys()].sort(), ['divisors set', 'fermat plain', 'gcd three', 'lcm three', 'pair max', 'pair min', 'pair triple', 'square cube', 'square square']);
-  assert.deepEqual([KAMI.kamiStage(9, 'zkami'), KAMI.kamiStage(1, 'zettai'), CORE.stageRule({ mode: 'zkami', land: 'mul', stage: 1 })], [null, null, null]);
+  assert.deepEqual([KAMI.kamiStage(9, 'zkami'), KAMI.kamiStage(1, 'zettai'), CORE.stageRule({ mode: 'zkami', land: 'kj', stage: 1 })], [null, null, null]);
   assert.deepEqual([CORE.longestRun(), CORE.longestRun(mode => STATE.keeps(mode, 'record'))], [12, 10], '同期が聞かずに取り込む線（1回の いちばん多い問題数）は、絶対神を足しても変わらない');
 });
 test('問題: 作れる全部の問題で、答えは総当たりと同じ・札は12枚まで・キーは15個・印が付く・JSON を往復して同じ。作れる数は、1回に出うる回数の10倍以上', async () => {
@@ -313,7 +314,7 @@ test('書: 二乗の差は、いちばん近い平方数で当たらない問題
   const more = 'ひいた 答えが 平方数に ならない時は、つぎの 数の 平方数で もういちど ためす', isSquare = n => Number.isInteger(Math.sqrt(n));
   assert.deepEqual([isSquare(74 * 74 - 5429), isSquare(75 * 75 - 5429)], [false, true], 'この行が要る問題の例');
   assert.deepEqual(KAMI.kamiBook('fermat', false, true).lines, [...KAMI.kamiBook('fermat').lines, more]);
-  for (const kind of KAMI.KAMI_KINDS) {
+  for (const kind of ['lcm', 'gcd', 'square', 'divisors', 'pair', 'fermat']) {
     assert.ok(!KAMI.kamiBook(kind, true).lines.includes(more), kind);
     if (kind !== 'fermat') assert.deepEqual(KAMI.kamiBook(kind, true, true), KAMI.kamiBook(kind, true));
   }

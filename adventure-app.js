@@ -38,7 +38,7 @@
 // paceLine                                     裏の森で、同じ素数を続けて押す時の間の事（文） ／ endLine 裏の森の終わり方（文）
 // bindLines(しばり, 1問も落とせないか, 短い形か) → 文の配列   しばり（core の stageRule の binds・問題 q の印）を子どもの言葉で言う
 // tierOf(mode) → 遊び方の決まり か null       その遊び方の空・相手の絵・いのちで戦うか など（TIER_TABLE の1行）。mode が国の地図の遊び方でない時は null
-// bookPage(kind, cube, more, near) → 要素         神ハードの「ひでんの書」の1枚。more は下に足す行の配列（無くてよい）。cube・near は kamiBook の物。sumLine(文字) → 式の1行の中身（＝ の前後と、かっこの中・数の途中では折らない）
+// bookPage(page, more) → 要素                    神ハードの「ひでんの書」の1枚。page は神の部品の kamiBook・kamiPages の1枚。more は下に足す行の配列（無くてよい）
 // showTier(mode)                               次に国の地図を開いた時に見せる遊び方。この端末にも覚える（tiers に無い名前は ふつう）
 // milestone(level) → 要素 か null              道しるべの1行（印と「つぎは レベルnで 〇〇」）。レベル99では null。言葉だけなら milestoneText(level)（無い時は ''）
 // leave(name, params) → Promise<bool>          「ホームへ」「やめる」のボタン用。guardLeave に聞いてから go する（離れなかった時は false）
@@ -128,8 +128,8 @@
   };
   // 国の地図の遊び方。遊び方で変わる所は、全部この表から読む（戦いの画面も tierOf で読む）。並びは「あそびかた」の窓の順・鍵は play の mode と同じ
   //   lands・lives・make（遊べる国・いのちで戦うか・「つくる」問題か）は、持ち主の core の MODE_TABLE から、下で足す ／ who いのちで戦う相手の名前
-  //   late 前の遊び方が開くまで、地図の1行（つぎに開く物の鍵の文）に数えない。窓には、はじめから鍵つきで出る（前の遊び方は state の openRule、鍵の文は、どの遊び方も lockLine・lockTap が state の openNeed から作る） ／ about 地図の上の1行（国で変わる物は 国 → 文） ／ sky 空（省くと時刻の空）
-  //   fresh 初めて開くまで「あたらしい」の印を国ごとに出す物の、端末の鍵 ／ freshSkip その印を出さない国（印を足す前から遊べた国。省くと無し） ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
+  //   late 前の遊び方が開くまで、地図の1行（つぎに開く物の鍵の文）に数えない。窓には、はじめから鍵つきで出る（前の遊び方は state の openRule、鍵の文は、どの遊び方も lockLine・lockTap が state の openNeed から作る） ／ about 地図の上の1行（国で変わる物は 国を渡すと文を返す関数） ／ sky 空（省くと時刻の空）
+  //   fresh 初めて開くまで「あたらしい」の印を国ごとに出す物の、端末の鍵 ／ freshSkip その印を出さない国（印を足す前から遊べた国。省くと無し） ／ freshFrom 国ごとの印になる前の版で遊べた国（前の版の鍵の 'seen' を「見た」と読むのは、この国だけ。省くと全部。あとから足す遊び方は、写した行から受け継がないように undefined へ戻す） ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
   const TIER_TABLE = {
     stage: { name: 'ふつう' },
     ura: {
@@ -143,10 +143,18 @@
   // 神ハード。問題の部品（adventure-kami.js）が読めない時は、行ごと無い（ほかの遊び方は そのまま遊べる）
   // MAKE_NAMES は、その部品を使う遊び方（「つくる」問題）の全部の名前。部品が読めない回の知らせも、ここから読む
   const KAMI = root.ADV_KAMI, MAKE_NAMES = Object.freeze({ kami: '神ハード', zkami: '絶対神ハード' });
+  // 「つくる」問題の、国ごとの言い方（地図の上の1行と、神が開いた知らせ）
+  const MAKE_ABOUT = {
+    pf: '素数を おいて、ぴったりの 数を つくろう',
+    // かけ算の峠
+    mul: '素数を おいて、かけ算を 組みなおそう',
+    // 分配の塔
+    dl: '素数を おいて、くくった 数を つくろう'
+  };
   if (KAMI) {
     TIER_TABLE.kami = {
-      name: MAKE_NAMES.kami, who: '神', late: true, about: '素数を おいて、ぴったりの 数を つくろう', sky: 'kami', mark: () => ART.kamiMark(), cry: 'kira', beast: mood => ART.kami({ mood }), beatenMood: 'happy',
-      fresh: 'advcfg_kami_new', lookTitle: 'さいごの 問題の つくり方'
+      name: MAKE_NAMES.kami, who: '神', late: true, about: land => MAKE_ABOUT[land], sky: 'kami', mark: () => ART.kamiMark(), cry: 'kira', beast: mood => ART.kami({ mood }), beatenMood: 'happy',
+      fresh: 'advcfg_kami_new', freshFrom: ['pf'], lookTitle: 'さいごの 問題の つくり方'
     };
     // 絶対神ハード。神と同じ問題・同じ絵の、上の段。見分けは 夜の空と 金の輪（CSS の data-tier）
     TIER_TABLE.zkami = {
@@ -178,9 +186,11 @@
   const bindLines = (binds, noSpare = false, brief = false) => Object.keys(BIND_LINES).filter(name => binds[name]).map(name => BIND_LINES[name](binds, noSpare, brief));
   // 「つくる」問題の しばり（絶対神ハード）を、始める前の窓の言葉で。無い物は出さない。hinted は、二乗の差が ほかの種類に まざる面（二乗の差だけの面は、面の一言が言う）
   const MAKE_BLIND = 'つくった 数は、「できた！」を おすまで 見えないよ';
-  const makeLines = ({ blind, nobook }, hinted) => [
-    blind ? MAKE_BLIND : null, blind ? `まちがえても、おしいかどうかは ひみつ${hinted ? '。ヒントも 出ないよ' : ''}` : null, nobook ? 'ひでんの書は、はじめる まえだけ よめるよ' : null
-  ].filter(Boolean);
+  const MAKE_BIND_LINES = {   // しばりの名前 → 文の並び（BIND_LINES と同じく、並びが出す順）
+    blind: hinted => [MAKE_BLIND, `まちがえても、おしいかどうかは ひみつ${hinted ? '。ヒントも 出ないよ' : ''}`],
+    nobook: () => ['ひでんの書は、はじめる まえだけ よめるよ']
+  };
+  const makeLines = (binds, hinted) => Object.keys(MAKE_BIND_LINES).filter(name => binds[name]).flatMap(name => MAKE_BIND_LINES[name](hinted));
   // 裏の森は、同じ素数の2度目を 0.3秒の間 受け取らない（音も出ない）。それを先に言う（BRIEF は、始める前の窓の短い形。下のボタンに かくれる行をへらす）
   const PACE_LINE = 'おなじ 素数を つづけて おすときは、すこし まを あけてね', PACE_BRIEF = 'おなじ 素数は まを あけて おそう';
   // 裏の森は、「素数だ！」でだけ終わる（core の pfAct）
@@ -231,7 +241,7 @@
   /* ---------- ふりがな ---------- */
   const READINGS = {
     素因数: 'そいんすう', 素数: 'そすう', 分配法則: 'ぶんぱいほうそく', 分配: 'ぶんぱい', 分解: 'ぶんかい', 約数: 'やくすう', 平方数: 'へいほうすう', 平方: 'へいほう', 立方数: 'りっぽうすう', 二乗の差: 'にじょうのさ', 倍数: 'ばいすう',
-    合体の間: 'がったいのま', 合体: 'がったい', わかちあいの間: 'わかちあいのま', 平方の間: 'へいほうのま', 約数の間: 'やくすうのま', ふたつの素数の間: 'ふたつのそすうのま', 二乗の差の間: 'にじょうのさのま', まぜまぜの間: 'まぜまぜのま', 絶対神の間: 'ぜったいしんのま', 神の間: 'かみのま', '真・': 'しん', 絶対神: 'ぜったいしん', 神: 'かみ', 峠: 'とうげ', 塔: 'とう', 里: 'さと', 森: 'もり',
+    合体の間: 'がったいのま', 合体: 'がったい', わかちあいの間: 'わかちあいのま', 平方の間: 'へいほうのま', 約数の間: 'やくすうのま', ふたつの素数の間: 'ふたつのそすうのま', 二乗の差の間: 'にじょうのさのま', まぜまぜの間: 'まぜまぜのま', つりあいの間: 'つりあいのま', かけ算の間: 'かけざんのま', くくり出しの間: 'くくりだしのま', くくりの間: 'くくりのま', まとめの間: 'まとめのま', 項: 'こう', 絶対神の間: 'ぜったいしんのま', 神の間: 'かみのま', '真・': 'しん', 絶対神: 'ぜったいしん', 神: 'かみ', 峠: 'とうげ', 塔: 'とう', 里: 'さと', 森: 'もり',
     番人: 'ばんにん', 鬼: 'おに', 裏: 'うら', 相棒: 'あいぼう', 称号: 'しょうごう', 控え: 'ひかえ'
   };
   const HARD_WORDS = new RegExp(Object.keys(READINGS).sort((a, b) => b.length - a.length).join('|'), 'g');   // 長い語から当てる
@@ -1192,7 +1202,7 @@
       // 書けない端末では、次に開いた時にもう一度 印が出るだけ
     }
   }
-  // 1回だけ読む。国ごとの項目がまだ無い遊び方は、前の版の鍵が 'seen' なら、いま開いている国を全部「見た」にする（見た子に、もう1度出さない）
+  // 1回だけ読む。国ごとの項目がまだ無い遊び方は、前の版の鍵が 'seen' なら、いま開いている国を「見た」にする（見た子に、もう1度出さない。その鍵の時代に無かった国は除く＝freshFrom）
   function loadSeen() {
     if (seenLands) return;
     seenLands = {};
@@ -1203,14 +1213,14 @@
       // 読めない・壊れた値は、まだ何も見ていないのと同じ
     }
     let copied = false;
-    for (const [tier, { fresh, lands }] of Object.entries(TIER_TABLE)) {
+    for (const [tier, { fresh, lands, freshFrom = lands }] of Object.entries(TIER_TABLE)) {
       if (!fresh || own(seenLands, tier)) continue;
       try {
         if (root.localStorage.getItem(fresh) !== 'seen') continue;
       } catch (e) {
         continue;   // 読めない端末では、開くまで印が出るだけ
       }
-      seenLands[tier] = lands.filter(land => STATE.tierOpen(state(), tier, land) > 0);
+      seenLands[tier] = freshFrom.filter(land => STATE.tierOpen(state(), tier, land) > 0);
       copied = true;
     }
     if (copied) keepSeen();
@@ -1388,7 +1398,7 @@
   };
   function tierLine(tier, land, stage, { ds }) {
     if (CORE.makeName(tier) === 'oni') return ONI_LINE[land](stage, tier);
-    if (tierOf(tier).make) return KAMI.kamiStage(stage, CORE.makeName(tier)).line;
+    if (tierOf(tier).make) return CORE.kamiRoom(tier, land, stage).line;
     return `${stageLine(land, Math.max(...ds))}${land === 'pf' ? `。${NO_HINT_ART}` : ''}`;
   }
   function tierRule(tier, { total, needFirst, maxShown, shields, lives, binds }) {
@@ -1445,17 +1455,15 @@
   const keepSum = text => text.replace(/ ＝ /g, '\u00a0＝\u00a0');   // 「12 ＝ 2×2×3」を、＝ の前後で折らない
   // 式の1行。「(2＋1)」と1つの数は途中で折らず、かっこに続く × の前で折れるようにする
   const sumLine = text => keepSum(text).split(/(\([^()]*\)|\d+)/).map((t, i, list) => (i % 2 ? h('span', { class: 'adv-keep' }, t) : t ? [i && t[0] === '×' && list[i - 1][0] === '(' ? h('wbr') : null, rt(t)] : null));
-  const cubeIn = (tier, stage) => Boolean((KAMI.MAKE_RULES[CORE.makeName(tier)][stage].forms.square || {}).cube);   // 立方数も出る間か
-  const nearIn = (tier, stage) => Object.values(KAMI.MAKE_RULES[CORE.makeName(tier)][stage].forms.fermat || {}).some(range => range.near);   // 二乗の差が、いちばん近い平方数では当たらない事もある間か
-  // 書の1枚。文は部品の kamiBook の物。more は下に足す行（手の説明など）
-  function bookPage(kind, cube, more, near) {
+  // 書の1枚。page は部品の kamiBook・kamiPages の1枚。more は下に足す行（手の説明など）
+  function bookPage(page, more) {
     return h('div', { class: 'adv-book' },
-      h('ol', { class: 'adv-book-lines' }, KAMI.kamiBook(kind, cube, near).lines.map(t => h('li', {}, sumLine(t)))),
+      h('ol', { class: 'adv-book-lines' }, page.lines.map(t => h('li', {}, sumLine(t)))),
       more && more.length ? h('ul', { class: 'adv-book-more' }, more.map(t => h('li', {}, rt(t)))) : null);
   }
   // 始める前の窓の中身を、書と入れ替える。閉じると（「もどる」・Esc・窓の外）、元の中身に戻る
-  function openBook(box, tier, stage, opener) {
-    const { kinds } = KAMI.kamiStage(stage, CORE.makeName(tier)), sheet = [...box.childNodes];
+  function openBook(box, tier, land, stage, opener) {
+    const pages = KAMI.kamiPages(stage, CORE.makeName(tier), land), sheet = [...box.childNodes];
     const show = (title, ...nodes) => {
       const head = h('h2', { id: 'adv-dialog-title', tabindex: -1 }, rt(title));
       box.replaceChildren(head, ...nodes);
@@ -1471,13 +1479,13 @@
     const list = () => {
       box.onBack = back;
       show('ひでんの書', h('p', {}, 'どの ひでんを よむ？'),
-        h('div', { class: 'adv-book-list' }, kinds.map(kind => h('button', { class: 'adv-btn', 'aria-label': KAMI.kamiBook(kind).title, onclick: () => { sfx('tap'); page(kind, list); } }, rt(KAMI.kamiBook(kind).title)))), acts('もどる', back));
+        h('div', { class: 'adv-book-list' }, pages.map(one => h('button', { class: 'adv-btn', 'aria-label': one.title, onclick: () => { sfx('tap'); page(one, list); } }, rt(one.title)))), acts('もどる', back));
     };
-    const page = (kind, leave) => {
+    const page = (one, leave) => {
       box.onBack = leave;
-      show(KAMI.kamiBook(kind).title, bookPage(kind, cubeIn(tier, stage), null, nearIn(tier, stage)), acts('もどる', leave));
+      show(one.title, bookPage(one), acts('もどる', leave));
     };
-    if (kinds.length > 1) list(); else page(kinds[0], back);
+    if (pages.length > 1) list(); else page(pages[0], back);
   }
   // 書を見ている間の Esc と窓の外は、窓を閉じずに1つ前へ戻す
   function bookBack(box) {
@@ -1497,12 +1505,12 @@
   function tierSheet(tier, land, stage) {
     const locked = stage > STATE.tierOpen(state(), tier, land), mine = STATE.tierStage(state(), tier, land, stage);
     const rule = CORE.stageRule({ mode: tier, land, stage, level: summary().level });
-    const room = tierOf(tier).make ? KAMI.kamiStage(stage, CORE.makeName(tier)).name : '', limits = room && rule.binds ? makeLines(rule.binds, (({ kinds }) => kinds.length > 1 && kinds.includes('fermat'))(KAMI.kamiStage(stage, CORE.makeName(tier)))) : [];
+    const room = tierOf(tier).make ? CORE.kamiRoom(tier, land, stage).name : '', limits = room && rule.binds ? makeLines(rule.binds, (({ kinds }) => kinds.length > 1 && kinds.includes('fermat'))(KAMI.kamiStage(stage, CORE.makeName(tier), land))) : [];
     return openDialog(`adv-dialog--stage adv-dialog--${tier}`, (close, box) => {
       if (room) bookBack(box);
       if (rule.binds && !locked) moreBelow(box);
       const begin = e => { const from = centerOf(e.currentTarget); close(null); enterPlay({ mode: tier, land, stage }, from); };
-      const book = room ? h('button', { class: 'adv-btn adv-book-open', onclick: e => { sfx('tap'); openBook(box, tier, stage, e.currentTarget); } }, 'ひでんの書を よむ') : null;
+      const book = room ? h('button', { class: 'adv-btn adv-book-open', onclick: e => { sfx('tap'); openBook(box, tier, land, stage, e.currentTarget); } }, 'ひでんの書を よむ') : null;
       const line = h('p', { class: 'adv-sheet-line' }, room ? rt(tierLine(tier, land, stage, rule)) : tierLine(tier, land, stage, rule));
       return [
         h('h2', { id: 'adv-dialog-title' }, rt(`${TIERS[tier]} ${stageName(stage)}`)), ...(room ? [h('p', { class: 'adv-sheet-room' }, rt(room))] : []),
@@ -1932,8 +1940,8 @@
     rival: r => ({ name: ART.RIVALS[r.rival].name, line: `${ART.RIVALS[r.rival].tagline}と きょうそう できるよ`, picture: rivalArt(r.rival, 'happy') }),
     ura: r => ({ name: `${LANDS[r.land].name}の ハード`, line: '地図の「あそびかた」から えらべるよ', picture: ART.boss(r.land, 'idle') }),
     oni: r => ({ name: `${LANDS[r.land].name}の 鬼ハード`, line: 'いのちが なくなったら おしまい。きみに ときぬけるかな？', picture: ART.oni({ mood: 'happy' }) }),
-    kami: () => ({ name: '神ハード', line: '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
-    zkami: () => ({ name: MAKE_NAMES.zkami, line: '数を つくっても、できあがるまで 見えないよ。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
+    kami: r => ({ name: `${LANDS[r.land].name}の ${MAKE_NAMES.kami}`, line: [MAKE_ABOUT[r.land], 'きみに できるかな？'].filter(Boolean).join('。'), picture: ART.kami({ mood: 'happy' }) }),
+    zkami: r => ({ name: `${LANDS[r.land].name}の ${MAKE_NAMES.zkami}`, line: '数を つくっても、できあがるまで 見えないよ。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     lap2: r => ({ name: TIERS.lap2, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
     lapPlain: r => ({ name: TIERS.lapPlain, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
     lapOni: r => ({ name: TIERS.lapOni, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),

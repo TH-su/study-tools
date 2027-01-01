@@ -659,9 +659,10 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     check('おうちの方へ 裏（鬼ハード）: どの国でも同じ決まり（遊べる国・問題の数・いのち）を先に言う', all[at].startsWith(`「裏（鬼ハード）」は${where(OPEN_LANDS.lapOni)}、鬼ハードをもう1周する遊び方です。`) && all[at].includes('問題の数（5〜12問）と「いのち」（3・2・1こ）は、鬼ハードと同じです。') && !/素数|割った後/.test(all[at]), all[at]);
     check('おうちの方へ 裏（鬼ハード）: 森の決まりは、森の話として言う', all[at + 1] === '素因数の森では、割った後の数を画面に出さないので、暗算して覚えておく必要があります（ステージ4からは、選んだ素数も見えません）。最後に残った素数は「素数だ！」で答えます。押すと、いのちが1つ減ります。', all[at + 1]);
     check('おうちの方へ 裏（鬼ハード）: 峠・塔の決まり', all[at + 2] === 'かけ算の峠・分配の塔では、鬼ハードより大きい数の問題が出て、まちがえてもヒントが出ません。', all[at + 2]);
-    check('おうちの方へ: 鬼ハードを遊べる国が森だけでない時、「神ハードも」とは言わない', all.some(x => x.startsWith(`「鬼ハード」は${where(OPEN_LANDS.oni)}、`)) && kami.startsWith('「神ハード」は素因数の森だけで、'), kami);
-    const source = fs.readFileSync(new URL('../adventure-core.js', import.meta.url), 'utf8'), swap = { 'adventure-core.js': source.replace(/((?:oni: modeRow\(null|lapOni: modeRow\('oni'), )openLands\(\{[^}]*\}\)/g, "$1['pf']") }, only = await lines({ swap });
-    check('おうちの方へ: 遊べる国が森だけなら「神ハードも」・裏（鬼ハード）は森の分だけ', swap['adventure-core.js'] !== source && only.some(x => x.startsWith('「神ハード」も素因数の森だけで、')) && only.some(x => x.startsWith('「裏（鬼ハード）」は素因数の森だけで、')) && !only.some(x => x.includes('鬼ハードより大きい数の問題')), only.filter(x => x.includes('神ハード')));
+    check('おうちの方へ: 鬼ハードを遊べる国が森だけでない時、「神ハードも」とは言わない', all.some(x => x.startsWith(`「鬼ハード」は${where(OPEN_LANDS.oni)}、`)) && kami.startsWith('「神ハード」は素因数の森・かけ算の峠・分配の塔だけで、'), kami);
+    check('おうちの方へ: 神ハードでつくる数を、国ごとに言う', ['素因数の森では最小公倍数', 'かけ算の峠ではかけ算と同じ数', '分配の塔ではくくり出せるいちばん大きい数'].every(t => kami.includes(t)) && !kami.includes('ことわざの里'), kami);
+    const source = fs.readFileSync(new URL('../adventure-core.js', import.meta.url), 'utf8'), swap = { 'adventure-core.js': source.replace(/((?:(?:oni|kami|zkami): modeRow\(null|lapOni: modeRow\('oni'), )openLands\(\{[^}]*\}\)/g, "$1['pf']") }, only = await lines({ swap });
+    check('おうちの方へ: 遊べる国が森だけなら「神ハードも」・裏（鬼ハード）は森の分だけ', swap['adventure-core.js'] !== source && only.some(x => x.startsWith('「神ハード」も素因数の森だけで、') && !/かけ算の峠|分配の塔/.test(x)) && only.some(x => x.startsWith('「裏（鬼ハード）」は素因数の森だけで、')) && !only.some(x => x.includes('鬼ハードより大きい数の問題')), only.filter(x => x.includes('神ハード')));
   }
   /* おてつきの罰の数は、強さごとに対戦の部品から読む */
   {

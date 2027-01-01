@@ -191,7 +191,7 @@ test('神の部品が無い時: 1回の いちばん多い問題数は、落ち�
   assert.deepEqual([core.longestRun(), core.longestRun(mode => state.keeps(mode, 'record'))], [12, 10]);
   for (const mode of ['kami', 'zkami']) {
     assert.throws(() => core.startRun({ mode, land: 'pf', stage: 1 }), /adventure-kami\.js/);
-    assert.equal(core.stageRule({ mode, land: 'mul', stage: 1 }), null, '遊べない国は、部品を呼ぶ前に閉じている');
+    assert.equal(core.stageRule({ mode, land: 'kj', stage: 1 }), null, '遊べない国は、部品を呼ぶ前に閉じている');
   }
   for (const mode of ['stage', 'ura', 'oni', 'lap2']) assert.ok(core.startRun({ mode, land: 'pf', stage: 1 }));
 });
@@ -202,8 +202,10 @@ const good = r => { assert.deepEqual([r.ok, r.problem, r.applied], [true, null, 
 const played = () => [...upTo('stage', 3), ...upTo('ura', 3), ...upTo('oni', 2), ...upTo('kami', 2), ...upTo('zkami', 1), ...upTo('lap2', 2, 'mul'), duel('normal'), duel('oni'), duel('kami')];
 const fresh = () => STATE.newState(at(T0), 'x', D);
 const runAll = (s, events, part = STATE, deps = D) => events.reduce((x, ev) => good({ ok: true, problem: null, ...part.applyEvent(x, ev, at(T0), deps) }).state, s);
-// 後から足した置き場から読む行を外した、まとめ
-const withoutSlots = sum => ({ ...sum, tiers: Object.fromEntries(Object.entries(sum.tiers).map(([mode, rows]) => [mode, Array.isArray(rows) ? rows : Object.fromEntries(Object.entries(rows).filter(([land]) => !SLOTS.includes(STATE.slotOf(mode, land))))])) });
+// 後から足した置き場から読む行を外した、まとめ。その置き場の進みで開く遊び方（例: 峠の絶対神は、峠の神 kamiRest で開く）は、open（開いている面の数）だけを外す
+const inSlot = (mode, land) => SLOTS.includes(STATE.slotOf(mode, land)), openedBySlot = (mode, land) => { const { after } = STATE.openRule(mode) || {}; return Boolean(after) && inSlot(after, land); };
+const withoutOpen = ({ open, ...rest }) => rest;
+const withoutSlots = sum => ({ ...sum, tiers: Object.fromEntries(Object.entries(sum.tiers).map(([mode, rows]) => [mode, Array.isArray(rows) ? rows : Object.fromEntries(Object.entries(rows).filter(([land]) => !inSlot(mode, land)).map(([land, row]) => [land, openedBySlot(mode, land) ? withoutOpen(row) : row]))])) });
 const only = (s, keys = SLOTS) => Object.fromEntries(keys.filter(key => s.tiers && key in s.tiers).map(key => [key, s.tiers[key]]));
 // 置き場 keys に、鍵と国と面で違う数を入れた記録。読み直して直す所が無い事を見てから使う
 function slotted(s, keys = SLOTS) {

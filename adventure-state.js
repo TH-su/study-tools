@@ -82,10 +82,11 @@
 //   神の記録は tiers.kami ＝ {pf:{stages:…}}（中の形は鬼と同じ）。最初の神の runEnd で作り、それまでは tiers があっても kami の項目そのものが無い。次の口は、無くても「まだ何もしていない」値を返す
 //   対戦の神・絶対神の記録は tiers.speedKami・tiers.speedZettai（中の形は speedOni と同じ）。kami と同じく、最初の1戦で作るまでは項目そのものが無い
 //   裏（ハード）の記録は tiers.lap2 ＝ {国:{stages:…}}（4つの国。中の形はハードと同じ）。これも、最初の裏の runEnd で作るまでは項目そのものが無い
-//   絶対神ハードの記録は tiers.zkami ＝ {国:{stages:…}}（置き場は4つの国・遊べるのは森だけ。中の形は神と同じ）。これも、最初の絶対神の runEnd で作るまでは項目そのものが無い
+//   絶対神ハードの記録は tiers.zkami ＝ {国:{stages:…}}（置き場は4つの国・遊べる国は core の MODE_TABLE の lands。中の形は神と同じ）。これも、最初の絶対神の runEnd で作るまでは項目そのものが無い
 //   裏（ふつう）の記録は tiers.lapPlain（形も、作る時も、裏（ハード）と同じ）
 //   鬼ハードの、森のほかの3つの国の記録は tiers.oniRest、裏（鬼ハード）の記録は tiers.lapOni（4つの国）。形も、作る時も、裏（ハード）と同じ。遊べる国（core の MODE_TABLE の lands）でない国の分は、置き場だけ
-//   tiers.kamiRest（神の、森のほかの3つの国）と、lapKami・lapZkami（裏の 神・絶対神。4つの国）は、置き場だけ。まだ遊べないので、この版が作る事は無く、ある時は中身を変えずに持ち続ける
+//   神ハードの、森のほかの3つの国の記録は tiers.kamiRest。形も、作る時も、tiers.kami と同じ
+//   lapKami・lapZkami（裏の 神・絶対神。4つの国）は、置き場だけ。まだ遊べないので、この版が作る事は無く、ある時は中身を変えずに持ち続ける
 //   tiers.akuma・uchu・ijigen（絶対神の上の段の 悪魔ハード・宇宙ハード・異次元ハード）と、lapAkuma・lapUchu・lapIjigen（その裏）も、置き場だけ（どれも4つの国。中の形は神と同じ）。遊び方の表（core の MODE_TABLE）にも、まだ行が無い
 //   こういう「ある時だけの項目」は、下の TIER_EXTRAS の表に1行ずつ書く。作る・読む・控える・戻す・クラウドから取り込む所は、全部この表を読む（store・sync も）
 // slotOf(mode, land) → その遊び方の、その国の記録を置く鍵（tiers の中の名前）か null。鍵があっても、遊べるとは限らない（遊べる国は core の MODE_TABLE の lands）
@@ -171,7 +172,7 @@
     { key: 'speedZettai', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
     { key: LAP2, since: 4, copy: 'adv_tiers_v4', shape: 'stages', lands: LANDS },
     { key: ZKAMI, since: 5, copy: 'adv_tiers_v5', shape: 'stages', lands: LANDS },
-    // ここから下は、裏（ふつう）の lapPlain・裏（鬼ハード）の lapOni・鬼ハードの森のほかの国の oniRest のほかは、置き場だけ（まだ遊べない）
+    // ここから下は、裏（ふつう）の lapPlain・裏（鬼ハード）の lapOni・鬼ハードと神ハードの森のほかの国の oniRest と kamiRest のほかは、置き場だけ（まだ遊べない）
     { key: 'oniRest', mode: 'oni', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: ['mul', 'dl', 'kj'] },
     { key: 'kamiRest', mode: KAMI, since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: ['mul', 'dl', 'kj'] },
     { key: 'lapPlain', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },

@@ -27,7 +27,7 @@
     dl: { boss: '塔の ぬし', ask: '□に 入る 数は いくつかな？', out: 'さいごの 問題は こう とくよ' },
     kj: { boss: '里の ぬし', ask: '4つの 中から えらんでね', out: 'こたえは これだよ' }
   };
-  const kindOf = q => (q.kami ? 'kami' : q.land);   // 問題の型。見せ方と入力は、これで引く
+  const kindOf = q => (q.kami ? 'kami' : q.land);   // 問題の型。見せ方と入力は、これで引く（「つくる」問題は、どの国でも 'kami'）
   const KJ_ASK = {
     m2t: 'この いみの ことばは どれ？', t2m: 'この ことばの いみは どれ？', blank: '〔　〕に 入る ことばは どれ？',
     sim: 'これと にた いみの ことばは どれ？', opp: 'これと はんたいの いみの ことばは どれ？'
@@ -168,7 +168,7 @@
     return marked.split('\n').filter(Boolean).map(t => h('span', {}, t));
   }
   // 神ハードの式は、× と ＋ と ＝ の前で折る
-  const answerParts = (q, built) => (q.kami ? answerLine(q, built).replace(/ (?=[×＋＝])/g, '\n').split('\n').map(t => h('span', { class: 'adv-kami-part' }, t)) : formulaParts(answerLine(q)));
+  const answerParts = (q, built) => (kindOf(q) === 'kami' ? answerLine(q, built).replace(/ (?=[×＋＝])/g, '\n').split('\n').map(t => h('span', { class: 'adv-kami-part' }, t)) : formulaParts(answerLine(q)));
   const formulaSize = text => (text.length > 15 ? 'long' : text.length > 9 ? 'mid' : 'short');
 
   /* ---------- ことわざの読みと、折る所 ---------- */
@@ -232,7 +232,7 @@
     return h('div', { class: 'adv-kami-ask' }, q.prompt.map((line, i) => h('p', { 'data-sub': i && q.kind === 'pair' ? '1' : null }, big(line))), q.help ? h('p', { class: 'adv-kami-help' }, h('span', {}, 'ヒント'), q.help) : null);
   }
   function solutionRows(q) {
-    if (q.kami) return K.kamiSolution(q).map(line => h('li', {}, A.sumLine(line)));
+    if (kindOf(q) === 'kami') return K.kamiSolution(q).map(line => h('li', {}, A.sumLine(line)));
     if (q.land !== 'pf') return q.explain.map(line => h('li', {}, line));
     return C.pfSolution(q).rows.map(r => h('li', { class: 'adv-play-rung' },
       r.p ? art(ART.shard(r.p), 'adv-play-rung-p') : h('span', { class: 'adv-play-rung-p' }),
@@ -324,7 +324,10 @@
     h('ul', {}, howLines(q).concat(chance, goal || []).map(t => h('li', {}, rt(t)))));
 
   // 神ハードの「？」は、その問題の ひでんの書と、手の説明
-  const kamiHow = (q, chance, goal) => ({ title: rt(K.kamiBook(q.kind).title), body: A.bookPage(q.kind, q.form === 'cube', [K.KAMI_HOW, chance, goal]) });
+  function kamiHow(q, chance, goal, name, stage, mode) {
+    const near = K.kamiNear(q.kind, stage, C.makeName(mode), q.land), page = K.kamiBook(q.kind, q.form === 'cube', near, q.land);
+    return { title: rt(page.title), body: A.bookPage(page, [K.KAMI_HOW, chance, goal]) };
+  }
   // 解いている間は書を読めない段（絶対神ハード）では、書の行だけを抜いた窓
   const makeHow = (q, chance, goal, name) => ({ title: rt(`${name}の あそびかた`), body: h('div', { class: 'adv-book' }, h('ul', { class: 'adv-book-lines' }, [K.KAMI_HOW, A.makeBlind, chance, goal].map(t => h('li', {}, rt(t))))) });
   const landHow = (q, chance, goal) => ({ title: rt(`${landName(q.land)}の あそびかた`), body: howBody(q, chance, goal) });
@@ -428,7 +431,7 @@
       if (ui.q.once) return A.bindLines({ once: true }, maxShown === 0)[0];
       return `チャンスは ${C.MISS_LIMIT[ui.q.land]}回。 ${ui.q.nohint || ui.q.blind ? 'まちがえても ヒントは 出ないよ' : 'まちがえると ヒントが 出るよ'}`;
     };
-    const howTo = () => A.ask({ ...(ui.q.nobook ? makeHow : ui.q.kami ? kamiHow : landHow)(ui.q, chance(), goal(), A.tiers[mode]), ok: 'わかった', cancel: null }).then(holdAgain);
+    const howTo = () => A.ask({ ...(ui.q.nobook ? makeHow : kindOf(ui.q) === 'kami' ? kamiHow : landHow)(ui.q, chance(), goal(), A.tiers[mode], params.stage, mode), ok: 'わかった', cancel: null }).then(holdAgain);
     // 「つぎへ」「はじめる」や登場の絵の二度押しが、次に出た問題の1手目に入らないよう、少しの間 答えの手を捨てる（いのち1つの鬼ハードでは、その1手で終わってしまう）
     // data-hold は受け取らない物: 'all' 答えのボタンの全部 ／ 'send' 数を打つ国の「こたえる」・神ハードの「できた！」だけ。data-dropped は、手を捨てた後（CSS が薄く見せる）
     let holdNo = 0;
@@ -455,7 +458,7 @@
       if (phase === 'ask') hold(['mul', 'dl', 'kami'].includes(kindOf(run.q)) ? 'send' : 'all');
     }
     // 問題が出た直後。神ハードは札を置くだけでは終わらないので、「できた！」だけをよける
-    const holdFirst = () => hold(run.q.kami ? 'send' : 'all');
+    const holdFirst = () => hold(kindOf(run.q) === 'kami' ? 'send' : 'all');
     function canAnswer() {
       if (phase !== 'ask') return false;
       if (!root.dataset.hold) return true;
@@ -474,7 +477,7 @@
     // はじめての国は、1問目の前に1回だけ出す
     function teachOnce() {
       const { land } = ui.q;
-      if (ui.q.kami) {   // はじめての間では、1問目の前に「？」の窓を出す（神は ひでんの書、絶対神は 書の無い窓。遊んだ事があるかは記録で決まるので、端末には何も置かない）
+      if (kindOf(ui.q) === 'kami') {   // はじめての間では、1問目の前に「？」の窓を出す（神は ひでんの書、絶対神は 書の無い窓。遊んだ事があるかは記録で決まるので、端末には何も置かない）
         const { built, mistakes } = run.play;
         if (!A.demo && !run.results.length && !built.length && !mistakes && !S.tierStage(A.state(), mode, land, params.stage).plays) later(calm() ? 0 : 480, howTo);
         return;
@@ -552,12 +555,12 @@
     }
 
     /* ---- 相手の絵 ---- */
-    const bossIsFoe = q => stands() && q.land !== 'pf';
+    const bossIsFoe = q => stands() && !['pf', 'kami'].includes(kindOf(q));
     const seedOf = q => run.results.length + Array.from(C.questionKey(q)).reduce((n, c) => (n * 31 + c.codePointAt(0)) % 99991, 7);
     function foeArt(q, play, mood) {
       if (bossIsFoe(q)) return chiefArt(mood, chiefName());
-      if (q.kami) return art(ART.kami({ mood, label: A.tierOf(mode).who }));
-      if (q.land !== 'pf') return art(ART.creature({ land: q.land, n: 1, seed: ui.seed, mood, label: `${landName(q.land)}の 生き物` }));
+      if (kindOf(q) === 'kami') return art(ART.kami({ mood, label: A.tierOf(mode).who }));
+      if (kindOf(q) !== 'pf') return art(ART.creature({ land: q.land, n: 1, seed: ui.seed, mood, label: `${landName(q.land)}の 生き物` }));
       const n = q.blind ? q.n : play.rem;
       return art(ART.creature({ n, seed: q.n, land: 'pf', hints: q.hints, flat: q.hints === false, shadow: q.shadow, kira: run.kira, showNumber: true, mood, label: `${n} の 生き物` }));
     }
@@ -607,7 +610,7 @@
       const buddy = art(ART.companion(buddyForm, mood === 'cheer' ? 'trick' : mood || 'idle'), 'adv-play-buddy');
       if (mood === 'cheer') move(buddy, CHEER, { duration: 700 });
       ui.talk.replaceChildren(buddy,
-        h('div', { class: 'adv-play-words', 'data-tone': mood === 'happy' || mood === 'trick' ? 'good' : null }, title ? h('b', {}, rt(title)) : null, text ? h('p', {}, ui.q.land === 'kj' ? breakable(text) : rt(text)) : null));
+        h('div', { class: 'adv-play-words', 'data-tone': mood === 'happy' || mood === 'trick' ? 'good' : null }, title ? h('b', {}, rt(title)) : null, text ? h('p', {}, kindOf(ui.q) === 'kj' ? breakable(text) : rt(text)) : null));
       move(ui.talk.lastChild, [{ transform: 'translateY(10px) scale(.96)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260 });
     }
 
@@ -627,8 +630,8 @@
       ui.foe.firstChild.append(foeArt(q, run.play, 'idle'));
       ui.foe.style.setProperty('--adv-size', bodySize(q, run.play.rem));
       const behind = stands() && !bossIsFoe(q) ? chiefArt('idle') : mode === 'chest' ? art(ART.chest(false), 'adv-play-behind adv-play-behind--chest')
-        : beast && !q.kami ? art(beast('idle'), 'adv-play-behind adv-play-behind--oni') : null;   // 神は、横でなく まん中に立つ
-      ui.beast = beast && !q.kami ? behind : null;
+        : beast && kindOf(q) !== 'kami' ? art(beast('idle'), 'adv-play-behind adv-play-behind--oni') : null;   // 神は、横でなく まん中に立つ
+      ui.beast = beast && kindOf(q) !== 'kami' ? behind : null;
       if (behind && stands()) behind.classList.add('adv-play-behind');
       scene.replaceChildren(...[backdrop(), behind,
         h('div', { class: 'adv-play-chips' }, ui.combo, run.kira ? h('p', { class: 'adv-play-chip' }, 'キラの 生き物！') : null, run.eased && !run.assist ? h('p', { class: 'adv-play-chip' }, 'ヒントつき') : null, ui.pips),
@@ -647,7 +650,7 @@
       const pad = { pf: padPf, mul: padNumber, dl: padNumber, kj: padChoice, kami: padKami }[kindOf(q)](q);
       panel.replaceChildren(...(pad.top || []), ui.talk, ...pad.nodes);
       const known = !['pf', 'kami'].includes(kindOf(q)) && !q.nohint && run.play.mistakes > 0;   // 再読み込みの前に出ていたヒントを、もういちど出す
-      if (run.eased || known) speak('ヒント', q.hint); else speak(null, q.land === 'kj' ? KJ_ASK[q.form] : q.kami ? K.KAMI_HOW : LANDS[q.land].ask);
+      if (run.eased || known) speak('ヒント', q.hint); else speak(null, kindOf(q) === 'kj' ? KJ_ASK[q.form] : kindOf(q) === 'kami' ? K.KAMI_HOW : LANDS[q.land].ask);
       foldScene(true);
       clipScene();
       offKeys = A.keys(pad.keys);
@@ -681,7 +684,7 @@
       for (const way of TIGHT.slice(from, big ? -1 : undefined)) {   // 大きい字では、見出しの所にチャンスの丸が入らない
         if (way) root.dataset.tight = way; else delete root.dataset.tight;
         if (pad.getBoundingClientRect().bottom + window.scrollY > window.innerHeight) continue;
-        if (!way && run.q.kami && panel.getBoundingClientRect().bottom + window.scrollY > window.innerHeight + 1) continue;   // 神は札で段が増えるので、下の余白まで入らない時から絵を縮める（後から縮めると、キーが少し動く）
+        if (!way && kindOf(run.q) === 'kami' && panel.getBoundingClientRect().bottom + window.scrollY > window.innerHeight + 1) continue;   // 神は札で段が増えるので、下の余白まで入らない時から絵を縮める（後から縮めると、キーが少し動く）
         if (way === 'fold' && foe() < FOE_MIN) continue;
         return;
       }
@@ -774,7 +777,7 @@
     /* ---- 神ハードの「つくる」 ---- */
     function padKami(q) {
       const row = h('div', { class: 'adv-kami-cards', role: 'img' }), sum = h('span', { class: 'adv-kami-sum' });
-      const sign = q.op === 'add' ? '＋' : '×';
+      const sign = K.kamiSign(q);
       const draw = () => {   // 値は kamiShown だけから読む（見せない種類がある）
         const { built } = run.play, value = K.kamiShown(q, run.play), can = K.kamiCan(q, run.play);
         row.setAttribute('aria-label', built.length ? `つくる所。${K.kamiShownLine(q, run.play)}` : 'つくる所。まだ からっぽ');
@@ -979,11 +982,11 @@
     }
     function answerEvent(r) {
       const { q } = r;
-      const visible = q.land === 'pf' && !q.shadow && q.hints !== false;   // かげの生き物と、ハード・鬼ハードの生き物は印が見えないので、「ひみつ」に気づく数には入れない
+      const visible = kindOf(q) === 'pf' && !q.shadow && q.hints !== false;   // かげの生き物と、ハード・鬼ハードの生き物は印が見えないので、「ひみつ」に気づく数には入れない
       return {
         type: 'answer', eid: `${runId}:${run.results.length}`, mode, land: q.land, d: r.d, solvedBy: r.solvedBy,
         q: mode === 'review' ? run.questions[run.results.length - 1] : C.questionRef(q),
-        primes: q.factors || [], kira: r.kira, card: q.land === 'kj' ? q.t : null,
+        primes: q.factors || [], kira: r.kira, card: kindOf(q) === 'kj' ? q.t : null,
         marks: Object.fromEntries(Object.entries(MARKS).map(([k, p]) => [k, visible && q.n % p === 0]))
       };
     }
@@ -1041,7 +1044,7 @@
       drawAfter(q, solvedBy, light, why);
       if (solved) {
         if (combo > 1) A.sfx('combo', combo); else A.sfx('correct');
-        if (q.kami) merge(q, last(run.results).built); else defeat(q);
+        if (kindOf(q) === 'kami') merge(q, last(run.results).built); else defeat(q);
       } else {
         setMood('idle');
         setBeast('happy');
@@ -1050,11 +1053,11 @@
     // つぶれてから、はじける。ボスだけは最後の1問まで残る
     function defeat(q) {
       const sum = C.runSummary(run), gone = !bossIsFoe(q) || (guard ? sum.cleared : sum.done), { foe } = ui;
-      if (q.land !== 'pf') setMood('hit');
-      if (q.land !== 'pf') { move(foe, SQUASH, { duration: 460 }); burstIn(foe, 'star', { count: 14 }); }
-      const rank = q.land === 'kj' ? S.cardRank(A.state().cards[q.t]) || (S.keeps(mode, 'zukan') ? 1 : 0) : 0;   // 札が手に入らない遊び方で、持っていない札は 0（メダルを見せない）
-      const trophy = !gone ? null : h('p', { class: 'adv-play-trophy', 'data-size': q.land === 'kj' && !rank ? 'words' : formulaSize(answerLine(q)) }, rank ? art(ART.medal(rank), 'adv-play-medal')
-        : h('b', {}, q.land === 'pf' && !q.isPrimeCreature ? [h('span', {}, `${q.n}＝`), q.factors.map((p, i) => h('span', {}, i ? '×' : null, art(ART.shard(p), 'adv-play-shard')))] : q.land === 'kj' ? phrases(answerLine(q)).map(t => h('span', {}, t)) : formulaParts(answerLine(q))));
+      if (kindOf(q) !== 'pf') setMood('hit');
+      if (kindOf(q) !== 'pf') { move(foe, SQUASH, { duration: 460 }); burstIn(foe, 'star', { count: 14 }); }
+      const rank = kindOf(q) === 'kj' ? S.cardRank(A.state().cards[q.t]) || (S.keeps(mode, 'zukan') ? 1 : 0) : 0;   // 札が手に入らない遊び方で、持っていない札は 0（メダルを見せない）
+      const trophy = !gone ? null : h('p', { class: 'adv-play-trophy', 'data-size': kindOf(q) === 'kj' && !rank ? 'words' : formulaSize(answerLine(q)) }, rank ? art(ART.medal(rank), 'adv-play-medal')
+        : h('b', {}, kindOf(q) === 'pf' && !q.isPrimeCreature ? [h('span', {}, `${q.n}＝`), q.factors.map((p, i) => h('span', {}, i ? '×' : null, art(ART.shard(p), 'adv-play-shard')))] : kindOf(q) === 'kj' ? phrases(answerLine(q)).map(t => h('span', {}, t)) : formulaParts(answerLine(q))));
       if (trophy) {
         ui.foot = h('div', { class: 'adv-play-foot', 'data-wait': true }, trophy);   // 場所だけ先にとり、はじけた時に見せる
         scene.append(ui.foot);
@@ -1097,17 +1100,17 @@
       const explain = h('button', { class: 'adv-btn', onclick: () => { A.sfx('tap'); openSolution(); keepFocus(steps2); } }, 'かいせつ');
       const nextButton = h('button', { class: 'adv-btn adv-btn--main', onclick: next }, done ? 'けっかを 見る' : 'つぎへ');
       const lights = light.map(r => lightReward(r, q));
-      const line = h('p', { class: 'adv-play-answer', 'data-size': formulaSize(answerLine(q)) }, q.land === 'kj' ? answerLine(q) : answerParts(q));
-      panel.replaceChildren(...[ui.talk, shown && q.kami ? kamiAsk(q) : null,
-        q.land === 'kj' ? kotowazaCard(q.explain) : shown ? line : null,
+      const line = h('p', { class: 'adv-play-answer', 'data-size': formulaSize(answerLine(q)) }, kindOf(q) === 'kj' ? answerLine(q) : answerParts(q));
+      panel.replaceChildren(...[ui.talk, shown && kindOf(q) === 'kami' ? kamiAsk(q) : null,
+        kindOf(q) === 'kj' ? kotowazaCard(q.explain) : shown ? line : null,
         steps2,
         lights.length ? h('ul', { class: 'adv-chips adv-play-lights' }, lights.map(l => h('li', {}, art(l.picture), h('span', {}, l.text)))) : null,
         shown && S.keeps(mode, 'record') ? h('p', { class: 'adv-note' }, 'この問題は リベンジに 入れておくね。') : null,
-        h('div', { class: 'adv-play-acts' }, q.land === 'kj' ? null : explain, nextButton)].filter(Boolean));
-      if (shown && withLives) speak('いのちが なくなった！', why || (q.kami ? 'さいごの 数は こう つくるよ' : LANDS[q.land].out), 'idle');
+        h('div', { class: 'adv-play-acts' }, kindOf(q) === 'kj' ? null : explain, nextButton)].filter(Boolean));
+      if (shown && withLives) speak('いのちが なくなった！', why || (kindOf(q) === 'kami' ? 'さいごの 数は こう つくるよ' : LANDS[q.land].out), 'idle');
       else speak(title, text, shown ? 'idle' : last(run.results).combo >= 3 ? 'trick' : 'happy');
-      A.say([title, answerLine(q, shown ? null : built), text, q.land === 'kj' ? q.explain.m : '', ...lights.map(l => l.text)].filter(Boolean).join('。'));
-      if (shown && q.land !== 'kj') openSolution([stopped ? title : null, why].filter(Boolean).join('。'));
+      A.say([title, answerLine(q, shown ? null : built), text, kindOf(q) === 'kj' ? q.explain.m : '', ...lights.map(l => l.text)].filter(Boolean).join('。'));
+      if (shown && kindOf(q) !== 'kj') openSolution([stopped ? title : null, why].filter(Boolean).join('。'));
       lights.forEach((l, i) => later(500 + i * 260, () => A.sfx(l.tone)));
       panel.querySelectorAll('.adv-play-lights li').forEach((li, i) => move(li, RISE, { delay: 500 + i * 260 }));
       offKeys = A.keys({ Enter: next, ' ': next });
@@ -1132,7 +1135,7 @@
     function entranceWords() {
       const { total, needFirst, shields, lives } = C.runSummary(run), stage = stageName(params.stage);
       if (guard) return { kicker: `むげんの塔 ${params.floor}階`, name: '塔の 番人', line: `${total}問中 ${needFirst}問 いっぱつで とおれる` };
-      if (isMake(mode)) return { kicker: `${A.tiers[mode]} ${stage}`, name: K.kamiStage(params.stage, C.makeName(mode)).name, line: `いのちは ${lives}こ。${total}問 ぜんぶ つくりきれ！` };
+      if (isMake(mode)) return { kicker: `${A.tiers[mode]} ${stage}`, name: C.kamiRoom(mode, params.land, params.stage).name, line: `いのちは ${lives}こ。${total}問 ぜんぶ つくりきれ！` };
       if (styleOf(mode) === 'lives') return { kicker: `${A.tiers[mode]} ${stage}`, name: A.tierOf(mode).who, line: `いのちは ${lives}こ。${total}問 ぜんぶ ときぬけ！`, bind: newBind() };
       const boss = `まもりは ${shields}まい。${total}問中 ${needFirst}問 いっぱつで かてる`;
       if (isTier(mode)) return { kicker: `${landName(run.land)} ${A.tiers[mode]}`, name: isBoss(run) ? chiefName() : stage, line: isBoss(run) ? boss : `${total}問中 ${needFirst}問 いっぱつで クリア`, bind: newBind() };
@@ -1230,6 +1233,14 @@
     if (run.questions.length < REVIEW_QUESTIONS) return true;
     return tally.ended && C.runSummary(run).cleared ? !tally.gain : A.summary().reviewXpLeft === 0;
   }
+  // 「つくる」問題の ボスに かった時の、国ごとの言い方
+  const MAKE_OF = {
+    pf: '数を つくる',
+    // かけ算の峠
+    mul: 'かけ算の',
+    // 分配の塔
+    dl: '分配の'
+  };
   function headline(mode, params, sum, drill, away) {
     const lack = sum.needFirst - sum.firstCount;
     const name = params.stage ? stageName(params.stage) : '', boss = params.stage === BOSS_STAGE;
@@ -1249,7 +1260,7 @@
       },
       make: () => {
         const left = sum.toGo.questions, { who } = A.tierOf(mode);
-        if (sum.cleared) return boss ? [`${K.kamiStage(params.stage, C.makeName(mode)).name}を クリア！！`, sum.stars === 3 ? `いのちを まもりきった！ きみは 数を つくる ${who}だ！` : `${who}も おどろく 力だ！ きみは 数を つくる ${who}だ！`] : [`${A.tiers[mode]} ${name} クリア！`, sum.stars === 3 ? `おてつき 0！ ${who}も にっこり！` : `いのちを ${sum.livesLeft}こ のこして つくりきった！ すごい！`];
+        if (sum.cleared) return boss ? [`${C.kamiRoom(mode, params.land, params.stage).name}を クリア！！`, sum.stars === 3 ? `いのちを まもりきった！ きみは ${MAKE_OF[params.land]} ${who}だ！` : `${who}も おどろく 力だ！ きみは ${MAKE_OF[params.land]} ${who}だ！`] : [`${A.tiers[mode]} ${name} クリア！`, sum.stars === 3 ? `おてつき 0！ ${who}も にっこり！` : `いのちを ${sum.livesLeft}こ のこして つくりきった！ すごい！`];
         return [`あと ${left}問だった！`, left === sum.total ? (C.stageRule({ mode, land: params.land, stage: params.stage }).binds ? 'ちずに もどって、ひでんの書を よもう' : 'ひでんの書を よんで、もういちど いこう！') : `${sum.total}問中 ${sum.total - left}問 つくれたよ。${who}も 見ていたよ`];
       },
       stage: () => (sum.escaped ? ['ボスは にげていった', 'とき方は 見たね。もう一度 ちょうせんしよう']
@@ -1390,9 +1401,9 @@
   function lookBack(run, title) {
     const shown = run.results.filter(r => r.solvedBy === 'shown').map(r => r.q);   // 神ハードは その1問で終わったので、開いて見せる
     if (!shown.length) return null;
-    return h('section', { class: 'adv-play-look' }, h('h2', {}, title || 'とき方を 見た 問題'), h('ul', {}, shown.map(q => h('li', {}, h('details', { open: Boolean(q.kami) },
-      h('summary', {}, h('b', { class: 'adv-play-look-q' }, q.land === 'kj' ? q.explain.t : answerParts(q))),
-      q.kami ? kamiAsk(q) : null, q.land === 'kj' ? h('p', {}, q.explain.m) : h('ol', { class: 'adv-play-solution' }, solutionRows(q)))))));
+    return h('section', { class: 'adv-play-look' }, h('h2', {}, title || 'とき方を 見た 問題'), h('ul', {}, shown.map(q => h('li', {}, h('details', { open: kindOf(q) === 'kami' },
+      h('summary', {}, h('b', { class: 'adv-play-look-q' }, kindOf(q) === 'kj' ? q.explain.t : answerParts(q))),
+      kindOf(q) === 'kami' ? kamiAsk(q) : null, kindOf(q) === 'kj' ? h('p', {}, q.explain.m) : h('ol', { class: 'adv-play-solution' }, solutionRows(q)))))));
   }
   // 塔の階だん。クリアすると、相棒が今の階から着いた階まで とびのぼる
   function towerStairs(floor, climb, form) {
@@ -1615,9 +1626,9 @@
     A.go('play', { ...params, resume: true });
   }
   const F = 'first';
-  // 上の遊び方が開いた記録。森の それぞれを、その面まで クリアした形
-  function openTiers(uraTop, oniTop, kamiTop = 0, lapTop = 0, zkamiTop = 0) {
-    for (const [mode, top] of [['ura', uraTop], ['oni', oniTop], ['kami', kamiTop], ['zkami', zkamiTop], ['lap2', lapTop]]) for (let stage = 1; stage <= top; stage++) A.commit({ type: 'runEnd', eid: `mihon:${mode}:${stage}`, mode, land: 'pf', stage, cleared: true, stars: 3 - stage % 2, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 60000 });
+  // 上の遊び方が開いた記録。その国（省くと森）の それぞれを、その面まで クリアした形
+  function openTiers(uraTop, oniTop, kamiTop = 0, lapTop = 0, zkamiTop = 0, land = 'pf') {
+    for (const [mode, top] of [['ura', uraTop], ['oni', oniTop], ['kami', kamiTop], ['zkami', zkamiTop], ['lap2', lapTop]]) for (let stage = 1; stage <= top; stage++) A.commit({ type: 'runEnd', eid: `mihon:${mode}:${stage}`, mode, land, stage, cleared: true, stars: 3 - stage % 2, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 60000 });
   }
   A.demoScene('map-ura', () => { openTiers(3, 1); A.showTier('ura'); A.go('map', { land: 'pf' }); });
   A.demoScene('map-oni', () => { openTiers(3, 1); A.showTier('oni'); A.go('map', { land: 'pf' }); });
@@ -1628,29 +1639,32 @@
   A.demoScene('result-ura', () => { openTiers(3, 0); demoPlay({ mode: 'ura', land: 'pf', stage: 3, answers: allFirst({ mode: 'ura', land: 'pf', stage: 3 }), ended: true }); });
   A.demoScene('result-oni', () => { openTiers(3, 2); demoPlay({ mode: 'oni', land: 'pf', stage: 2, answers: allFirst({ mode: 'oni', land: 'pf', stage: 2 }), ended: true }); });
   A.demoScene('result-oni-out', () => { openTiers(3, 1); demoPlay({ mode: 'oni', land: 'pf', stage: 2, answers: allFirst({ mode: 'oni', land: 'pf', stage: 2 }).slice(2), out: true, ended: true }); });
-  /* 神ハード */
-  const kamiRoom = stage => ({ mode: 'kami', land: 'pf', stage });
-  A.demoScene('map-kami', () => { openTiers(3, 2, 3); A.showTier('kami'); A.go('map', { land: 'pf' }); });
-  A.demoScene('intro-kami', () => { openTiers(3, 2, 3); A.showTier('kami'); A.go('map', { land: 'pf' }); document.querySelector('.adv-square[data-stage="4"] button').click(); });
-  A.demoScene('battle-kami', () => demoPlay({ ...kamiRoom(3), answers: [F, F], play: { built: [2, 5, 7] } }));
-  A.demoScene('battle-kami-miss', () => {
-    demoPlay({ ...kamiRoom(1), answers: [F], play: { built: [2, 2, 3, 13] } });
-    delete live.panel.closest('.adv-view').dataset.hold;   // 見本は待たずに押す
-    live.panel.querySelector('.adv-play-send').click();
-  });
-  A.demoScene('result-kami', () => { openTiers(3, 2, 3); demoPlay({ ...kamiRoom(3), answers: allFirst(kamiRoom(3)), ended: true }); });
-  A.demoScene('result-kami-out', () => { openTiers(3, 2, 3); demoPlay({ ...kamiRoom(4), answers: allFirst(kamiRoom(4)).slice(2), out: true, ended: true }); });
-  A.demoScene('clear-kami-8', () => { openTiers(3, 2, 8); demoPlay({ ...kamiRoom(8), answers: allFirst(kamiRoom(8)), ended: true }); });
-  /* 絶対神ハード */
-  const zkamiRoom = stage => ({ mode: 'zkami', land: 'pf', stage }), openTop = top => openTiers(3, 2, 2, 0, top);
-  const zkamiMap = top => { openTop(top); A.showTier('zkami'); A.go('map', { land: 'pf' }); };
-  A.demoScene('map-zkami', () => zkamiMap(3));
-  A.demoScene('intro-zkami', () => { zkamiMap(5); document.querySelector('.adv-square[data-stage="6"] button').click(); });
-  A.demoScene('battle-zkami', () => demoPlay({ ...zkamiRoom(3), answers: [F, F], play: { built: [2, 5, 7] } }));
-  A.demoScene('battle-zkami-how', () => { demoPlay({ ...zkamiRoom(3), answers: [F, F], play: { built: [2, 5, 7] } }); live.panel.closest('.adv-view').querySelector('.adv-play-help').click(); });
-  A.demoScene('result-zkami', () => { openTop(3); demoPlay({ ...zkamiRoom(3), answers: allFirst(zkamiRoom(3)), ended: true }); });
-  A.demoScene('result-zkami-out', () => { openTop(3); demoPlay({ ...zkamiRoom(4), answers: allFirst(zkamiRoom(4)).slice(2), out: true, ended: true }); });
-  A.demoScene('clear-zkami-8', () => { openTop(8); demoPlay({ ...zkamiRoom(8), answers: allFirst(zkamiRoom(8)), ended: true }); });
+  /* 神ハードと 絶対神ハード。森の場面は そのままの名前、ほかの国は 後ろに国の鍵（例 battle-kami-mul） */
+  for (const land of C.MODE_TABLE.kami.lands) {
+    const scene = (name, fn) => A.demoScene(land === 'pf' ? name : `${name}-${land}`, fn), open = (...tops) => openTiers(...tops, land), toMap = tier => { A.showTier(tier); A.go('map', { land }); };
+    const kamiRoom = stage => ({ mode: 'kami', land, stage });
+    scene('map-kami', () => { open(3, 2, 3, 0, 0); toMap('kami'); });
+    scene('intro-kami', () => { open(3, 2, 3, 0, 0); toMap('kami'); document.querySelector('.adv-square[data-stage="4"] button').click(); });
+    scene('battle-kami', () => demoPlay({ ...kamiRoom(3), answers: [F, F], play: { built: [2, 5, 7] } }));
+    scene('battle-kami-miss', () => {
+      demoPlay({ ...kamiRoom(1), answers: [F], play: { built: [2, 2, 3, 13] } });
+      delete live.panel.closest('.adv-view').dataset.hold;   // 見本は待たずに押す
+      live.panel.querySelector('.adv-play-send').click();
+    });
+    scene('result-kami', () => { open(3, 2, 3, 0, 0); demoPlay({ ...kamiRoom(3), answers: allFirst(kamiRoom(3)), ended: true }); });
+    scene('result-kami-out', () => { open(3, 2, 3, 0, 0); demoPlay({ ...kamiRoom(4), answers: allFirst(kamiRoom(4)).slice(2), out: true, ended: true }); });
+    scene('clear-kami-8', () => { open(3, 2, 8, 0, 0); demoPlay({ ...kamiRoom(8), answers: allFirst(kamiRoom(8)), ended: true }); });
+    /* 絶対神ハード */
+    const zkamiRoom = stage => ({ mode: 'zkami', land, stage }), openTop = top => open(3, 2, 2, 0, top);
+    const zkamiMap = top => { openTop(top); toMap('zkami'); };
+    scene('map-zkami', () => zkamiMap(3));
+    scene('intro-zkami', () => { zkamiMap(5); document.querySelector('.adv-square[data-stage="6"] button').click(); });
+    scene('battle-zkami', () => demoPlay({ ...zkamiRoom(3), answers: [F, F], play: { built: [2, 5, 7] } }));
+    scene('battle-zkami-how', () => { demoPlay({ ...zkamiRoom(3), answers: [F, F], play: { built: [2, 5, 7] } }); live.panel.closest('.adv-view').querySelector('.adv-play-help').click(); });
+    scene('result-zkami', () => { openTop(3); demoPlay({ ...zkamiRoom(3), answers: allFirst(zkamiRoom(3)), ended: true }); });
+    scene('result-zkami-out', () => { openTop(3); demoPlay({ ...zkamiRoom(4), answers: allFirst(zkamiRoom(4)).slice(2), out: true, ended: true }); });
+    scene('clear-zkami-8', () => { openTop(8); demoPlay({ ...zkamiRoom(8), answers: allFirst(zkamiRoom(8)), ended: true }); });
+  }
   /* 裏（ハード） */
   const lapRoom = (stage, land = 'pf') => ({ mode: 'lap2', land, stage });
   const lapMap = top => { openTiers(3, 2, 1, top); A.showTier('lap2'); A.go('map', { land: 'pf' }); };
