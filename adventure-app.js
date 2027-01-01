@@ -143,7 +143,7 @@
   // 神ハード。問題の部品（adventure-kami.js）が読めない時は、行ごと無い（ほかの遊び方は そのまま遊べる）
   // MAKE_NAMES は、その部品を使う遊び方（「つくる」問題）の全部の名前。部品が読めない回の知らせも、ここから読む
   const KAMI = root.ADV_KAMI, MAKE_NAMES = Object.freeze({ kami: '神ハード', zkami: '絶対神ハード' });
-  // 「つくる」問題の、国ごとの言い方（地図の上の1行）
+  // 「つくる」問題の、国ごとの言い方（地図の上の1行と、神が開いた知らせ）
   const MAKE_ABOUT = {
     pf: '素数を おいて、ぴったりの 数を つくろう',
     // かけ算の峠
@@ -1940,7 +1940,7 @@
     rival: r => ({ name: ART.RIVALS[r.rival].name, line: `${ART.RIVALS[r.rival].tagline}と きょうそう できるよ`, picture: rivalArt(r.rival, 'happy') }),
     ura: r => ({ name: `${LANDS[r.land].name}の ハード`, line: '地図の「あそびかた」から えらべるよ', picture: ART.boss(r.land, 'idle') }),
     oni: r => ({ name: `${LANDS[r.land].name}の 鬼ハード`, line: 'いのちが なくなったら おしまい。きみに ときぬけるかな？', picture: ART.oni({ mood: 'happy' }) }),
-    kami: r => ({ name: `${LANDS[r.land].name}の ${MAKE_NAMES.kami}`, line: '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
+    kami: r => ({ name: `${LANDS[r.land].name}の ${MAKE_NAMES.kami}`, line: [MAKE_ABOUT[r.land], 'きみに できるかな？'].filter(Boolean).join('。'), picture: ART.kami({ mood: 'happy' }) }),
     zkami: r => ({ name: `${LANDS[r.land].name}の ${MAKE_NAMES.zkami}`, line: '数を つくっても、できあがるまで 見えないよ。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     lap2: r => ({ name: TIERS.lap2, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
     lapPlain: r => ({ name: TIERS.lapPlain, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),

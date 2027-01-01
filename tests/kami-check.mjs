@@ -532,7 +532,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
       noError(b, `${land} 書の一覧`);
       await b.close();
     }
-    /* 登場: 神の8つの間の名前が、幅390で1行のまま画面に入る（絶対神と、もっと狭い画面は zkami-check.mjs） */
+    /* 登場: 峠・塔の神の8つの間の名前が（この繰り返しは峠・塔だけ。森は別で、ここでは見ていない）、幅390で1行のまま画面に入る（絶対神と、もっと狭い画面は zkami-check.mjs） */
     {
       const p = await open('', { ...PHONE, storage: { ...saved({ kami: 8, zkami: 8, land }), advcfg_tier: 'kami' } });
       for (const [mode, stages] of [['kami', [1, 2, 3, 4, 5, 6, 7, 8]], ['zkami', [4, 6, 8]]]) for (const stage of stages) {

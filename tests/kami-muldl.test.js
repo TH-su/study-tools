@@ -109,6 +109,25 @@ test('書: その面に出る種類の頁が、その国の言い方で出る。
   assert.notEqual(KAMI.kamiBook('gcd', false, false, 'dl').title, KAMI.kamiBook('gcd').title, '森の頁は森の言い方のまま');
 });
 
+/* ---------- 神が開いた知らせ ---------- */
+// 画面の2つの表（adventure-app.js の MAKE_ABOUT と UNLOCKS）を、ファイルから切り出して動かす。文は手で書いた物
+test('知らせ: 神ハードが開いた時の文は、その国の言い方。「つくる」問題で遊べる国の全部に言い方の行があり、行の無い国でも undefined や空の文にならない', () => {
+  const text = fs.readFileSync(path.join(__dirname, '..', 'adventure-app.js'), 'utf8'), cut = name => text.match(new RegExp(`const ${name} = (\\{[\\s\\S]*?\\n  \\});`));
+  const about = cut('MAKE_ABOUT'), unlocks = cut('UNLOCKS');
+  assert.ok(about && unlocks, 'adventure-app.js の MAKE_ABOUT か UNLOCKS の書き方が変わった');
+  const LANDS = Object.fromEntries([...CORE.LANDS, 'nazo'].map(land => [land, { name: land }]));   // nazo は、言い方の行が まだ無い国
+  const { MAKE_ABOUT, UNLOCKS } = new Function('LANDS', 'MAKE_NAMES', 'ART', `const MAKE_ABOUT = ${about[1]}; return { MAKE_ABOUT, UNLOCKS: ${unlocks[1]} };`)(LANDS, { kami: '神ハード' }, { kami: () => '' });
+  const lands = [...new Set(Object.values(CORE.MODE_TABLE).filter(m => m.make).flatMap(m => m.lands))], line = land => UNLOCKS.kami({ what: 'kami', land }).line;
+  assert.ok(lands.length >= 3 && lands.every(land => MAKE_ABOUT[land]), lands.join());
+  assert.deepEqual(['pf', 'mul', 'dl'].map(line), [
+    '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？',
+    '素数を おいて、かけ算を 組みなおそう。きみに できるかな？',
+    '素数を おいて、くくった 数を つくろう。きみに できるかな？'
+  ]);
+  assert.equal(new Set(lands.map(line)).size, lands.length, '国ごとに ちがう文');
+  assert.equal(line('nazo'), 'きみに できるかな？');
+});
+
 /* ---------- 1回の経験値 ---------- */
 test('経験値: 全部いっぱつ・レベル99でも、1回の合計は 2000 まで（記録に入る上限で切れない）', async () => {
   const { fullXp } = await import('./land-rates.mjs');
