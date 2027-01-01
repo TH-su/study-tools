@@ -1,13 +1,15 @@
-// 神ハード（森の mode 'kami'）と絶対神ハード（'zkami'）の「つくる」型の問題。素数を札として置き、条件に合う数をつくる。
+// 神ハード（mode 'kami'）と絶対神ハード（'zkami'）の「つくる」型の問題。素数を札として置き、条件に合う数をつくる。
 // 決まりは adventure-core.js と同じ: 画面・保存・時計に触らない純関数だけ・乱数は引数の rng だけ・渡された物は書き換えない・返す物は全部 JSON にできる素の値。
 // 回の進行（startRun・runNextQuestion・runAnswer・runSummary）は core の口をそのまま使う。core が、ここの口を呼ぶ。
 //
 // ■ 画面が使う口
-// MAKE_RULES[tier][stage]              段（'kami'・'zkami'）とステージごとの表。KAMI_RULES は神の分
+// どの口も、land はその回の国（省くと森 'pf'）。国の表に行が無ければ、森の物で埋めずに「無い」と答える
+// MAKE_RULES[tier][stage]              森の、段（'kami'・'zkami'）とステージごとの表。KAMI_RULES は神の分。全部の国の表は LAND_RULES（国 → 段 → 面）で、MAKE_RULES は その森の分の別名
 // KAMI_RULES[stage]                    ステージ（1〜8）ごとの問題数・いのち・種類・数の範囲。難しさはこの表だけで決まる（tests/kami-rates.mjs の表を見て決めた）
-// kamiStage(stage, tier?) → { stage, name（間の名前）, line（種類の一言）, questions, lives, kinds:[種類…] } か null（無いステージ）
-// kamiQuestion(stage, rng, { recent:[問題の印…], past:[この回で出た q…], tier, binds }) → q     ふだんは core の runNextQuestion が呼ぶ。tier は段（省くと神）・binds は q に付ける しばりの印（無ければ付けない）
-//   q ＝ { land:'pf', d:12, kami:true, kind, form, op:'mul'|'add', need, 材料, prompt:[行…], help, keys:[15個・小さい順], answer, explain:[行…], hints:false }
+// kamiStage(stage, tier?, land?) → { stage, name（間の名前）, line（種類の一言）, questions, lives, kinds:[種類…] } か null（無いステージ）
+// kamiPages(stage, tier?, land?) → [書の頁…]（kamiBook と同じ形）   その面に出る種類の頁。足す行（立方数・つぎの平方数）も、その面の表から決めて入れてある。無い面は []
+// kamiQuestion(stage, rng, { recent:[問題の印…], past:[この回で出た q…], tier, land, binds }) → q     ふだんは core の runNextQuestion が呼ぶ。tier は段（省くと神）・binds は q に付ける しばりの印（無ければ付けない）
+//   q ＝ { land（その回の国）, d:12, kami:true, kind, form, op:'mul'|'add', need, 材料, prompt:[行…], help, keys:[15個・小さい順], answer, explain:[行…], hints:false }
 //     kind 'lcm'|'gcd'|'square'|'divisors'|'pair'|'fermat'
 //     form lcm・gcd は 'two'|'three'、square は 'square'（平方数）|'cube'（立方数）、divisors は 'plain'|'set'（使う素数が決まっている）、pair は 'any'|'max'|'min'|'triple'、fermat は 'help'|'plain'
 //     need   札の数が決まっている時の数（決まっていない時は null）
@@ -33,7 +35,7 @@
 // kamiAnswer(q, built?) → 文字          答えの行。答えが1つでない物は、built が正解ならそれ、でなければ例の1つ。結果の1問（run.results）は built（小さい順）を持つ
 // kamiSolution(q) → [行…]               解き方の行（q.explain）
 // kamiKey(q) → 文字列                   同じ問題かどうかの印（core の questionKey も、これを返す）
-// kamiBook(kind, cube?, near?) → { kind, title, lines:[行…], examples:[問題の印…] }   ひでんの書の1枚。examples は、行に載せた例の印（出題しない問題）。cube が true なら、立方数の行も入れる。near が true なら、1回目の平方数で当たらない時の行も入れる（表の fermat に near がある間）。問題からは kamiBook(q.kind, q.form === 'cube')
+// kamiBook(kind, cube?, near?, land?) → { kind, title, lines:[行…], examples:[問題の印…] }   ひでんの書の1枚。examples は、行に載せた例の印（出題しない問題）。cube が true なら、立方数の行も入れる。near が true なら、1回目の平方数で当たらない時の行も入れる（表の fermat に near がある間）。問題からは kamiBook(q.kind, q.form === 'cube')
 // KAMI_MAX_CARDS ／ KAMI_MAX_VALUE      札の数とかけ算の値の上限 ／ KAMI_HOW 手の説明の1行
 (function (root) {
   'use strict';
@@ -102,7 +104,14 @@
       } }
   ];
   // 段（遊び方の mode）ごとの表。段を渡さない時は、神ハード
-  const MAKE_RULES = { kami: KAMI_RULES, zkami: ZKAMI_RULES };
+  // 国 → 段 → 面。まだ無い国は、行ごと書かない
+  const LAND_RULES = {
+    pf: { kami: KAMI_RULES, zkami: ZKAMI_RULES },
+    // かけ算の峠（mul）
+    // 分配の塔（dl）
+    // ことわざの里（kj）
+  };
+  const MAKE_RULES = LAND_RULES.pf;   // 森の分の別名
 
   /* ---------- 数の道具 ---------- */
   // 読み込む順番に縛られないよう、呼ばれた時に探す（core も、ここを呼ばれた時に探す）
@@ -338,15 +347,16 @@
   const keyOf = (kind, m) => `kami:${kind}:${KINDS[kind].key(m)}`;
   const kamiKey = q => keyOf(q.kind, q);
   // 書は解いている間も読めるので、書の例と同じ問題は、どの間でも出さない
-  const examplesOf = kind => BOOKS[kind].examples.map(m => keyOf(kind, m));
-  const ruleOf = (tier, stage) => (own(MAKE_RULES, tier) || [])[stage];
-  // 表と書だけで決まるので、1度作ったら使い回す（段と面で範囲がちがうので、控えの鍵には両方を入れる）
+  // 抜くのは、その国の頁の例だけ（ほかの国の頁に例を足しても、この国の問題の列は変わらない）
+  const examplesOf = (kind, land) => bookOf(kind, land).examples.map(m => keyOf(kind, m));
+  const ruleOf = (tier, stage, land = 'pf') => (own(own(LAND_RULES, land) || {}, tier) || [])[stage];
+  // 表と書だけで決まるので、1度作ったら使い回す（段・国・面で範囲がちがうので、控えの鍵には全部を入れる）
   const pools = {};
-  function poolOf(tier, stage, kind, form) {
-    const at = [tier, stage, kind, form].join();
+  function poolOf(tier, land, stage, kind, form) {
+    const at = [tier, land, stage, kind, form].join();
     if (!pools[at]) {
-      const shown = examplesOf(kind);
-      pools[at] = KINDS[kind].pool(ruleOf(tier, stage).forms[kind][form], form).map(g => g.filter(m => !shown.includes(keyOf(kind, m)))).filter(g => g.length);
+      const shown = examplesOf(kind, land);
+      pools[at] = KINDS[kind].pool(ruleOf(tier, stage, land).forms[kind][form], form).map(g => g.filter(m => !shown.includes(keyOf(kind, m)))).filter(g => g.length);
     }
     return pools[at];
   }
@@ -364,22 +374,22 @@
     const at = m => recent.lastIndexOf(keyOf(kind, m)), left = recent.length ? groups.map(g => g.filter(m => at(m) < 0)).filter(g => g.length) : groups;
     return left.length ? pick(rng, pick(rng, left)) : groups.flat().reduce((a, b) => (at(b) < at(a) ? b : a));
   }
-  function makeQuestion(range, kind, form, m, rng) {
+  function makeQuestion(land, range, kind, form, m, rng) {
     const { op, need, answer, text, explain, help, keys } = KINDS[kind], list = answer(m, form);
     return {
-      land: 'pf', d: D, kami: true, kind, form, op, need: need ? need(form) : null, ...m,
+      land, d: D, kami: true, kind, form, op, need: need ? need(form) : null, ...m,
       prompt: text(m, form), help: help && form === 'help' ? help(m, list) : null, keys: keys ? keys(list, rng, range) : plainKeys(),
       answer: list, explain: explain(m, form, list), hints: false
     };
   }
   function kamiQuestion(stage, rng, ctx) {
-    const { recent = [], past = [], tier = 'kami', binds } = ctx || {}, rule = ruleOf(tier, stage);
-    if (!rule) throw new Error(`「つくる」問題に無いステージです: ${tier} ${stage}`);
+    const { recent = [], past = [], tier = 'kami', land = 'pf', binds } = ctx || {}, rule = ruleOf(tier, stage, land);
+    if (!rule) throw new Error(`「つくる」問題に無いステージです: ${tier} ${land} ${stage}`);
     const [kind, form] = nextForm(rule, rng, past);
-    return { ...makeQuestion(rule.forms[kind][form], kind, form, drawFrom(poolOf(tier, stage, kind, form), kind, rng, recent), rng), ...binds };   // しばりの印は、ここでだけ付ける（神には無い）
+    return { ...makeQuestion(land, rule.forms[kind][form], kind, form, drawFrom(poolOf(tier, land, stage, kind, form), kind, rng, recent), rng), ...binds };   // しばりの印は、ここでだけ付ける（神には無い）
   }
-  function kamiStage(stage, tier = 'kami') {
-    const rule = ruleOf(tier, stage);
+  function kamiStage(stage, tier = 'kami', land) {
+    const rule = ruleOf(tier, stage, land);
     return rule ? { stage, name: rule.name, line: rule.line, questions: rule.questions, lives: rule.lives, kinds: Object.keys(rule.forms) } : null;
   }
 
@@ -450,14 +460,27 @@
       near: ['ひいた 答えが 平方数に ならない時は、つぎの 数の 平方数で もういちど ためす']
     }
   };
-  function kamiBook(kind, cube, near) {
-    const book = own(BOOKS, kind);
-    return book ? { kind, title: book.title, lines: book.lines.concat((cube && book.cube) || [], (near && book.near) || []), examples: examplesOf(kind) } : null;
+  // 国 → 種類 → 頁。その国の頁が無い種類は、森の頁を使う（同じ種類を国の言い方で見せる時だけ、その国の行に書く）
+  const LAND_BOOKS = {
+    pf: BOOKS,
+    // かけ算の峠（mul）
+    // 分配の塔（dl）
+    // ことわざの里（kj）
+  };
+  const bookOf = (kind, land) => own(own(LAND_BOOKS, land) || {}, kind) || own(BOOKS, kind);
+  function kamiBook(kind, cube, near, land = 'pf') {
+    const book = bookOf(kind, land);
+    return book ? { kind, title: book.title, lines: book.lines.concat((cube && book.cube) || [], (near && book.near) || []), examples: examplesOf(kind, land) } : null;
+  }
+  function kamiPages(stage, tier = 'kami', land = 'pf') {
+    const { forms } = ruleOf(tier, stage, land) || { forms: {} };
+    // cube 立方数も出る間か ／ near 二乗の差が、いちばん近い平方数では当たらない事もある間か
+    return Object.keys(forms).map(kind => kamiBook(kind, Boolean(forms[kind].cube), Object.values(forms[kind]).some(range => range.near), land));
   }
 
   const api = {
     KAMI_RULES, MAKE_RULES, KAMI_MAX_CARDS, KAMI_MAX_VALUE, KAMI_HOW, KAMI_KINDS: Object.keys(KINDS),
-    kamiStage, kamiQuestion, kamiStart, kamiAct, kamiCan, kamiCheck, kamiShown, kamiShownLine, kamiValue, kamiLine, kamiAnswer, kamiSolution, kamiKey, kamiBook
+    kamiStage, kamiQuestion, kamiStart, kamiAct, kamiCan, kamiCheck, kamiShown, kamiShownLine, kamiValue, kamiLine, kamiAnswer, kamiSolution, kamiKey, kamiBook, kamiPages
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ADV_KAMI = api;

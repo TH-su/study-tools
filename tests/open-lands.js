@@ -24,7 +24,15 @@ module.exports = {
     // ことわざの里（神）
     kj: false
   }),
-  zkami: ['pf'],
+  zkami: open({
+    pf: true,
+    // かけ算の峠（絶対神）
+    mul: false,
+    // 分配の塔（絶対神）
+    dl: false,
+    // ことわざの里（絶対神）
+    kj: false
+  }),
   lap2: ALL,
   lapPlain: ALL,
   lapOni: open({

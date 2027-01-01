@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { runChecks, freshTiers, switchTier, tierState } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
-const CORE = require('../adventure-core.js'), KAMI = require('../adventure-kami.js'), STATE = require('../adventure-state.js');
+const CORE = require('../adventure-core.js'), KAMI = require('../adventure-kami.js'), STATE = require('../adventure-state.js'), FAKE = require('./fake-lands.js');
 const DAY = 86400000, NO_XP = { first: 0, retry: 0, bonus: 0, total: 0 };
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const SCENES = ['map-kami', 'intro-kami', 'battle-kami', 'battle-kami-miss', 'result-kami', 'result-kami-out', 'clear-kami-8'];
@@ -349,6 +349,46 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
       await press(p, 'とじる');
     }
     noError(p, '書の一覧');
+    await p.close();
+  }
+
+  /* 森のほかの国: 仮の国の表（fake-lands.js）を差した部品で、窓・書・登場・問題が その国の物になる。期待する文は手で書く */
+  {
+    const now = Date.now() - DAY, near = 'つぎの 数の 平方数で もういちど ためす', cube = '3回 かけた数は';
+    let s = STATE.applyEvent(STATE.newState(now, 'check'), { type: 'profile', eid: 'pre', name: 'ハル', onboarded: true }, now).state;
+    for (const [mode, top] of [['stage', 3], ['ura', 3], ['oni', 2]]) for (let stage = 1; stage <= top; stage++) s = STATE.applyEvent(s, { type: 'runEnd', eid: `pre:${mode}${stage}`, mode, land: 'mul', stage, cleared: true, stars: 2, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 }, now).state;
+    const p = await open('', { ...PHONE, reduced: true, storage: { adv_state_v1: JSON.stringify(s), advcfg_howto: JSON.stringify(CORE.LANDS), advcfg_tier: 'kami' }, swap: { 'adventure-kami.js': FAKE.kamiSource(), 'adventure-core.js': FAKE.coreSource() } });
+    const box = p.page.locator('dialog'), flat = t => t.replace(/\s/g, '');
+    const sheet = async stage => { await p.page.locator(`.adv-square[data-stage="${stage}"] button`).click(); return flat(await box.innerText()); };
+    const toMul = async mode => { await p.page.evaluate(() => window.ADV_APP.go('map', { land: 'mul' })); await switchTier(p.page, mode); };
+    const clear = (mode, stage) => p.page.evaluate(ev => { window.ADV_APP.commit(ev); }, { type: 'runEnd', eid: `now:${mode}${stage}`, mode, land: 'mul', stage, cleared: true, stars: 2, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 });
+    await toMul('kami');
+    const first = await sheet(1);
+    check('仮の峠 窓: その国の間の名前・一言・問題数・いのち', ['仮・峠の間', '仮の峠の一言', '2問', 'いのちは3こ'].every(t => first.includes(t)), first);
+    await press(p, 'とじる');
+    await clear('kami', 1);
+    await toMul('kami');
+    await sheet(2);
+    await press(p, 'ひでんの書を よむ');
+    const titles = await p.page.locator('.adv-book-list button').allTextContents();
+    check('仮の峠 書の一覧: その国の種類', titles.map(flat).join() === '仮のひでん,平方のひでん,二乗の差のひでん', titles);
+    const pages = {};
+    for (const title of ['仮の ひでん', '平方の ひでん', '二乗の差の ひでん']) { await press(p, title); pages[title] = (await p.page.locator('.adv-book-lines li').allTextContents()).join('|').replace(/\s/g, ' '); await press(p, 'もどる'); }
+    check('仮の峠 書: 足した種類の頁・立方数の行・つぎの平方数の行', pages['仮の ひでん'] === '仮の 1行目|仮の 2行目|仮の 3行目' && pages['平方の ひでん'].includes(cube) && pages['二乗の差の ひでん'].includes(near), pages);
+    await press(p, 'もどる');
+    await press(p, 'はじめる');
+    await waitPhase(p, 'ask');
+    await closeBook(p);
+    const { run } = await session(p);
+    check('仮の峠 問題: その国の問題で、その国の種類', run.q.land === 'mul' && ['kari', 'square', 'fermat'].includes(run.q.kind), run.q);
+    await solve(p);
+    check('仮の峠 正解: 1問 進む', (await session(p)).run.results.length === 1);
+    await p.page.evaluate(() => window.ADV_APP.go('home'));
+    await clear('kami', 2);
+    await toMul('zkami');
+    const deep = await sheet(1);
+    check('仮の峠 絶対神の窓: その国の間・二乗の差が まざる事も その国の種類から', ['仮・真・峠の間', '仮の真の一言', 'おしいかどうかはひみつ。ヒントも出ないよ'].every(t => deep.includes(t)), deep);
+    noError(p, '仮の峠');
     await p.close();
   }
 

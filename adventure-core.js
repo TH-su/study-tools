@@ -62,8 +62,8 @@
 //   towerStartFloor(r) → ちからに合う階（r は4つの国のちからの平均）。state が、塔が開いた時と回が終わるたびに、ここまで引き上げる
 //   MODE_TABLE → 国の地図の遊び方の表 {遊び方: {base, lands, lives, make, needsKami, lap, record, zukan}}（凍結。意味は表の上）。遊べる国・いのちで戦うか・記録に入れるか などの持ち主は、ここだけ（state と画面も読む）
 //     lapKami・lapZkami は、記録の置き場だけがあって、まだ遊べない（lands が空。stageRule は null、startRun は投げる）
-//   makeName(mode) → 神の部品（adventure-kami.js の kamiStage・MAKE_RULES など）へ渡す遊び方の名前。裏は元の遊び方の名前、ほかは そのまま。画面もこれを通す
-//   kamiRoom(mode, land, stage) → 神・絶対神の、その国の その面の間 { name 間の名前, line 一言, questions, lives } か null（神の段でない・遊べない国・無い面）。画面は、間の名前と一言をここからだけ読む（神の部品の kamiStage を じかに読むのは、書の種類を並べる所だけ）
+//   makeName(mode) → 神の部品（adventure-kami.js の kamiStage・kamiPages など）へ渡す遊び方の名前。裏は元の遊び方の名前、ほかは そのまま。画面もこれを通す
+//   kamiRoom(mode, land, stage) → 神・絶対神の、その国の その面の間 { name 間の名前, line 一言, questions, lives } か null（神の段でない・遊べない国・無い面）。画面は、間の名前と一言をここからだけ読む（神の部品の kamiStage を じかに読むのは、種類を見分ける所だけ。書の頁は kamiPages）
 //   遊び方ごとの決まり（問題の数・クリアの線・段・いのち・まもり・おまけ・★）は、中の表 PLANS に1つにまとめてある。鬼の数の種類と いのちは ONI_RULES
 //     裏（MODE_TABLE に base がある遊び方）は PLANS に無い。元の遊び方の決まりに、表 LAP_RULES の裏の決まりを重ねて作る（lapPlan。元の遊び方の しばりは残して、裏の しばりを足す）。今 LAP_RULES にあるのは、元がハードの裏（lap2）・元がふつうの裏（lapPlain）・元が鬼の裏（lapOni）
 //   mode 'ura' はハード（4つの国・stage 1〜8）、'oni' は鬼ハード（遊べる国は MODE_TABLE の lands・stage 1〜8）。ふつうの 'stage' とは別の遊び方で、記録も別（state の tiers）
@@ -74,7 +74,7 @@
 //     神（mode 'kami'・遊べる国は MODE_TABLE の lands）: 数をつくる問題。問題と手の口・数の範囲・問題数・いのちは adventure-kami.js（この部品が無いと、神だけ始められない）。
 //       いのち・★・届かない時の決まりは鬼と同じ。おまけは鬼の1.5倍。リベンジにも図鑑（items.primes）にも残さず、キラは出ない。
 //       run.q は kamiQuestion の q、run.play は kamiStart の様子。結果の1問は built（置いた札・小さい順）も持つ
-//     絶対神（mode 'zkami'・land は 'pf' だけ）: 神と同じ「つくる」問題の、上の段（表は adventure-kami.js の ZKAMI_RULES）。できた値を「できた！」まで見せず（blind）、解いている間は書を読めない（nobook）。しばりは問題 q の印としても付く。いのち・★・おまけ・残さない物は神と同じ
+//     絶対神（mode 'zkami'・遊べる国は MODE_TABLE の lands）: 神と同じ「つくる」問題の、上の段（表は adventure-kami.js の ZKAMI_RULES）。できた値を「できた！」まで見せず（blind）、解いている間は書を読めない（nobook）。しばりは問題 q の印としても付く。いのち・★・おまけ・残さない物は神と同じ
 //     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: ハードの決まりに、表 LAP_RULES.ura を重ねた物。森の段・問題数・要る いっぱつ（1〜6面）はハードと同じ（数の幅は、1・2・7面とボスだけ裏の表 LAP2_WIDTH）。ほかの国は、2つ上の面の段の問題（LAP2_DS_REST）で、1〜3面は問題がハードより2問多く、落としてよいのは1問（LAP2_MORE）。4面からは問題数がハードと同じで、全部いっぱつが要る。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
 //       blind 割った後の数を見せない（同じ素数を2回以上使う数だけを出す。genRepeat） ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
 //       once の面（7・8面）は、しばりの表に書いた数まで落としてよく、こえたら その場で終わる（needFirst は 問題数 − その数）。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
@@ -967,7 +967,15 @@
       // ことわざの里（kj）の神
       kj: false
     }), MAKING),
-    zkami: modeRow(null, ['pf'], MAKING),
+    zkami: modeRow(null, openLands({
+      pf: true,
+      // かけ算の峠（mul）の絶対神
+      mul: false,
+      // 分配の塔（dl）の絶対神
+      dl: false,
+      // ことわざの里（kj）の絶対神
+      kj: false
+    }), MAKING),
     lap2: modeRow('ura', LANDS),
     lapPlain: modeRow('stage', LANDS),
     lapOni: modeRow('oni', openLands({
@@ -1089,7 +1097,7 @@
   // 神・絶対神の、その国の その面の間。遊べない国は、神の部品を呼ぶ前に null
   function kamiRoom(mode, land, stage) {
     if (!isMake(mode) || !modeOf(mode).lands.includes(land) || !isStageNo(stage)) return null;
-    const room = kamiPart().kamiStage(stage, makeName(mode));
+    const room = kamiPart().kamiStage(stage, makeName(mode), land);
     return room ? { name: room.name, line: room.line, questions: room.questions, lives: room.lives } : null;
   }
   // 「つくる」問題の遊び方の決まり。段のちがいは MAKE_TIERS と、間の表（kamiRoom）だけ。間の無い面は {}（始められない）
@@ -1227,7 +1235,7 @@
     const recent = ((ctx && ctx.recent) || []).concat(run.results.map(r => questionKey(r.q)));
     const more = Object.assign({}, ctx, { recent });
     if (makeName(run.mode) === 'oni') return Object.assign(genOniQuestion(run.stage, rng, more, run.land, run.mode), planOf(run).binds);
-    if (isMake(run.mode)) return kamiPart().kamiQuestion(run.stage, rng, { recent, past: run.results.map(r => r.q), tier: makeName(run.mode), binds: planOf(run).binds });
+    if (isMake(run.mode)) return kamiPart().kamiQuestion(run.stage, rng, { recent, past: run.results.map(r => r.q), tier: makeName(run.mode), land: run.land, binds: planOf(run).binds });
     const [land, d] = nextLandAndD(run, rng, ctx), { plainArt, binds } = planOf(run);
     return Object.assign({}, binds.blind ? genRepeatQuestion(modeOf(run.mode).base, run.stage, d, rng, more) : genQuestion(land, d, rng, more), land === 'pf' && plainArt ? { hints: false } : null, binds);
   }

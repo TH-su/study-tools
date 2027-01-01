@@ -324,7 +324,10 @@
     h('ul', {}, howLines(q).concat(chance, goal || []).map(t => h('li', {}, rt(t)))));
 
   // 神ハードの「？」は、その問題の ひでんの書と、手の説明
-  const kamiHow = (q, chance, goal) => ({ title: rt(K.kamiBook(q.kind).title), body: A.bookPage(q.kind, q.form === 'cube', [K.KAMI_HOW, chance, goal]) });
+  function kamiHow(q, chance, goal) {
+    const page = K.kamiBook(q.kind, q.form === 'cube', false, q.land);
+    return { title: rt(page.title), body: A.bookPage(page, [K.KAMI_HOW, chance, goal]) };
+  }
   // 解いている間は書を読めない段（絶対神ハード）では、書の行だけを抜いた窓
   const makeHow = (q, chance, goal, name) => ({ title: rt(`${name}の あそびかた`), body: h('div', { class: 'adv-book' }, h('ul', { class: 'adv-book-lines' }, [K.KAMI_HOW, A.makeBlind, chance, goal].map(t => h('li', {}, rt(t))))) });
   const landHow = (q, chance, goal) => ({ title: rt(`${landName(q.land)}の あそびかた`), body: howBody(q, chance, goal) });

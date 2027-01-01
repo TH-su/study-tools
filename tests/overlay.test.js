@@ -107,29 +107,30 @@ test('つなぎ: 神の部品へ渡す名前（makeName）は、裏なら元の�
   }
 });
 // 「つくる」形の裏は、まだ遊べないので画面では通せない。代わりに、部品ごとに2つの数を比べる
-//   uses  神の部品の口と表の名前（下の4つ）が出てくる回数。どんな書き方でも数える（コメントだけの行と、MAKE_TIERS の定義は除く）
-//   named そのうち、makeName を通していると認めた形の回数
-// 合わなければ、名前をじかに渡した・段を省いた・別の名前に移した など、認めていない使い方がある（正しい使い方でも、新しい形なら PASSED に足す）
+//   uses  神の部品の口と表の名前（下の6つ）が出てくる回数。どんな書き方でも数える（コメントだけの行と、MAKE_TIERS の定義は除く）
+//   named そのうち、makeName を通し、国（land）も渡していると認めた形の回数。国を省くと、どの国でも森の物が出てしまう
+// 合わなければ、名前をじかに渡した・段や国を省いた・別の名前に移した など、認めていない使い方がある（正しい使い方でも、新しい形なら PASSED に足す）
 const NAMED = '(?:CORE\\.|C\\.)?makeName\\(', PASSED = [
-  `\\bkamiStage\\(\\s*[\\w.]+,\\s*${NAMED}`, `\\bMAKE_RULES\\[${NAMED}`, `\\bMAKE_TIERS\\[${NAMED}`,
-  `\\bkamiQuestion\\((?:[^();]|\\([^()]*\\))*?\\btier:\\s*${NAMED}`   // その呼び出しの かっこの中だけを見る
+  `\\b(?:kamiStage|kamiPages)\\(\\s*[\\w.]+,\\s*${NAMED}[\\w.]+\\),\\s*(?:\\w+\\.)?land\\b`, `\\bMAKE_TIERS\\[${NAMED}`, '\\bkamiBook\\([^()]*\\bland\\)',   // 書の1枚は、段を取らない
+  `\\bkamiQuestion\\((?=(?:[^();]|\\([^()]*\\))*?\\bland:)(?:[^();]|\\([^()]*\\))*?\\btier:\\s*${NAMED}`   // その呼び出しの かっこの中だけを見る
 ].map(form => new RegExp(form, 'g'));
 function countUses(source) {
   const code = source.split('\n').filter(line => !/^\s*\/\//.test(line)).join('\n').replace(/\bconst MAKE_TIERS = /, ''), count = re => [...code.matchAll(re)].length;
-  return { uses: count(/\b(?:kamiStage|kamiQuestion|MAKE_RULES|MAKE_TIERS)\b/g), named: PASSED.reduce((sum, re) => sum + count(re), 0) };
+  return { uses: count(/\b(?:kamiStage|kamiPages|kamiBook|kamiQuestion|MAKE_RULES|MAKE_TIERS)\b/g), named: PASSED.reduce((sum, re) => sum + count(re), 0) };
 }
-test('つなぎ: 神の部品と MAKE_TIERS へ、遊び方の名前をじかに渡している所が無い（全部 makeName を通す）', () => {
+test('つなぎ: 神の部品と MAKE_TIERS へ、遊び方の名前をじかに渡している所が無い（全部 makeName を通し、国も渡す）', () => {
   // 見るのは、神の部品そのものを除いた、冒険の部品の全部
   const parts = fs.readdirSync(path.join(__dirname, '..')).filter(file => /^adventure-.*\.js$/.test(file) && file !== 'adventure-kami.js');
   const found = Object.fromEntries(parts.map(file => [file.slice('adventure-'.length, -'.js'.length), countUses(read(file))]));
   for (const [name, { uses, named }] of Object.entries(found)) assert.equal(named, uses, `adventure-${name}.js に、makeName を通していると認められない使い方がある`);
-  assert.deepEqual(['core', 'app', 'play'].map(name => found[name].uses), [3, 4, 0], '数え方が、呼ぶ所の全部に当たっている（画面は、間の名前と一言を core の kamiRoom から読むので、じかに呼ぶのは app の書の所だけ）');
+  assert.deepEqual(['core', 'app', 'play'].map(name => found[name].uses), [3, 2, 1], '数え方が、呼ぶ所の全部に当たっている（画面は、間の名前と一言を core の kamiRoom から読むので、じかに呼ぶのは 種類の見分けと書だけ）');
 });
 test('つなぎ: 上の数え方は、じかに渡す書き方のどれを1つ足しても合わなくなり、makeName を通した物を足しても合ったまま', () => {
   const app = read('adventure-app.js'), core = read('adventure-core.js'), { uses, named } = countUses(app);
   const direct = [
     'KAMI.kamiStage(stage + 1, tier);', 'K.kamiStage(run.stage || 1, mode);', 'KAMI.kamiStage(Number(stage), tier);', 'KAMI.kamiStage(\n  stage,\n  tier\n);',
     'own(MAKE_TIERS, mode);', 'const { [tier]: rows } = KAMI.MAKE_RULES;',
+    'KAMI.kamiStage(stage, CORE.makeName(tier));', 'KAMI.kamiPages(stage, CORE.makeName(tier));', 'KAMI.kamiPages(stage, tier, land);', 'K.kamiBook(q.kind);', 'kamiQuestion(stage, rng, { past: [], tier: makeName(mode) });', 'KAMI.MAKE_RULES[CORE.makeName(tier)];',   // 国を省いた物と、森だけの表
     'KAMI.kamiStage(stage, tier);', 'KAMI.kamiStage(stage);', 'KAMI.MAKE_RULES[tier];', 'KAMI.kamiQuestion(stage, rng, { tier });', 'KAMI.kamiQuestion(stage, rng), { tier: makeName(mode) };'
   ];
   for (const line of direct) {
@@ -137,7 +138,7 @@ test('つなぎ: 上の数え方は、じかに渡す書き方のどれを1つ�
     const inCore = countUses(`${core}\n${line}`);
     assert.notEqual(inCore.named, inCore.uses, line);
   }
-  for (const line of ['KAMI.kamiStage(stage, CORE.makeName(tier));', 'KAMI.kamiStage(\n  stage,\n  C.makeName(tier)\n);', 'MAKE_TIERS[makeName(mode)];', 'kamiQuestion(stage, rng, { past: list.map(r => r.q), tier: makeName(mode) });']) {
+  for (const line of ['KAMI.kamiStage(stage, CORE.makeName(tier), land);', 'KAMI.kamiStage(\n  stage,\n  C.makeName(tier),\n  params.land\n);', 'KAMI.kamiPages(stage, CORE.makeName(tier), land);', 'K.kamiBook(q.kind, cube, false, q.land);', 'MAKE_TIERS[makeName(mode)];', 'kamiQuestion(stage, rng, { past: list.map(r => r.q), tier: makeName(mode), land: run.land });']) {
     assert.deepEqual(countUses(`${app}\n${line}`), { uses: uses + 1, named: named + 1 }, line);
   }
 });
