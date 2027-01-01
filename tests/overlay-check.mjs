@@ -323,7 +323,7 @@ await runChecks(async ({ open, check }) => {
     await p.close();
   }
   for (const [width, fontScale] of [[320, 1], [360, 1], [375, 1], [390, 1], [320, 2], [390, 2]]) {
-    const at = `折り返し 鍵の1行 幅${width} 文字${fontScale}倍`, p = await open('', { width, height: 844, fontScale, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo('mul', [['stage', 2], ['ura', 3]]) } });
+    const at = `折り返し 鍵の1行 幅${width} 文字${fontScale}倍`, p = await open('', { width, height: 844, fontScale, reduced: true, storage: { ...BASE, adv_state_v1: clearedUpTo('mul', [['stage', 2], ['ura', 3], ['oni', 2], ['kami', 2]]) } });   // 神・絶対神まで開いていて、次に開くのが裏（ハード）の記録
     await p.page.evaluate(() => window.ADV_APP.go('map', { land: 'mul' }));
     check(`${at}: 「裏（ハード）」が途中で折れない`, await inOneLine(p, '.adv-tiers-lock', '裏（ハード）'));
     check(`${at}: 横のはみ出し0`, await p.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
