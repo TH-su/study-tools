@@ -148,12 +148,50 @@
       order: [['fill', 'two'], ['times', 'three'], ['fermat', 'plain'], ['fill', 'two'], ['times', 'three'], ['square', 'cube'], ['fill', 'two'], ['times', 'three'], ['fermat', 'plain']],
       forms: { times: { three: { from: 36, to: 120, prime: 7, size: [11, 12] } }, fill: { two: { left: [12, 50], right: [48, 150], prime: 7, size: [3, 8] } }, square: { cube: { from: 500, to: 6000, prime: 13, min: 4 } }, fermat: { plain: { to: 699, gap: 40, ways: 4, near: true } } } }
   ];
+  // 分配の塔の、神と絶対神の表（同上）
+  const DL_KAMI_RULES = [null,
+    { name: 'くくり出しの間', line: '2つの 項から、いちばん大きい 数を くくり出す', questions: 6, lives: 3,
+      forms: { gcd: { two: { from: 24, to: 150, prime: 13, least: 6, out: true, apart: true } } } },
+    { name: 'まとめの間', line: '同じ 数で まとめて、素数で 組みなおす', questions: 6, lives: 2,
+      forms: { bundle: { round: { a: [12, 39], p: [11, 69], sum: [30, 100], step: 10, prime: 47, size: [4, 9] } } } },
+    { name: '三つくくりの間', line: '3つの 項から、いちばん大きい 数を くくり出す', questions: 6, lives: 3,
+      forms: { gcd: { three: { from: 40, to: 300, prime: 13, least: 8, out: true, apart: true } } } },
+    { name: '大まとめの間', line: 'きりの よくない 数も、まとめて 組みなおす', questions: 7, lives: 2,
+      forms: { bundle: { plain: { a: [16, 48], p: [11, 49], sum: [40, 90], step: 1, prime: 13, size: [6, 10] } } } },
+    { name: '合体の間', line: '3つの どれでも われる 数を つくる', questions: 6, lives: 2,
+      forms: { lcm: { three: { from: 12, to: 72, prime: 11, cap: 5000 } } } },
+    { name: '大くくり出しの間', line: '大きい 3つの 項から くくり出す', questions: 6, lives: 3,
+      forms: { gcd: { three: { from: 60, to: 480, prime: 13, least: 12, out: true, apart: true } } } },
+    { name: 'まぜまぜの間', line: '3つの ひでんを ぜんぶ つかう', questions: 6, lives: 1,
+      forms: { gcd: { three: { from: 40, to: 300, prime: 13, least: 8, out: true, apart: true } }, bundle: { plain: { a: [16, 48], p: [11, 49], sum: [40, 90], step: 1, prime: 13, size: [6, 10] } }, lcm: { three: { from: 12, to: 72, prime: 11, cap: 5000 } } } },
+    { name: '分配の神の間', line: '3つの ひでんの いちばん むずかしい 問題', questions: 7, lives: 1,
+      forms: { gcd: { three: { from: 60, to: 480, prime: 13, least: 12, out: true, apart: true } }, bundle: { plain: { a: [24, 72], p: [21, 79], sum: [60, 144], step: 1, prime: 11, size: [8, 12] } }, lcm: { three: { from: 24, to: 100, prime: 13, cap: 20000 } } } }
+  ];
+  const DL_ZKAMI_RULES = [null,
+    { name: '真・くくり出しの間', line: '3つの 項から、いちばん大きい 数を くくり出す', questions: 7, lives: 2,
+      forms: { gcd: { three: { from: 40, to: 300, prime: 13, least: 8, out: true, apart: true } } } },
+    { name: '真・まとめの間', line: 'きりの よくない 数も、まとめて 組みなおす', questions: 7, lives: 2,
+      forms: { bundle: { plain: { a: [16, 48], p: [11, 49], sum: [40, 90], step: 1, prime: 13, size: [6, 10] } } } },
+    { name: '真・三つくくりの間', line: '大きい 3つの 項から くくり出す', questions: 7, lives: 2,
+      forms: { gcd: { three: { from: 60, to: 480, prime: 13, least: 12, out: true, apart: true } } } },
+    { name: '真・大まとめの間', line: '大きい 数を まとめて 組みなおす', questions: 7, lives: 1,
+      forms: { bundle: { plain: { a: [24, 72], p: [21, 79], sum: [60, 144], step: 1, prime: 11, size: [8, 12] } } } },
+    { name: '真・合体の間', line: '3つの どれでも われる、大きい 数を つくる', questions: 8, lives: 1,
+      forms: { lcm: { three: { from: 24, to: 100, prime: 13, cap: 20000 } } } },
+    { name: '真・大くくり出しの間', line: 'もっと 大きい 3つの 項から くくり出す', questions: 7, lives: 2,
+      forms: { gcd: { three: { from: 100, to: 720, prime: 17, least: 16, out: true, apart: true } } } },
+    { name: '真・まぜまぜの間', line: '3つの ひでんを ぜんぶ つかう', questions: 8, lives: 1,
+      forms: { gcd: { three: { from: 60, to: 480, prime: 13, least: 12, out: true, apart: true } }, bundle: { plain: { a: [24, 72], p: [21, 79], sum: [60, 144], step: 1, prime: 11, size: [8, 12] } }, lcm: { three: { from: 24, to: 100, prime: 13, cap: 20000 } } } },
+    { name: '分配の絶対神の間', line: '3つの ひでんの、神も なやむ 問題', questions: 9, lives: 1,
+      forms: { gcd: { three: { from: 100, to: 720, prime: 17, least: 16, out: true, apart: true } }, bundle: { plain: { a: [36, 96], p: [31, 99], sum: [90, 198], step: 1, prime: 11, size: [9, 12] } }, lcm: { three: { from: 40, to: 120, prime: 13, cap: 60000 } } } }
+  ];
   // 国 → 段 → 面。まだ無い国は、行ごと書かない
   const LAND_RULES = {
     pf: { kami: KAMI_RULES, zkami: ZKAMI_RULES },
     // かけ算の峠（mul）
     mul: { kami: MUL_KAMI_RULES, zkami: MUL_ZKAMI_RULES },
     // 分配の塔（dl）
+    dl: { kami: DL_KAMI_RULES, zkami: DL_ZKAMI_RULES },
     // ことわざの里（kj）
   };
   const MAKE_RULES = LAND_RULES.pf;   // 森の分の別名

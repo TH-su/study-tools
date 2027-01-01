@@ -20,7 +20,7 @@ module.exports = {
     // かけ算の峠（神）
     mul: true,
     // 分配の塔（神）
-    dl: false,
+    dl: true,
     // ことわざの里（神）
     kj: false
   }),
@@ -29,7 +29,7 @@ module.exports = {
     // かけ算の峠（絶対神）
     mul: true,
     // 分配の塔（絶対神）
-    dl: false,
+    dl: true,
     // ことわざの里（絶対神）
     kj: false
   }),

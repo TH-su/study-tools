@@ -118,8 +118,8 @@ test('記録: 神のステージ2のクリアで開き、知らせが1回だけ�
   assert.deepEqual([zkami.pf.open, zkami.pf.plays, zkami.pf.cleared, zkami.pf.stars, zkami.pf.starsMax], [2, 2, 1, 3, 24]);
   assert.deepEqual(STATE.validateState(viaJson(s), D).state || STATE.validateState(viaJson(s), D), STATE.validateState(s, D).state || STATE.validateState(s, D));
 });
-test('国: 記録の置き場は4つ、遊べるのは森と峠。遊べない国では閉じていて、終わりも答えも断る。まとめの国も同じ2つ', () => {
-  assert.deepEqual([STATE.TIER_EXTRAS.find(x => x.key === 'zkami').lands, CORE.MODE_TABLE.zkami.lands], [CORE.LANDS, ['pf', 'mul']]);
+test('国: 記録の置き場は4つ、遊べるのは里のほかの3つ。遊べない国では閉じていて、終わりも答えも断る。まとめの国も同じ3つ', () => {
+  assert.deepEqual([STATE.TIER_EXTRAS.find(x => x.key === 'zkami').lands, CORE.MODE_TABLE.zkami.lands], [CORE.LANDS, ['pf', 'mul', 'dl']]);
   for (const s of [fresh(), runAll(fresh(), toZkami()), runAll(fresh(), [...toZkami(), ...upTo('zkami', 8)])]) {
     for (const mode of ['zkami', 'oni']) for (const land of CORE.LANDS.filter(l => !CORE.MODE_TABLE[mode].lands.includes(l))) {
       assert.deepEqual([STATE.tierOpen(s, mode, land), STATE.tierStage(s, mode, land, 1)], [0, { stars: 0, clears: 0, plays: 0 }], `${mode} ${land}`);
@@ -131,7 +131,7 @@ test('国: 記録の置き場は4つ、遊べるのは森と峠。遊べない�
       assert.equal(CORE.stageRule({ mode, land, stage: 1 }), null);
     }
     const { zkami, oni } = STATE.summary(s, at(T0), D).tiers;
-    assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [['pf', 'mul'], CORE.MODE_TABLE.oni.lands]);
+    assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [['pf', 'mul', 'dl'], CORE.MODE_TABLE.oni.lands]);
   }
 });
 test('国: 後の版がほかの国に書いた絶対神の記録を、消さずに持ち続ける（保存・控え・クラウドの読み直し）。森だけの記録も読める', () => {

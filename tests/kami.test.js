@@ -434,7 +434,7 @@ const toKami = () => [...toOni(), end({ mode: 'oni', stage: 1 }), end({ mode: 'o
 const unlocks = r => r.rewards.filter(x => x.type === 'unlock' && /oni|kami/i.test(x.what)).map(({ what, stage }) => (stage ? `${what}${stage}` : what));
 
 test('記録: 開く条件・知らせ・★・回数・summary。最初の神の終わりで初めて項目ができる', () => {
-  const SHUT = { open: 0, stars: 0, starsMax: 24, cleared: 0, clears: 0, plays: 0 };   // 峠の行。森を遊んでも開かない
+  const SHUT = { open: 0, stars: 0, starsMax: 24, cleared: 0, clears: 0, plays: 0 };   // 峠と塔の行。森を遊んでも開かない
   let s = runAll(fresh(), toOni());
   assert.deepEqual([STATE.KAMI_OPEN_AT, STATE.tierOpen(fresh(), 'kami', 'pf'), STATE.tierOpen(s, 'kami', 'pf'), STATE.tierOpen(s, 'kami', 'mul')], [2, 0, 0, 0]);
   const step = ev => { const r = apply(s, ev); assert.ok(r.applied); s = r.state; return r; };
@@ -443,13 +443,13 @@ test('記録: 開く条件・知らせ・★・回数・summary。最初の神�
   assert.deepEqual(unlocks(step(end({ mode: 'oni', stage: 2 }))), ['oniStage3', 'kami']);
   assert.deepEqual(unlocks(step(end({ mode: 'oni', stage: 2 }))), [], '知らせは1度だけ');
   assert.deepEqual([STATE.tierOpen(s, 'kami', 'pf'), 'kami' in s.tiers, STATE.tierStage(s, 'kami', 'pf', 1)], [1, false, { stars: 0, clears: 0, plays: 0 }]);
-  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.kami, { pf: { ...SHUT, open: 1 }, mul: SHUT });
+  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.kami, { pf: { ...SHUT, open: 1 }, mul: SHUT, dl: SHUT });
   assert.deepEqual(unlocks(step(missed())), []);
   assert.deepEqual([Object.keys(s.tiers), STATE.tierStage(s, 'kami', 'pf', 1)], [['ura', 'oni', 'speedOni', 'kami'], { stars: 0, clears: 0, plays: 1 }]);
   const r = step(end({ stars: 3 }));
   assert.deepEqual([unlocks(r), r.rewards.find(x => x.type === 'stars')], [['kamiStage2'], { type: 'stars', tier: 'kami', land: 'pf', stage: 1, stars: 3, best: 3 }]);
   step(end({ stage: 2 }));
-  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.kami, { pf: { open: 3, stars: 5, starsMax: 24, cleared: 2, clears: 2, plays: 3 }, mul: SHUT });
+  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.kami, { pf: { open: 3, stars: 5, starsMax: 24, cleared: 2, clears: 2, plays: 3 }, mul: SHUT, dl: SHUT });
   const again = STATE.validateState(viaJson(s), D);
   assert.deepEqual([again.fixed, JSON.stringify(again.state)], [[], JSON.stringify(s)]);
   for (const bad of [end({ land: 'kj' }), end({ stage: 9 }), end({ stage: undefined })]) assert.equal(apply(s, bad).applied, false);

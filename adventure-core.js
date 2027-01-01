@@ -963,7 +963,7 @@
       // かけ算の峠（mul）の神
       mul: true,
       // 分配の塔（dl）の神
-      dl: false,
+      dl: true,
       // ことわざの里（kj）の神
       kj: false
     }), MAKING),
@@ -972,7 +972,7 @@
       // かけ算の峠（mul）の絶対神
       mul: true,
       // 分配の塔（dl）の絶対神
-      dl: false,
+      dl: true,
       // ことわざの里（kj）の絶対神
       kj: false
     }), MAKING),

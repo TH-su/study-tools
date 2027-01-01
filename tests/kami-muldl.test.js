@@ -1,5 +1,5 @@
 'use strict';
-// かけ算の峠（mul）の 神ハードと 絶対神ハードの試験。間の名前・作れる問題の全部・書・記録・前の版が記録を欠かさない事・しばりの文。
+// かけ算の峠（mul）・分配の塔（dl）の 神ハードと 絶対神ハードの試験。間の名前・作れる問題の全部・書・記録・前の版が記録を欠かさない事・しばりの文。
 // これを足す前の版（main の 7c03de9）は before-kami-lands.js が git から読む。森の問題の列が前の版と同じ事は kami-lands.test.js、難しさの表は land-rates.mjs、画面の流れは kami-check.mjs が見る。
 // 答えの検算は、出題の部品の求め方を使わず、kami-rates.mjs の解き手（think）で行う。
 const test = require('node:test');
@@ -12,7 +12,7 @@ const STATE = require('../adventure-state.js');
 const STORE = require('../adventure-store.js');
 const { before, skip } = require('./before-kami-lands.js');
 
-const STAGES = [1, 2, 3, 4, 5, 6, 7, 8], LANDS = ['mul'], TIERS = ['kami', 'zkami'];
+const STAGES = [1, 2, 3, 4, 5, 6, 7, 8], LANDS = ['mul', 'dl'], TIERS = ['kami', 'zkami'];
 const ROOMS = LANDS.flatMap(land => TIERS.flatMap(tier => STAGES.map(stage => ({ land, tier, stage }))));
 const product = list => list.reduce((a, b) => a * b, 1), sorted = list => [...list].sort((a, b) => a - b), viaJson = v => JSON.parse(JSON.stringify(v));
 
@@ -20,10 +20,12 @@ const product = list => list.reduce((a, b) => a * b, 1), sorted = list => [...li
 // 手で書いた物（製品の表から作ると、国を渡し忘れて森の物が出ていても気づけない）。[名前, 問題の数, いのち]
 const NAMES = {
   'mul kami': [['かけ算合体の間', 6, 3], ['つりあいの間', 6, 3], ['平方の間', 6, 2], ['三つのかけ算の間', 7, 2], ['大つりあいの間', 7, 2], ['二乗の差の間', 7, 1], ['まぜまぜの間', 8, 1], ['かけ算の神の間', 9, 1]],
-  'mul zkami': [['真・かけ算合体の間', 7, 2], ['真・つりあいの間', 7, 2], ['真・平方の間', 7, 2], ['真・三つのかけ算の間', 7, 1], ['真・大つりあいの間', 7, 1], ['真・二乗の差の間', 8, 1], ['真・まぜまぜの間', 8, 1], ['かけ算の絶対神の間', 9, 1]]
+  'mul zkami': [['真・かけ算合体の間', 7, 2], ['真・つりあいの間', 7, 2], ['真・平方の間', 7, 2], ['真・三つのかけ算の間', 7, 1], ['真・大つりあいの間', 7, 1], ['真・二乗の差の間', 8, 1], ['真・まぜまぜの間', 8, 1], ['かけ算の絶対神の間', 9, 1]],
+  'dl kami': [['くくり出しの間', 6, 3], ['まとめの間', 6, 2], ['三つくくりの間', 6, 3], ['大まとめの間', 7, 2], ['合体の間', 6, 2], ['大くくり出しの間', 6, 3], ['まぜまぜの間', 6, 1], ['分配の神の間', 7, 1]],
+  'dl zkami': [['真・くくり出しの間', 7, 2], ['真・まとめの間', 7, 2], ['真・三つくくりの間', 7, 2], ['真・大まとめの間', 7, 1], ['真・合体の間', 8, 1], ['真・大くくり出しの間', 7, 2], ['真・まぜまぜの間', 8, 1], ['分配の絶対神の間', 9, 1]]
 };
-const KINDS = { mul: ['times', 'fill', 'square', 'fermat'] };
-test('間: 峠の、神と絶対神の 8つずつ（名前・問題の数・いのち）。名前は10字まで。絶対神は、神より問題が少なくも いのちが多くもない', () => {
+const KINDS = { mul: ['times', 'fill', 'square', 'fermat'], dl: ['gcd', 'bundle', 'lcm'] };
+test('間: 峠と塔の、神と絶対神の 8つずつ（名前・問題の数・いのち）。名前は10字まで。絶対神は、神より問題が少なくも いのちが多くもない', () => {
   for (const { land, tier, stage } of ROOMS) {
     const { name, line, questions, lives } = CORE.kamiRoom(tier, land, stage), at = `${land} ${tier} ${stage}面`;
     assert.deepEqual([name, questions, lives], NAMES[`${land} ${tier}`][stage - 1], at);
@@ -83,7 +85,7 @@ test('問題: つまらない問題を出さない（差がそのまま答えの
       assert.ok(![...q.left, ...q.right].includes(product(q.answer)), KAMI.kamiKey(q));
     }
   }
-  assert.deepEqual([...seen].sort(), ['fermat', 'fill', 'square', 'times']);
+  assert.deepEqual([...seen].sort(), ['bundle', 'fermat', 'fill', 'gcd', 'lcm', 'square', 'times']);
 });
 test('問題: 峠と塔を先に出しても、森の問題の列は変わらない。その逆も同じ（問題の控えが国で混ざらない）', () => {
   const file = require.resolve('../adventure-kami.js'), was = require.cache[file], fresh = () => { delete require.cache[file]; return require(file); };
@@ -91,7 +93,7 @@ test('問題: 峠と塔を先に出しても、森の問題の列は変わらな
   try {
     const all = ['pf', ...LANDS], first = all.map(land => JSON.stringify(draw(fresh(), land))), back = fresh(), list = [...all].reverse().map(land => JSON.stringify(draw(back, land))).reverse();
     assert.deepEqual(list, first);
-    assert.equal(new Set(first).size, 2);
+    assert.equal(new Set(first).size, 3);
   } finally { require.cache[file] = was; }
 });
 
