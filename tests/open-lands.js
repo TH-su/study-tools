@@ -18,7 +18,7 @@ module.exports = {
   kami: open({
     pf: true,
     // かけ算の峠（神）
-    mul: false,
+    mul: true,
     // 分配の塔（神）
     dl: false,
     // ことわざの里（神）
@@ -27,7 +27,7 @@ module.exports = {
   zkami: open({
     pf: true,
     // かけ算の峠（絶対神）
-    mul: false,
+    mul: true,
     // 分配の塔（絶対神）
     dl: false,
     // ことわざの里（絶対神）

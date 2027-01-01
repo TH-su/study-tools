@@ -109,10 +109,50 @@
         pair: { max: { from: 40, to: 94, ways: 2 }, min: { from: 20, to: 94, ways: 2 } }, fermat: { plain: { to: 699, gap: 40, ways: 4, near: true } }
       } }
   ];
+  // かけ算の峠の、神と絶対神の表（tests/land-rates.mjs の表を見て決めた）。ボスは、手数の多い種類を多めに出す
+  const MUL_KAMI_RULES = [null,
+    { name: 'かけ算合体の間', line: '2つの 数の かけ算を、素数で 組みなおす', questions: 6, lives: 3,
+      forms: { times: { two: { from: 16, to: 60, prime: 7, size: [6, 9] } } } },
+    { name: 'つりあいの間', line: '＝ の 左と 右が 同じに なる 数を つくる', questions: 6, lives: 3,
+      forms: { fill: { one: { left: [12, 45], right: [12, 60], prime: 11, size: [3, 8] } } } },
+    { name: '平方の間', line: 'かけると 平方数に なる 数を つくる', questions: 6, lives: 2,
+      forms: { square: { square: { from: 300, to: 3000, prime: 13, min: 2 } } } },
+    { name: '三つのかけ算の間', line: '3つの 数の かけ算を、素数で 組みなおす', questions: 7, lives: 2,
+      forms: { times: { three: { from: 16, to: 48, prime: 7, size: [8, 12] } } } },
+    { name: '大つりあいの間', line: '長い 式の 左と 右を そろえる', questions: 7, lives: 2,
+      forms: { fill: { two: { left: [6, 28], right: [20, 80], prime: 11, size: [3, 8] } } } },
+    { name: '二乗の差の間', line: '大きな数を 2つの 素数に わける', questions: 7, lives: 1,
+      forms: { fermat: { help: { to: 199, gap: 40, ways: 4 } } } },
+    { name: 'まぜまぜの間', line: '4つの ひでんを ぜんぶ つかう', questions: 8, lives: 1,
+      forms: { times: { three: { from: 24, to: 60, prime: 7, size: [9, 12] } }, fill: { two: { left: [6, 28], right: [24, 80], prime: 11, size: [3, 8] } }, square: { square: { from: 500, to: 5000, prime: 19, min: 2 } }, fermat: { help: { to: 299, gap: 40, ways: 4 } } } },
+    { name: 'かけ算の神の間', line: '4つの ひでんの いちばん むずかしい 問題', questions: 9, lives: 1,
+      order: [['fill', 'two'], ['times', 'three'], ['fermat', 'plain'], ['fill', 'two'], ['times', 'three'], ['square', 'cube'], ['fill', 'two'], ['times', 'three'], ['fermat', 'plain']],
+      forms: { times: { three: { from: 30, to: 96, prime: 7, size: [11, 12] } }, fill: { two: { left: [8, 40], right: [40, 120], prime: 7, size: [3, 8] } }, square: { cube: { from: 300, to: 4000, prime: 13, min: 3 } }, fermat: { plain: { to: 499, gap: 40, ways: 4, near: true } } } }
+  ];
+  const MUL_ZKAMI_RULES = [null,
+    { name: '真・かけ算合体の間', line: '3つの 数の かけ算を、素数で 組みなおす', questions: 7, lives: 2,
+      forms: { times: { three: { from: 12, to: 40, prime: 11, size: [7, 11] } } } },
+    { name: '真・つりあいの間', line: '長い 式の 左と 右を そろえる', questions: 7, lives: 2,
+      forms: { fill: { two: { left: [6, 28], right: [20, 80], prime: 11, size: [3, 8] } } } },
+    { name: '真・平方の間', line: 'かけると 平方数か 立方数に なる 数を つくる', questions: 7, lives: 2,
+      forms: { square: { square: { from: 500, to: 5000, prime: 17, min: 2 }, cube: { from: 60, to: 1500, prime: 11, min: 2 } } } },
+    { name: '真・三つのかけ算の間', line: '大きい 3つの 数の かけ算を、素数で 組みなおす', questions: 7, lives: 1,
+      forms: { times: { three: { from: 24, to: 72, prime: 7, size: [9, 12] } } } },
+    { name: '真・大つりあいの間', line: '大きい 数の 長い 式を そろえる', questions: 7, lives: 1,
+      forms: { fill: { two: { left: [6, 32], right: [24, 90], prime: 11, size: [3, 8] } } } },
+    { name: '真・二乗の差の間', line: 'ヒントなしで、大きな数を 2つの 素数に わける', questions: 8, lives: 1,
+      forms: { fermat: { plain: { to: 499, gap: 40, ways: 4, near: true } } } },
+    { name: '真・まぜまぜの間', line: '4つの ひでんを ぜんぶ つかう', questions: 8, lives: 1,
+      forms: { times: { three: { from: 30, to: 80, prime: 7, size: [10, 12] } }, fill: { two: { left: [8, 36], right: [36, 99], prime: 7, size: [3, 8] } }, square: { cube: { from: 200, to: 3000, prime: 13, min: 3 } }, fermat: { plain: { to: 499, gap: 40, ways: 4, near: true } } } },
+    { name: 'かけ算の絶対神の間', line: '4つの ひでんの、神も なやむ 問題', questions: 9, lives: 1,
+      order: [['fill', 'two'], ['times', 'three'], ['fermat', 'plain'], ['fill', 'two'], ['times', 'three'], ['square', 'cube'], ['fill', 'two'], ['times', 'three'], ['fermat', 'plain']],
+      forms: { times: { three: { from: 36, to: 120, prime: 7, size: [11, 12] } }, fill: { two: { left: [12, 50], right: [48, 150], prime: 7, size: [3, 8] } }, square: { cube: { from: 500, to: 6000, prime: 13, min: 4 } }, fermat: { plain: { to: 699, gap: 40, ways: 4, near: true } } } }
+  ];
   // 国 → 段 → 面。まだ無い国は、行ごと書かない
   const LAND_RULES = {
     pf: { kami: KAMI_RULES, zkami: ZKAMI_RULES },
     // かけ算の峠（mul）
+    mul: { kami: MUL_KAMI_RULES, zkami: MUL_ZKAMI_RULES },
     // 分配の塔（dl）
     // ことわざの里（kj）
   };

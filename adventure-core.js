@@ -74,7 +74,7 @@
 //     神（mode 'kami'・遊べる国は MODE_TABLE の lands）: 数をつくる問題。問題と手の口・数の範囲・問題数・いのちは adventure-kami.js（この部品が無いと、神だけ始められない）。
 //       いのち・★・届かない時の決まりは鬼と同じ。おまけは鬼の1.5倍。リベンジにも図鑑（items.primes）にも残さず、キラは出ない。
 //       run.q は kamiQuestion の q、run.play は kamiStart の様子。結果の1問は built（置いた札・小さい順）も持つ
-//     絶対神（mode 'zkami'・遊べる国は MODE_TABLE の lands）: 神と同じ「つくる」問題の、上の段（表は adventure-kami.js の ZKAMI_RULES）。できた値を「できた！」まで見せず（blind）、解いている間は書を読めない（nobook）。しばりは問題 q の印としても付く。いのち・★・おまけ・残さない物は神と同じ
+//     絶対神（mode 'zkami'・遊べる国は MODE_TABLE の lands）: 神と同じ「つくる」問題の、上の段（表は adventure-kami.js の LAND_RULES の zkami）。できた値を「できた！」まで見せず（blind）、解いている間は書を読めない（nobook）。しばりは問題 q の印としても付く。いのち・★・おまけ・残さない物は神と同じ
 //     裏（mode 'lap2'・裏モード。4つの国。'ura' はハードの事で、別の物）: ハードの決まりに、表 LAP_RULES.ura を重ねた物。森の段・問題数・要る いっぱつ（1〜6面）はハードと同じ（数の幅は、1・2・7面とボスだけ裏の表 LAP2_WIDTH）。ほかの国は、2つ上の面の段の問題（LAP2_DS_REST）で、1〜3面は問題がハードより2問多く、落としてよいのは1問（LAP2_MORE）。4面からは問題数がハードと同じで、全部いっぱつが要る。面ごとの しばり（表 LAP2_BINDS）を重ねる。しばりは今の問題 q の印としても付く。
 //       blind 割った後の数を見せない（同じ素数を2回以上使う数だけを出す。genRepeat） ／ nolist 選んだ素数も見せない ／ nohint まちがえてもヒントを出さない ／ once チャンスは1回（1回まちがえたら、その問は解き方を見た事になる）
 //       once の面（7・8面）は、しばりの表に書いた数まで落としてよく、こえたら その場で終わる（needFirst は 問題数 − その数）。ボスのまもりも その数で決まり、相棒のちからでは変わらない。リベンジにも図鑑・札にも残さない
@@ -961,7 +961,7 @@
     kami: modeRow(null, openLands({
       pf: true,
       // かけ算の峠（mul）の神
-      mul: false,
+      mul: true,
       // 分配の塔（dl）の神
       dl: false,
       // ことわざの里（kj）の神
@@ -970,7 +970,7 @@
     zkami: modeRow(null, openLands({
       pf: true,
       // かけ算の峠（mul）の絶対神
-      mul: false,
+      mul: true,
       // 分配の塔（dl）の絶対神
       dl: false,
       // ことわざの里（kj）の絶対神

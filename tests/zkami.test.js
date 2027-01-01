@@ -118,8 +118,8 @@ test('記録: 神のステージ2のクリアで開き、知らせが1回だけ�
   assert.deepEqual([zkami.pf.open, zkami.pf.plays, zkami.pf.cleared, zkami.pf.stars, zkami.pf.starsMax], [2, 2, 1, 3, 24]);
   assert.deepEqual(STATE.validateState(viaJson(s), D).state || STATE.validateState(viaJson(s), D), STATE.validateState(s, D).state || STATE.validateState(s, D));
 });
-test('国: 記録の置き場は4つ、遊べるのは森だけ。ほかの国では、鬼と同じに閉じていて、終わりも答えも断る。まとめの国も森だけ', () => {
-  assert.deepEqual([STATE.TIER_EXTRAS.find(x => x.key === 'zkami').lands, CORE.MODE_TABLE.zkami.lands], [CORE.LANDS, ['pf']]);
+test('国: 記録の置き場は4つ、遊べるのは森と峠。遊べない国では閉じていて、終わりも答えも断る。まとめの国も同じ2つ', () => {
+  assert.deepEqual([STATE.TIER_EXTRAS.find(x => x.key === 'zkami').lands, CORE.MODE_TABLE.zkami.lands], [CORE.LANDS, ['pf', 'mul']]);
   for (const s of [fresh(), runAll(fresh(), toZkami()), runAll(fresh(), [...toZkami(), ...upTo('zkami', 8)])]) {
     for (const mode of ['zkami', 'oni']) for (const land of CORE.LANDS.filter(l => !CORE.MODE_TABLE[mode].lands.includes(l))) {
       assert.deepEqual([STATE.tierOpen(s, mode, land), STATE.tierStage(s, mode, land, 1)], [0, { stars: 0, clears: 0, plays: 0 }], `${mode} ${land}`);
@@ -131,7 +131,7 @@ test('国: 記録の置き場は4つ、遊べるのは森だけ。ほかの国�
       assert.equal(CORE.stageRule({ mode, land, stage: 1 }), null);
     }
     const { zkami, oni } = STATE.summary(s, at(T0), D).tiers;
-    assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [['pf'], CORE.MODE_TABLE.oni.lands]);
+    assert.deepEqual([Object.keys(zkami), Object.keys(oni)], [['pf', 'mul'], CORE.MODE_TABLE.oni.lands]);
   }
 });
 test('国: 後の版がほかの国に書いた絶対神の記録を、消さずに持ち続ける（保存・控え・クラウドの読み直し）。森だけの記録も読める', () => {
@@ -286,7 +286,7 @@ test('表: 8つの間の問題数・いのち・種類。どの間も、神よ�
   const FOREST = ['lcm', 'gcd', 'square', 'divisors', 'pair', 'fermat'];   // 森に出る6つ（峠・塔だけの種類は、森には出ない）
   assert.deepEqual([rows[6].kinds, rows[7].kinds], [FOREST, FOREST]);
   assert.deepEqual([...oneOfEach().keys()].sort(), ['divisors set', 'fermat plain', 'gcd three', 'lcm three', 'pair max', 'pair min', 'pair triple', 'square cube', 'square square']);
-  assert.deepEqual([KAMI.kamiStage(9, 'zkami'), KAMI.kamiStage(1, 'zettai'), CORE.stageRule({ mode: 'zkami', land: 'mul', stage: 1 })], [null, null, null]);
+  assert.deepEqual([KAMI.kamiStage(9, 'zkami'), KAMI.kamiStage(1, 'zettai'), CORE.stageRule({ mode: 'zkami', land: 'kj', stage: 1 })], [null, null, null]);
   assert.deepEqual([CORE.longestRun(), CORE.longestRun(mode => STATE.keeps(mode, 'record'))], [12, 10], '同期が聞かずに取り込む線（1回の いちばん多い問題数）は、絶対神を足しても変わらない');
 });
 test('問題: 作れる全部の問題で、答えは総当たりと同じ・札は12枚まで・キーは15個・印が付く・JSON を往復して同じ。作れる数は、1回に出うる回数の10倍以上', async () => {

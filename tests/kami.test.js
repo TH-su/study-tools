@@ -352,7 +352,7 @@ test('回: 問題数・いのち・★・クリア・いのち切れ・残り。
     assert.deepEqual([out.done, out.cleared, out.stars, out.toGo.questions, out.items.missed], [true, false, 0, total, []]);
   }
   assert.equal(play(5, [0, 0, 0, 0, 0, 0, 0]).results.map(r => r.q.form).join(), 'any,any,max,min,max,triple,triple');
-  for (const bad of [{ land: 'mul', stage: 1 }, { land: 'pf', stage: 9 }, { land: 'pf', stage: 0 }]) { assert.equal(CORE.stageRule({ mode: 'kami', ...bad }), null); assert.throws(() => CORE.startRun({ mode: 'kami', ...bad })); }
+  for (const bad of [{ land: 'kj', stage: 1 }, { land: 'pf', stage: 9 }, { land: 'pf', stage: 0 }]) { assert.equal(CORE.stageRule({ mode: 'kami', ...bad }), null); assert.throws(() => CORE.startRun({ mode: 'kami', ...bad })); }
 });
 
 test('回: 前の回に出た問題（recent）も出さない。全部出た後は、いちばん前に出た物', () => {
@@ -434,6 +434,7 @@ const toKami = () => [...toOni(), end({ mode: 'oni', stage: 1 }), end({ mode: 'o
 const unlocks = r => r.rewards.filter(x => x.type === 'unlock' && /oni|kami/i.test(x.what)).map(({ what, stage }) => (stage ? `${what}${stage}` : what));
 
 test('記録: 開く条件・知らせ・★・回数・summary。最初の神の終わりで初めて項目ができる', () => {
+  const SHUT = { open: 0, stars: 0, starsMax: 24, cleared: 0, clears: 0, plays: 0 };   // 峠の行。森を遊んでも開かない
   let s = runAll(fresh(), toOni());
   assert.deepEqual([STATE.KAMI_OPEN_AT, STATE.tierOpen(fresh(), 'kami', 'pf'), STATE.tierOpen(s, 'kami', 'pf'), STATE.tierOpen(s, 'kami', 'mul')], [2, 0, 0, 0]);
   const step = ev => { const r = apply(s, ev); assert.ok(r.applied); s = r.state; return r; };
@@ -442,16 +443,16 @@ test('記録: 開く条件・知らせ・★・回数・summary。最初の神�
   assert.deepEqual(unlocks(step(end({ mode: 'oni', stage: 2 }))), ['oniStage3', 'kami']);
   assert.deepEqual(unlocks(step(end({ mode: 'oni', stage: 2 }))), [], '知らせは1度だけ');
   assert.deepEqual([STATE.tierOpen(s, 'kami', 'pf'), 'kami' in s.tiers, STATE.tierStage(s, 'kami', 'pf', 1)], [1, false, { stars: 0, clears: 0, plays: 0 }]);
-  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.kami, { pf: { open: 1, stars: 0, starsMax: 24, cleared: 0, clears: 0, plays: 0 } });
+  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.kami, { pf: { ...SHUT, open: 1 }, mul: SHUT });
   assert.deepEqual(unlocks(step(missed())), []);
   assert.deepEqual([Object.keys(s.tiers), STATE.tierStage(s, 'kami', 'pf', 1)], [['ura', 'oni', 'speedOni', 'kami'], { stars: 0, clears: 0, plays: 1 }]);
   const r = step(end({ stars: 3 }));
   assert.deepEqual([unlocks(r), r.rewards.find(x => x.type === 'stars')], [['kamiStage2'], { type: 'stars', tier: 'kami', land: 'pf', stage: 1, stars: 3, best: 3 }]);
   step(end({ stage: 2 }));
-  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.kami, { pf: { open: 3, stars: 5, starsMax: 24, cleared: 2, clears: 2, plays: 3 } });
+  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.kami, { pf: { open: 3, stars: 5, starsMax: 24, cleared: 2, clears: 2, plays: 3 }, mul: SHUT });
   const again = STATE.validateState(viaJson(s), D);
   assert.deepEqual([again.fixed, JSON.stringify(again.state)], [[], JSON.stringify(s)]);
-  for (const bad of [end({ land: 'mul' }), end({ stage: 9 }), end({ stage: undefined })]) assert.equal(apply(s, bad).applied, false);
+  for (const bad of [end({ land: 'kj' }), end({ stage: 9 }), end({ stage: undefined })]) assert.equal(apply(s, bad).applied, false);
   // 鬼を全部クリアした後で、神の付いた版を初めて開いた子
   assert.equal(STATE.tierOpen(runAll(fresh(), [...toOni(), ...STAGES.map(stage => end({ mode: 'oni', stage }))]), 'kami', 'pf'), 1);
 });
@@ -461,7 +462,7 @@ test('記録: 神の答えは日の問題数だけに入る（いっぱつ・お
   const done = runAll(s, [answer(), answer({ solvedBy: 'retry', q: find(1, 'lcm') }), answer({ solvedBy: 'shown', q: undefined })]);
   assert.deepEqual([done.days[T0].solved, done.days[T0].first], [s.days[T0].solved + 3, s.days[T0].first + 1]);
   for (const k of ['stats', 'rating', 'review', 'primes', 'marks', 'cards', 'xp']) assert.deepEqual(done[k], s[k], k);
-  for (const bad of [answer({ land: 'mul' }), answer({ d: 13 }), answer({ solvedBy: 'x' })]) assert.equal(apply(s, bad).applied, false);
+  for (const bad of [answer({ land: 'kj' }), answer({ d: 13 }), answer({ solvedBy: 'x' })]) assert.equal(apply(s, bad).applied, false);
   const end3 = apply(done, end()), day = end3.state.days[T0], was = done.days[T0];
   assert.deepEqual([day.plays, end3.state.last, end3.state.tower, end3.state.lands], [was.plays + 1, done.last, done.tower, done.lands]);
 });
