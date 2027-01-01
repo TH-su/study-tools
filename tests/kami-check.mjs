@@ -3,23 +3,26 @@
 //   node tests/kami-check.mjs --shots <場所>   見本の場面の絵も撮る（幅390と1024・昼と夜）
 // 問題と判定の中身は kami.test.js。ここは、地図 → 始める前の窓 → つくる → 結果 の画面の流れを見る。
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { runChecks, freshTiers, switchTier, tierState } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const CORE = require('../adventure-core.js'), KAMI = require('../adventure-kami.js'), STATE = require('../adventure-state.js'), FAKE = require('./fake-lands.js');
+const { COMMIT: LAST } = require('./before-kami-lands.js');   // 峠・塔に神が無かった、前の版
 const DAY = 86400000, NO_XP = { first: 0, retry: 0, bonus: 0, total: 0 };
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const SCENES = ['map-kami', 'intro-kami', 'battle-kami', 'battle-kami-miss', 'result-kami', 'result-kami-out', 'clear-kami-8'];
 const PHONE = { width: 390, height: 844 };
+const LANDS = ['pf', 'mul', 'dl'];
 
 /* ---------- 記録の用意 ---------- */
-const clears = (mode, top) => Array.from({ length: top }, (_, i) => ({ type: 'runEnd', mode, land: 'pf', stage: i + 1, cleared: true, stars: 2, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 }));
-// 森を ふつう3・ハード ura・鬼 oni・神 kami まで クリアした記録
-function saved({ ura = 3, oni = 2, kami = 0 } = {}) {
+const clears = (mode, top, land = 'pf') => Array.from({ length: top }, (_, i) => ({ type: 'runEnd', mode, land, stage: i + 1, cleared: true, stars: 2, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 }));
+// 国 land（省くと森）を ふつう3・ハード ura・鬼 oni・神 kami・絶対神 zkami まで クリアした記録
+function saved({ ura = 3, oni = 2, kami = 0, zkami = 0, land = 'pf' } = {}) {
   const now = Date.now();
   let s = STATE.newState(now - DAY, 'check');
-  [{ type: 'profile', name: 'ハル', onboarded: true }, ...clears('stage', 3), ...clears('ura', ura), ...clears('oni', oni), ...clears('kami', kami)]
+  [{ type: 'profile', name: 'ハル', onboarded: true }, ...clears('stage', 3, land), ...clears('ura', ura, land), ...clears('oni', oni, land), ...clears('kami', kami, land), ...clears('zkami', zkami, land)]
     .forEach((ev, i) => { s = STATE.applyEvent(s, { eid: 'pre:' + i, ...ev }, now - DAY).state; });
   return { adv_state_v1: JSON.stringify(s), advcfg_howto: JSON.stringify(CORE.LANDS) };
 }
@@ -27,7 +30,7 @@ function saved({ ura = 3, oni = 2, kami = 0 } = {}) {
 /* ---------- 画面の操作 ---------- */
 const session = p => p.page.evaluate(() => window.ADV_APP.session.get());
 const kept = async p => { const { run } = await session(p); return { ...run.play, key: KAMI.kamiKey(run.q), answered: run.results.length, left: CORE.runSummary(run).livesLeft }; };
-const toMap = p => p.page.evaluate(() => window.ADV_APP.go('map', { land: 'pf' }));
+const toMap = (p, land = 'pf') => p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
 const waitPhase = (p, name) => p.page.waitForFunction(n => { const v = document.querySelector('.adv-view'); return v && v.dataset.phase === n; }, name, { timeout: 8000 });
 const canSend = p => p.page.locator('.adv-view[data-hold]').waitFor({ state: 'detached' });
 const press = (p, name) => p.page.getByRole('button', { name, exact: true }).click();
@@ -99,14 +102,14 @@ const ringTrouble = p => p.page.evaluate(() => {
 await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
   const noError = (p, name) => check(`${name}: ページのエラー0・外への通信0`, p.log.errors.length === 0 && p.log.outside.length === 0, p.log);
   // やりかけを置いて開く。やりかけの形は、画面が書く物と同じ
-  const place = async (stage, opts, make) => {
-    const p = await open('', { ...PHONE, reduced: true, storage: saved({ kami: Math.max(0, stage - 1) }), ...opts });
-    const run = make(CORE.runNextQuestion(CORE.startRun({ mode: 'kami', land: 'pf', stage, level: 9 }), CORE.makeRng(5), { recent: [] }));
-    await p.page.evaluate(({ stage: n, run: r }) => {
-      const params = { mode: 'kami', land: 'pf', stage: n };
+  const place = async (stage, opts, make, land = 'pf') => {
+    const p = await open('', { ...PHONE, reduced: true, storage: saved({ kami: Math.max(0, stage - 1), land }), ...opts });
+    const run = make(CORE.runNextQuestion(CORE.startRun({ mode: 'kami', land, stage, level: 9 }), CORE.makeRng(5), { recent: [] }));
+    await p.page.evaluate(({ stage: n, run: r, land: l }) => {
+      const params = { mode: 'kami', land: l, stage: n };
       window.ADV_APP.session.set({ runId: 'x' + Math.random(), mode: 'kami', params, run: r, seq: 0, tally: { held: [], xp: 0, gain: 0, quest: 0, quests: [], ms: 0, ended: false } });
       window.ADV_APP.go('play', { ...params, resume: true });
-    }, { stage, run });
+    }, { stage, run, land });
     await waitPhase(p, 'ask');
     return p;
   };
@@ -200,6 +203,14 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     check('部品が無い: ふつうの戦いは始まる', await p.page.locator('.adv-play-key').count() > 0);
     noError(p, '部品が無い');
     await p.close();
+    for (const land of ['mul', 'dl']) {
+      const q = await open('', { ...PHONE, reduced: true, storage: saved({ kami: 2, zkami: 1, land }), block: ['adventure-kami.js'] });
+      await toMap(q, land);
+      const list = (await tierState(q.page)).list.map(x => x.mode).join();
+      check(`部品が無い ${land}: 窓に神・絶対神の行が無い`, list === 'stage,ura,oni', list);
+      noError(q, `部品が無い ${land}`);
+      await q.close();
+    }
   }
   // 部品が無い回に、神のやりかけがある端末を開く。ことわざのデータも読めない時も同じ
   for (const more of [[], ['kotowaza-data.js']]) {
@@ -234,6 +245,14 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const seen = (await p.page.locator('body').innerText()) + await party(p);
     check('部品が無い: 神ハードの「ひらいたよ」は出さず、ほかの札は出る', kinds.includes('kami') && !/神ハード/.test(seen) && /鬼ハード ステージ3/.test(seen), [kinds, seen]);
     noError(p, '部品が無い時の札');
+    await p.close();
+  }
+  for (const land of ['mul', 'dl']) {
+    const p = await open('', { ...PHONE, storage: saved({ oni: 1, land }), block: ['adventure-kami.js'] });
+    await p.page.evaluate(clear => { const A = window.ADV_APP; A.celebrate(A.commit({ ...clear, eid: 'now' })); }, clears('oni', 2, land)[1]);
+    const seen = (await p.page.locator('body').innerText()) + await party(p);
+    check(`部品が無い ${land}: 神ハードの「ひらいたよ」は出さない`, !/神ハード/.test(seen), seen);
+    noError(p, `部品が無い時の札 ${land}`);
     await p.close();
   }
 
@@ -392,24 +411,166 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await p.close();
   }
 
+  /* かけ算の峠・分配の塔: 見本の場面・「あたらしい」・地図から最後まで・いのちが なくなる。期待する文は手で書く */
+  const flat = t => t.replace(/\s/g, ''), noRuby = loc => loc.evaluate(e => { const c = e.cloneNode(true); c.querySelectorAll('rt').forEach(r => r.remove()); return c.textContent.replace(/\s/g, ''); });
+  const WORDS = {
+    mul: { land: 'かけ算の峠', about: '素数をおいて、かけ算を組みなおそう', boss: 'きみはかけ算の神だ！', top: 'きみはかけ算の絶対神だ！', kami: ['かけ算合体の間', '2つの数のかけ算を、素数で組みなおす', '6問', 'いのちは3こ'], zkami: ['真・かけ算合体の間', '3つの数のかけ算を、素数で組みなおす', '7問', 'いのちは2こ'], book: ['組みかえのひでん'], books: '組みかえのひでん,つりあいのひでん,平方のひでん,二乗の差のひでん' },
+    dl: { land: '分配の塔', about: '素数をおいて、くくった数をつくろう', boss: 'きみは分配の神だ！', top: 'きみは分配の絶対神だ！', kami: ['くくり出しの間', '2つの項から、いちばん大きい数をくくり出す', '6問', 'いのちは3こ'], zkami: ['真・くくり出しの間', '3つの項から、いちばん大きい数をくくり出す', '7問', 'いのちは2こ'], book: ['くくり出しのひでん'], books: 'くくり出しのひでん,まとめのひでん,合体のひでん' }
+  };
+  for (const [land, want] of Object.entries(WORDS)) {
+    for (const scene of [...SCENES, 'map-zkami', 'intro-zkami', 'battle-zkami', 'battle-zkami-how', 'result-zkami', 'result-zkami-out', 'clear-zkami-8']) for (const [size, fontScale] of [[PHONE, 1], [{ width: 820, height: 1180 }, 1], [{ width: 320, height: 640 }, 2]]) {
+      const name = `${scene}-${land} 幅${size.width}${fontScale > 1 ? ' 文字200%' : ''}`, p = await open(`#demo=${scene}-${land}&still=1`, { ...size, ...(fontScale > 1 ? { fontScale } : {}), storage: { pf_x: '1' } });
+      if (fontScale > 1 && /^(result|clear)-/.test(scene)) await p.page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));   // 主ボタンは下に重なって止まる作り
+      await checkPage(p, name);
+      check(`${name}: 何も保存しない`, await p.page.evaluate(() => JSON.stringify(Object.entries(localStorage))) === '[["pf_x","1"]]');
+      if (/^clear-/.test(scene) && fontScale === 1) { const text = await noRuby(p.page.locator('#adv-main')); check(`${name}: その国の終わりの文`, text.includes(scene === 'clear-kami-8' ? want.boss : want.top) || text.includes('いのちをまもりきった！' + (scene === 'clear-kami-8' ? want.boss : want.top)), text.slice(0, 200)); }
+      if (shotDir && fontScale === 1) await shot(p, path.join(shotDir, `${scene}-${land}-${size.width}.png`));
+      await p.close();
+    }
+    /* 「あたらしい」: 森だけの頃の鍵（'seen'）だけを持つ端末・もう神の項目がある端末。どちらも「ふつう」を見ている */
+    for (const [why, keys] of [['森だけの頃の鍵', { advcfg_kami_new: 'seen', advcfg_zkami_new: 'seen' }], ['もう神の項目がある', { advcfg_new_lands: '{"kami":["pf"],"zkami":["pf"]}' }]]) {
+      const now = Date.now() - DAY;
+      let s = JSON.parse(saved({ kami: 2 }).adv_state_v1);
+      for (const ev of [...clears('stage', 3, land), ...clears('ura', 3, land), ...clears('oni', 2, land)]) s = STATE.applyEvent(s, { eid: `new:${ev.mode}${ev.stage}`, ...ev }, now).state;
+      const p = await open('', { ...PHONE, reduced: true, storage: { adv_state_v1: JSON.stringify(s), advcfg_howto: JSON.stringify(CORE.LANDS), ...keys } });
+      await toMap(p);
+      const pf = freshTiers(await tierState(p.page)).filter(x => /kami/.test(x)).join();
+      await toMap(p, land);
+      const mine = freshTiers(await tierState(p.page)).join();
+      check(`${land} あたらしい（${why}）: 森には出ず、この国の神に出る`, pf === '' && mine.split(',').includes('kami') && mine.split(',').includes('mark'), [pf, mine]);
+      await switchTier(p.page, 'kami');
+      check(`${land} あたらしい（${why}）: 開くと消える`, !freshTiers(await tierState(p.page)).includes('kami'));
+      await p.page.reload();
+      await toMap(p, land);
+      check(`${land} あたらしい（${why}）: 読み直しても出ない`, !freshTiers(await tierState(p.page)).includes('kami'));
+      noError(p, `${land} あたらしい`);
+      await p.close();
+    }
+    /* 鬼の2面で、国の名前の付いた大きい知らせ */
+    {
+      const p = await open('', { ...PHONE, storage: saved({ oni: 1, land }) });
+      await p.page.evaluate(clear => { const A = window.ADV_APP; A.celebrate(A.commit({ ...clear, eid: 'now' })); }, clears('oni', 2, land)[1]);
+      const seen = flat(await party(p));
+      check(`${land} 知らせ: 国の名前の付いた神ハード`, seen.includes('神ハード') && /undefined|null/.test(seen) === false && seen.replace(/とうげ|とう|ざん|ぶんぱい/g, '').includes(`${want.land}の神ハード`), seen);
+      noError(p, `${land} 知らせ`);
+      await p.close();
+    }
+    /* 地図 → あそびかたの窓 → 始める前の窓（書） → 札 → まちがい → 正解 → クリア → 地図 */
+    for (const mode of ['kami', 'zkami']) {
+      const name = `${land} ${mode}`, rule = KAMI.kamiStage(1, mode, land), p = await open('', { ...PHONE, reduced: false, storage: saved({ kami: mode === 'zkami' ? 2 : 0, land }) });
+      await toMap(p, land);
+      await switchTier(p.page, mode);
+      check(`${name} 地図: 神の空・この国の一行`, await p.page.locator(`.adv-view[data-tier="${mode}"]`).count() === 1 && (mode === 'zkami' || (await noRuby(p.page.locator('.adv-view'))).includes(want.about)));
+      await p.page.locator('.adv-square[data-stage="1"] button').click();
+      const box = p.page.locator('dialog'), sheet = await noRuby(box);
+      check(`${name} 窓: 間の名前・一言・問題数・いのち`, want[mode].every(t => sheet.includes(t)), sheet);
+      await press(p, 'ひでんの書を よむ');
+      check(`${name} 書: この国の頁`, want.book.includes(await noRuby(box.locator('h2'))) && await box.locator('.adv-book-lines li').count() === KAMI.kamiPages(1, mode, land)[0].lines.length, await noRuby(box));
+      await checkPage(p, `${name} 書`);
+      await press(p, 'もどる');
+      await press(p, 'はじめる');
+      await waitPhase(p, 'ask');
+      await skipIntro(p);
+      await closeBook(p);
+      await put(p, 2);
+      check(`${name}: 置いた札の数は、神では見え、絶対神では「できた！」まで見えない`, await sum(p) === (mode === 'zkami' ? '＝？' : '＝2'), await sum(p));
+      await slip(p, 0);
+      check(`${name} まちがい: いのちが1つ減る`, (await kept(p)).left === rule.lives - 1 && (await says(p)).includes(`いのち あと ${rule.lives - 1}こ`), await says(p));
+      for (let i = 0; i < rule.questions; i++) {
+        const { q } = (await session(p)).run;
+        check(`${name} ${i + 1}問目: この国の問題`, q.land === land && rule.kinds.includes(q.kind), q);
+        await solve(p);
+        await onward(p);
+        if (i + 1 < rule.questions) await waitPhase(p, 'ask');
+      }
+      await waitPhase(p, 'result');
+      check(`${name} クリアの画面`, (await noRuby(p.page.locator('h1'))).includes('ステージ1クリア！'), await noRuby(p.page.locator('h1')));
+      await press(p, 'ちずへ');   // 札が出る前に押しても、札を見せてから移る
+      await party(p);
+      await p.page.locator(`.adv-view[data-tier="${mode}"] .adv-square`).first().waitFor();
+      const s = await p.page.evaluate(() => JSON.parse(localStorage.getItem('adv_state_v1'))), mine = STATE.tierStage(s, mode, land, 1), slot = mode === 'kami' ? s.tiers.kamiRest : s.tiers.zkami;
+      check(`${name} 記録: この国の所に1回・森には入らない`, mine.clears === 1 && slot[land].stages[1].clears === 1 && STATE.tierStage(s, mode, 'pf', 1).plays === 0, mine);
+      check(`${name} 地図: つぎのマスが開く`, await p.page.locator('.adv-square[data-stage="2"] button[data-state="open"]').count() === 1);
+      noError(p, name);
+      await p.close();
+    }
+    /* いのちが なくなる（神の4面）・書の一覧（7面） */
+    {
+      const p = await place(4, {}, r => r, land);
+      if (await p.page.locator('dialog').count()) await closeBook(p);
+      const { q } = (await session(p)).run;
+      for (let i = 0; await p.page.evaluate(() => document.querySelector('.adv-view').dataset.phase) === 'ask' && i < 4; i++) await slip(p, i);
+      await waitPhase(p, 'after');
+      check(`${land} いのち0: 解き方が開く`, (await p.page.locator('.adv-play-panel .adv-play-solution li').allTextContents()).join('|').replace(/\s/g, ' ') === KAMI.kamiSolution(q).join('|'));
+      await onward(p);
+      await waitPhase(p, 'result');
+      await checkPage(p, `${land} いのち0の結果`);
+      check(`${land} いのち0: クリアにならず、1回と数える`, await p.page.evaluate(() => localStorage.getItem('adv_state_v1')).then(t => { const x = STATE.tierStage(JSON.parse(t), 'kami', land, 4); return x.clears === 0 && x.plays === 1; }));
+      noError(p, `${land} いのち0`);
+      await p.close();
+      const b = await open('', { ...PHONE, reduced: true, storage: { ...saved({ kami: 7, land }), advcfg_tier: 'kami' } });
+      await toMap(b, land);
+      await b.page.locator('.adv-square[data-stage="7"] button').click();
+      await press(b, 'ひでんの書を よむ');
+      const list = (await b.page.locator('.adv-book-list button').evaluateAll(l => l.map(e => { const c = e.cloneNode(true); c.querySelectorAll('rt').forEach(r => r.remove()); return c.textContent.replace(/\s/g, ''); }))).join();
+      check(`${land} 書の一覧`, list === want.books, list);
+      await checkPage(b, `${land} 書の一覧`);
+      noError(b, `${land} 書の一覧`);
+      await b.close();
+    }
+    /* 登場: 神の8つの間の名前が、幅390で1行のまま画面に入る（絶対神と、もっと狭い画面は zkami-check.mjs） */
+    {
+      const p = await open('', { ...PHONE, storage: { ...saved({ kami: 8, zkami: 8, land }), advcfg_tier: 'kami' } });
+      for (const [mode, stages] of [['kami', [1, 2, 3, 4, 5, 6, 7, 8]], ['zkami', [4, 6, 8]]]) for (const stage of stages) {
+        await p.page.evaluate(x => { window.ADV_APP.session.clear(); window.ADV_APP.go('home'); window.ADV_APP.go('play', x); }, { mode, land, stage });
+        await p.page.locator('.adv-play-intro').waitFor({ timeout: 8000 });
+        await p.page.waitForTimeout(1700);   // 帯が横から入り、1行が上がり終わるまで
+        const text = await noRuby(p.page.locator('.adv-play-intro')), r = await p.page.locator('.adv-play-intro-band > *, .adv-play-intro > p').evaluateAll(l => l.map(e => {   // 包みの箱でなく、字そのものの位置
+          const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), all = [], base = [];
+          for (let n = walk.nextNode(); n; n = walk.nextNode()) { const g = document.createRange(); g.selectNodeContents(n); const list = [...g.getClientRects()]; all.push(...list); if (!n.parentElement.closest('rt')) base.push(...list); }
+          return { left: Math.round(Math.min(...all.map(b => b.left))), right: Math.round(Math.max(...all.map(b => b.right))), spread: Math.round(Math.max(...base.map(b => b.top)) - Math.min(...base.map(b => b.top))) };
+        }));
+        check(`${land} 登場 ${mode} ${stage}面: この国の間の名前が、切れずに1行`, text.includes(flat(KAMI.kamiStage(stage, mode, land).name)) && r.every(x => x.left >= 0 && x.right <= 390) && r[1].spread < 12, [text, r]);
+        if (shotDir && (stage === 4 || stage === 8)) await shot(p, path.join(shotDir, `entrance-${mode}-${stage}-${land}-390.png`));
+      }
+      noError(p, `${land} 登場`);
+      await p.close();
+    }
+    /* 前の版（峠・塔に神が無い版）の画面が、この国の神のやりかけを開く: やりかけだけが消え、記録は そのまま */
+    {
+      const a = await place(3, {}, r => ({ ...r, play: { ...r.play, built: [2, 3] } }), land), store = await a.page.evaluate(() => ({ ...localStorage }));
+      await a.close();
+      const swap = {};
+      for (const file of ['core', 'kami', 'state', 'store', 'sync', 'app', 'play', 'extra'].map(x => `adventure-${x}.js`)) swap[file] = execFileSync('git', ['show', `${LAST}:${file}`], { cwd: new URL('..', import.meta.url), encoding: 'utf8', maxBuffer: 1 << 24 });
+      const p = await open('', { ...PHONE, reduced: true, storage: store, swap }), name = `${land} 前の版で開く`;
+      await p.page.locator('.adv-view').waitFor({ timeout: 8000 });
+      await p.page.waitForTimeout(400);
+      const words = flat(await p.page.locator('#adv-main').innerText()), left = await p.page.evaluate(() => localStorage.getItem('adv_state_v1'));
+      check(`${name}: 落ちずに知らせが出る`, words.includes('このぼうけんは見つからなかったよ'), words.slice(0, 120));
+      check(`${name}: やりかけだけが消え、記録は変わらない`, await session(p) === null && left === store.adv_state_v1);
+      noError(p, name);
+      await p.close();
+    }
+  }
+
   /* 種類と形ごとに、置いて解ける・解き方が出る */
-  for (const stage of [1, 2, 3, 4, 5, 6, 7, 8]) {
-    const forms = new Map();
+  for (const land of LANDS) for (const stage of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const forms = new Map(), head = `${land === 'pf' ? '' : land + ' '}間${stage}`;
     for (let seed = 0; seed < 60; seed++) {
-      let run = CORE.startRun({ mode: 'kami', land: 'pf', stage, level: 9 });
+      let run = CORE.startRun({ mode: 'kami', land, stage, level: 9 });
       while (!CORE.runSummary(run).done) { run = CORE.runNextQuestion(run, CORE.makeRng(seed * 31 + run.results.length), { recent: [] }); if (!forms.has(run.q.kind + run.q.form)) forms.set(run.q.kind + run.q.form, run.q); run = CORE.runAnswer(run, { solvedBy: 'first' }); }
     }
     for (const [form, q] of forms) {
-      const p = await place(stage, {}, r => ({ ...r, q, play: KAMI.kamiStart(q) }));
+      const p = await place(stage, {}, r => ({ ...r, q, play: KAMI.kamiStart(q) }), land);
       if (stage === 1 || !(await p.page.locator('dialog').count())) await p.page.waitForTimeout(60);
       if (await p.page.locator('dialog').count()) await closeBook(p);
       const ask = (await p.page.locator('.adv-kami-ask').textContent()).replace(/\s/g, '');
-      check(`間${stage} ${form}: 問いと助けの行`, [...q.prompt, q.help || ''].every(t => ask.includes(t.replace(/\s/g, ''))), ask);
+      check(`${head} ${form}: 問いと助けの行`, [...q.prompt, q.help || ''].every(t => ask.includes(t.replace(/\s/g, ''))), ask);
       await solve(p);
       await press(p, 'かいせつ');
       const rows = await p.page.locator('.adv-play-solution li').allTextContents();
-      check(`間${stage} ${form}: 解けて、解き方の行がそろう`, rows.join('|').replace(/\s/g, ' ') === KAMI.kamiSolution(q).join('|'), rows);
-      noError(p, `間${stage} ${form}`);
+      check(`${head} ${form}: 解けて、解き方の行がそろう`, rows.join('|').replace(/\s/g, ' ') === KAMI.kamiSolution(q).join('|'), rows);
+      noError(p, `${head} ${form}`);
       await p.close();
     }
   }
@@ -579,15 +740,15 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
 
   /* (j) いちばん長い問いと札12枚が、文字200%でも1画面に入る */
   const NEED = ['.adv-play-key', '.adv-kami-acts .adv-btn', '.adv-kami-card', '.adv-kami-sum', '.adv-kami-ask p'];
-  for (const [size, fontScale] of [[PHONE, 2], [{ width: 390, height: 664 }, 2], [PHONE, 1], [{ width: 390, height: 664 }, 1], [{ width: 320, height: 568 }, 1], [{ width: 1024, height: 768 }, 1]]) for (const stage of [4, 6, 7, 8]) {
-    const name = `幅${size.width}×${size.height} 文字${fontScale * 100}% 間${stage}`;
+  for (const [size, fontScale] of [[PHONE, 2], [{ width: 390, height: 664 }, 2], [PHONE, 1], [{ width: 390, height: 664 }, 1], [{ width: 320, height: 568 }, 1], [{ width: 1024, height: 768 }, 1]]) for (const land of LANDS) for (const stage of land === 'pf' ? [4, 6, 7, 8] : [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const name = `幅${size.width}×${size.height} 文字${fontScale * 100}% ${land === 'pf' ? '' : land + ' '}間${stage}`;
     let worst = null;
     for (let i = 0; i < 300; i++) {
-      const r = CORE.runNextQuestion(CORE.startRun({ mode: 'kami', land: 'pf', stage, level: 9 }), CORE.makeRng(i), { recent: [] }), long = r.q.prompt.join('').length + (r.q.help || '').length;
+      const r = CORE.runNextQuestion(CORE.startRun({ mode: 'kami', land, stage, level: 9 }), CORE.makeRng(i), { recent: [] }), long = r.q.prompt.join('').length + (r.q.help || '').length;
       if (!worst || long > worst.long) worst = { r, long };
     }
     const { q } = worst.r;
-    const p = await place(stage, { ...size, ...(fontScale > 1 ? { fontScale } : {}) }, () => ({ ...worst.r, play: { ...worst.r.play, built: q.need ? q.keys.slice(-q.need) : Array(12).fill(2) } }));
+    const p = await place(stage, { ...size, ...(fontScale > 1 ? { fontScale } : {}) }, () => ({ ...worst.r, play: { ...worst.r.play, built: q.need ? q.keys.slice(-q.need) : Array(12).fill(2) } }), land);
     if (await p.page.locator('dialog').count()) await closeBook(p);
     await p.page.waitForTimeout(80);
     const m = await measure(p.page), out = await inView(p.page, NEED);

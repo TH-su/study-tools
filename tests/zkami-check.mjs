@@ -14,12 +14,12 @@ const SCENES = ['map-zkami', 'intro-zkami', 'battle-zkami', 'battle-zkami-how', 
 const PHONE = { width: 390, height: 844 };
 
 /* ---------- 記録の用意 ---------- */
-const clears = (mode, top) => Array.from({ length: top }, (_, i) => ({ type: 'runEnd', mode, land: 'pf', stage: i + 1, cleared: true, stars: 2, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 }));
-// 森を 神 kami・絶対神 zkami まで クリアした記録
-function saved({ kami = 2, zkami = 0 } = {}) {
+const clears = (mode, top, land = 'pf') => Array.from({ length: top }, (_, i) => ({ type: 'runEnd', mode, land, stage: i + 1, cleared: true, stars: 2, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 }));
+// 国 land（省くと森）を 神 kami・絶対神 zkami まで クリアした記録
+function saved({ kami = 2, zkami = 0, land = 'pf' } = {}) {
   const now = Date.now();
   let s = STATE.newState(now - DAY, 'check');
-  [{ type: 'profile', name: 'ハル', onboarded: true }, ...clears('stage', 3), ...clears('ura', 3), ...clears('oni', 2), ...clears('kami', kami), ...clears('zkami', zkami)]
+  [{ type: 'profile', name: 'ハル', onboarded: true }, ...clears('stage', 3, land), ...clears('ura', 3, land), ...clears('oni', 2, land), ...clears('kami', kami, land), ...clears('zkami', zkami, land)]
     .forEach((ev, i) => { s = STATE.applyEvent(s, { eid: 'pre:' + i, ...ev }, now - DAY).state; });
   return { adv_state_v1: JSON.stringify(s), advcfg_howto: JSON.stringify(CORE.LANDS), advcfg_kami_new: 'seen' };
 }
@@ -139,7 +139,12 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
   // 森のほかの国: 森で全部クリアしていても、ボタンも★も出ない（記録の置き場だけがある）。じかに開いても閉じている
   {
     const p = await open('', { ...PHONE, reduced: true, storage: { ...saved({ zkami: 8 }), advcfg_tier: 'zkami' } });
-    for (const land of ['mul', 'dl', 'kj']) {
+    for (const land of ['mul', 'dl']) {   // 遊べる国でも、その国の神を クリアするまでは鍵つき
+      await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
+      const seen = await tierState(p.page);
+      check(`${land}: 森で全部クリアしていても、絶対神の行は鍵つき`, seen.list.some(x => x.mode === 'zkami' && x.locked) && await p.page.locator('.adv-view[data-tier]').count() === 0, seen);
+    }
+    for (const land of ['kj']) {
       await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
       check(`${land}: 窓に行は出ず、ふつうの地図が開く`, !(await tierState(p.page)).list.some(x => x.mode === 'zkami') && await p.page.locator('.adv-view[data-tier]').count() === 0 && await p.page.locator('.adv-square').count() === 8);
       await p.page.evaluate(l => window.ADV_APP.go('play', { mode: 'zkami', land: l, stage: 1 }), land);
@@ -200,7 +205,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const a = await place(3), store = await a.page.evaluate(() => ({ ...localStorage }));
     await a.close();
     const noOni = CORE.LANDS.find(land => !CORE.MODE_TABLE.oni.lands.includes(land));   // 鬼ハードを まだ遊べない国（全部の国で遊べるようになったら、その場面は無い）
-    for (const [name, over, ended] of [['峠の絶対神', { land: 'mul' }], ['峠の絶対神（終わった回）', { land: 'mul' }, true], ...(noOni ? [['遊べない国の鬼', { mode: 'oni', land: noOni }]] : []), ['9面のハード', { mode: 'ura', stage: 9 }], ['9面のふつう', { mode: 'stage', stage: 9 }]]) {
+    for (const [name, over, ended] of [['里の絶対神', { land: 'kj' }], ['里の絶対神（終わった回）', { land: 'kj' }, true], ...(noOni ? [['遊べない国の鬼', { mode: 'oni', land: noOni }]] : []), ['9面のハード', { mode: 'ura', stage: 9 }], ['9面のふつう', { mode: 'stage', stage: 9 }]]) {
       const kept = JSON.parse(store.adv_session_v1), { data } = kept;
       Object.assign(data.run, over);
       for (const k of ['land', 'stage']) if (k in over) data.params[k] = over[k];
@@ -352,10 +357,10 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
   }
 
   /* 登場: どの間の名前も、狭い画面・大きい文字で、1行のまま画面の中に入る */
-  for (const [width, fontScale] of [[320, 1], [320, 2], [375, 2]]) {
-    const p = await open('', { width, height: 568, fontScale, storage: { ...saved({ zkami: 8 }), advcfg_tier: 'zkami' } });
+  for (const land of CORE.MODE_TABLE.zkami.lands) for (const [width, fontScale] of [[320, 1], [320, 2], [375, 2]]) {
+    const at = `登場${land === 'pf' ? '' : ' ' + land}`, p = await open('', { width, height: 568, fontScale, storage: { ...saved({ zkami: 8, land }), advcfg_tier: 'zkami' } });
     for (let stage = 1; stage <= 8; stage++) {
-      await p.page.evaluate(n => { window.ADV_APP.session.clear(); window.ADV_APP.go('home'); window.ADV_APP.go('play', { mode: 'zkami', land: 'pf', stage: n }); }, stage);
+      await p.page.evaluate(({ n, l }) => { window.ADV_APP.session.clear(); window.ADV_APP.go('home'); window.ADV_APP.go('play', { mode: 'zkami', land: l, stage: n }); }, { n: stage, l: land });
       await p.page.locator('.adv-play-intro').waitFor({ timeout: 8000 });
       await p.page.waitForTimeout(1700);   // 帯が横から入り、1行が上がり終わるまで
       const r = await p.page.locator('.adv-play-intro-band > *, .adv-play-intro > p').evaluateAll(l => l.map(e => {   // 包みの箱でなく、字そのものの位置
@@ -363,9 +368,9 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
         for (let n = walk.nextNode(); n; n = walk.nextNode()) { const g = document.createRange(); g.selectNodeContents(n); const list = [...g.getClientRects()]; all.push(...list); if (!n.parentElement.closest('rt')) base.push(...list); }
         return { left: Math.round(Math.min(...all.map(b => b.left))), right: Math.round(Math.max(...all.map(b => b.right))), spread: Math.round(Math.max(...base.map(b => b.top)) - Math.min(...base.map(b => b.top))) };
       }));
-      check(`登場 ${stage}面 幅${width} 文字${fontScale}倍: 名前と1行が切れない`, r.length === 3 && r.every(x => x.left >= 0 && x.right <= width) && r[1].spread < 12, r);
+      check(`${at} ${stage}面 幅${width} 文字${fontScale}倍: 名前と1行が切れない`, r.length === 3 && r.every(x => x.left >= 0 && x.right <= width) && r[1].spread < 12, r);
     }
-    noError(p, `登場 幅${width} 文字${fontScale}倍`);
+    noError(p, `${at} 幅${width} 文字${fontScale}倍`);
     await p.close();
   }
 
