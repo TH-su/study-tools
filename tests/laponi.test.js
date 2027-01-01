@@ -213,6 +213,14 @@ test('番号 6 の前の版: 裏（鬼）の入った番号 7 の記録の前で
   await c.pass(65000);
   const sent = JSON.parse(c.cur.text).tiers;
   assert.deepEqual([last.kind(), last.tiers()[MODE], sent[MODE], uras(sent)], ['ok', want, want, [2, 2, 1]]);
+  // 今の版の別の端末が取り込み、裏をもう1面進めて送る。裏のある端末が開き直して取り込んでも、両方の分がある
+  const second = await device(c);
+  await second.put(end({ stage: 3 }));
+  const both = { ...want, pf: { stages: { ...want.pf.stages, 3: { stars: 2, clears: 1, plays: 1 } } } };
+  assert.deepEqual([second.kind(), JSON.parse(c.cur.text).tiers[MODE]], ['ok', both]);
+  const joined = await device(c, { storage: mine.storage });
+  await c.pass(65000);
+  assert.deepEqual([joined.kind(), joined.tiers(), saved(mine.storage).tiers[MODE], JSON.parse(c.cur.text).tiers[MODE]], ['ok', second.tiers(), both, both]);
 });
 
 /* ---------- 難しさの線 ---------- */

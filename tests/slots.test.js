@@ -543,3 +543,22 @@ test('番号 7 のクラウド: 置き場の入った記録がもう1台へ1字�
     assert.deepEqual([back.kind(), viaJson(only7(back.store.get())), only7(c.state()), clears()], ['ok', want, want, was + 2], name);
   }
 });
+test('番号 7 のクラウド: 置き場のある端末が、もう1台の進めた置き場つきの記録を聞かずに取り込んでも、両方の分がある', async () => {
+  const c = makeCloud(), st = STORE.memoryStorage();
+  assert.equal(tab(st).replace(filled(), at(T0), 'import').ok, true);
+  const a = await device(c, { storage: st });
+  await a.put(tower());
+  const first = viaJson(only7(a.store.get())), b = await device(c);
+  holds7({ tiers: first });
+  // まだ遊べないので、もう1台の進みは手で入れる（鍵ごとに違う面を、1回クリアした形）
+  const box = main(b.storage), want = viaJson(first);
+  SLOTS7.forEach((key, k) => { for (const tiers of [box.tiers, want]) { const s = tiers[key].kj.stages[k + 1]; s.clears += 1; s.plays += 1; } });
+  b.storage.setItem(MAIN, JSON.stringify(box));
+  const ahead = await b.again();
+  await ahead.put(tower());
+  assert.notDeepEqual(want, first);
+  assert.deepEqual([ahead.kind(), only7(c.state())], ['ok', want]);
+  const back = await a.again(), n = c.shapes.length;
+  await c.pass(65000);
+  assert.deepEqual([back.adopts, back.kind(), viaJson(only7(back.store.get())), only7(main(st)), only7(c.state()), c.shapes.length - n], [['boot'], 'ok', want, want, want, 0]);
+});

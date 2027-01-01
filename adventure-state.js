@@ -164,6 +164,7 @@
   //   shape  中の形。stages は国ごとのステージ（鬼と同じ）、duels は相手ごとの勝ち負け（speedOni と同じ）
   //   lands  stages の形の時の、記録を置く国。公開した後は広げられない（前の版の端末が、知らない国の分を捨てて保存する）ので、先に置いておく
   //          いま遊べる国は core の MODE_TABLE の lands。そこに無い国の置き場は、閉じていて、地図・まとめにも出ず、出来事も受けない
+  //   公開した後は、置き場の面・国・置き場の下にも項目を足せない（この版が読む時に stars・clears・plays だけで作り直すため）。足す時は別の鍵と新しい番号
   const TIER_EXTRAS = Object.freeze([
     { key: KAMI, since: 2, copy: 'adv_tiers_v2', shape: 'stages', lands: ['pf'] },
     { key: 'speedKami', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
