@@ -1613,9 +1613,12 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView, settled 
     await p.close();
   }
   {
-    const p = await calm(saved(...oniOpen, ...uraOpen('mul')));
-    await go(p, { mode: 'oni', land: 'mul', stage: 1 });
-    check('鬼ハード: 森のほかの国には無い', (await text(p)).includes('見つからなかったよ'), await text(p));
+    const noOni = CORE.LANDS.find(land => !CORE.MODE_TABLE.oni.lands.includes(land));   // 鬼ハードを まだ遊べない国（全部の国で遊べるようになったら、この確かめは無い）
+    const p = await calm(saved(...oniOpen, ...(noOni ? uraOpen(noOni) : [])));
+    if (noOni) {
+      await go(p, { mode: 'oni', land: noOni, stage: 1 });
+      check('鬼ハード: 遊べない国には無い', (await text(p)).includes('見つからなかったよ'), await text(p));
+    }
     await go(p, { mode: 'oni', land: 'pf', stage: 5 });
     check('鬼ハード: 先のステージはとじている', (await text(p)).includes('まだ とじているよ'), await text(p));
     noError(p, 'ハードの入口');

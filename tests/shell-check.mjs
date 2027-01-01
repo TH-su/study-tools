@@ -1350,6 +1350,16 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
       check('あたらしい 前の版の鍵: 読み替えて読み直した後に開いた国では、出る', dl.other.fresh, marks(dl));
       await finish('前の版の鍵', p);
     }
+    {   // 前の版の鍵だけがある端末で、開いている物を もう全部遊んでいる子: 読み替えは最初の地図で済み、その後に開いた国では出る
+      const p = await start([...boss('pf'), ['lapPlain', 'pf', 1], ...upTo('stage', 'kj', 8), ...upTo('ura', 'kj', 7)], { advcfg_lapplain_new: 'seen' });
+      await openMap(p, 'pf');
+      check('あたらしい 前の版の鍵・遊んだ後: 最初の地図で、開いている国だけを読み替える', await kept(p) === '{"lapPlain":["pf"]}', await kept(p));
+      await p.page.evaluate(() => window.ADV_APP.commit({ type: 'runEnd', eid: 'late:boss', mode: 'ura', land: 'kj', stage: 8, cleared: true, stars: 2, xp: { first: 0, retry: 0, bonus: 0, total: 0 }, firstCount: 0, comboMax: 0, ms: 1000 }));
+      await reload(p);
+      const kj = await at(p, 'kj');
+      check('あたらしい 前の版の鍵・遊んだ後: その後に開いた国では、出る', kj.other.fresh, marks(kj));
+      await finish('前の版の鍵・遊んだ後', p);
+    }
     {   // 鬼ハードの印は、印を足す前から遊べた森では出ない。森の裏（鬼ハード）の印は、今までどおり
       const p = await start([...boss('pf', 0)], { advcfg_lapplain_new: 'seen' }), before = await at(p, 'pf');
       check('あたらしい 森の鬼ハード: まだ遊んでいなくても出ない', marks(before) === '' && before.list.some(x => x.mode === 'oni' && !x.locked), marks(before));

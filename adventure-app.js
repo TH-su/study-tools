@@ -1215,8 +1215,9 @@
   }
   const hasMark = (tier, land) => { const { fresh, freshSkip = [] } = tierOf(tier); return Boolean(fresh) && !freshSkip.includes(land); };   // その国で、印を出す事がある遊び方か
   function isFresh(tier, land) {
-    if (demo || !hasMark(tier, land) || STATE.tierOpen(state(), tier, land) === 0 || summary().tiers[tier][land].plays > 0) return false;
-    loadSeen();
+    if (demo || !hasMark(tier, land)) return false;
+    loadSeen();   // 開いているかを見る前に読む（前の版の鍵の読み替えは、後から開く国を「見た」にしないように、最初の地図で済ませる）
+    if (STATE.tierOpen(state(), tier, land) === 0 || summary().tiers[tier][land].plays > 0) return false;
     return !own(seenLands, tier) || !seenLands[tier].includes(land);
   }
   function markSeen(tier, land) {
