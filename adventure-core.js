@@ -1132,7 +1132,7 @@
         stars: lifeStars, plainArt: true
       };
     },
-    kami: makePlan, zkami: makePlan,
+    ...Object.fromEntries(STAGE_MODES.filter(mode => isMake(mode) && !MODE_TABLE[mode].lap).map(mode => [mode, makePlan])),   // 「つくる」遊び方の全部（裏は lapPlan）
     trial: ({ stage }) => ({ total: TRIAL_QUESTIONS, needFirst: TRIAL_QUESTIONS, ds: [stage] }),
     tower: ({ floor }) => ({ total: TOWER_QUESTIONS, needFirst: towerPass(floor) }),
     chest: ({ stage }) => ({ total: 1, needFirst: 1, ds: [stage + 2] }),
