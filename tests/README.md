@@ -48,6 +48,7 @@ node --test tests/*.test.js
 | `kami-rates.mjs` | 試験ではない。神ハードが、考えない解き方では通らず、正しく考えれば通る事を数えて表に出す。`node tests/kami-rates.mjs` |
 | `zkami-rates.mjs` | 試験ではない。絶対神ハードが、神ハードより難しく、正しく考えれば通る事（置きまちがえる人の通る率・作れる問題の数も）を数えて表に出す。`node tests/zkami-rates.mjs` |
 | `land-rates.mjs` | 試験ではない。かけ算の峠・分配の塔の神と絶対神の難しさ（計算をまちがえる人で、その国の鬼と比べる表・作れる問題の数・1回の経験値も）を数えて表に出す。`node tests/kami-rates.mjs mul`・`node tests/zkami-rates.mjs dl` のように、国を付けて回す。最初の1問が出るまでの時間は `node tests/land-rates.mjs time` |
+| `make-tables.test.js` | 神・絶対神の、表から作る所（札の並び・遊び方ごとの決まり・国ごとの言い方）が、表にまとめる前の値（手で書いた物）と同じ事 |
 | `kami-muldl.test.js` | かけ算の峠・分配の塔の神と絶対神。間の名前・作れる問題の全部・書・記録・前の版が記録を欠かさない事 |
 
 ほかの `*.test.js` は、名前と同じ部品（`adventure-<名前>.js`）の試験。

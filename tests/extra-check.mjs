@@ -635,6 +635,8 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     await go(p, 'parent');
     const rows = await p.page.locator('.adv-parent .adv-tbl tbody tr').evaluateAll(list => list.map(tr => [...tr.children].map(c => c.textContent).join(' ')));
     check('おうちの方へ: ハードの行', rows.includes('ハード 素因数の森 3回 2/8 5/24') && rows.includes('鬼ハード 素因数の森 2回 1/8 3/24') && rows.includes('ハード 分配の塔 — — —'), rows.filter(r => r.includes('ハード')));
+    const rowsOf = (name, lands) => lands.map(land => `${name} ${CORE.LAND_NAMES[land]}`), heads = rows.map(r => r.split(' ').slice(0, 2).join(' ')).filter(r => /ハード /.test(r));
+    check('おうちの方へ: 行の並びは、遊び方の順・国の順', heads.join() === [...rowsOf('ハード', CORE.LANDS), ...rowsOf('鬼ハード', OPEN_LANDS.oni), ...rowsOf('神ハード', OPEN_LANDS.kami), ...rowsOf('絶対神ハード', OPEN_LANDS.zkami)].join(), heads);
     const text = await p.page.locator('.adv-parent').textContent(), ura = CORE.stageRule({ mode: 'ura', land: 'pf', stage: 1 });
     check('おうちの方へ: 対戦の鬼の記録', text.includes('「鬼」は、2回対戦して1回勝ちました（勝った相手 1人'), text.slice(0, 200));
     check('おうちの方へ: 鬼に勝つと、対戦の神の行が出る。絶対神は、神に勝つまで出ない', text.includes('「神」は、まだ対戦していません（いま選べる相手 1人）') && !text.includes('「絶対神」は、まだ'));
@@ -661,6 +663,10 @@ await runChecks(async ({ open, check, checkPage, inView, settled }) => {
     check('おうちの方へ 裏（鬼ハード）: 峠・塔の決まり', all[at + 2] === 'かけ算の峠・分配の塔では、鬼ハードより大きい数の問題が出て、まちがえてもヒントが出ません。', all[at + 2]);
     check('おうちの方へ: 鬼ハードを遊べる国が森だけでない時、「神ハードも」とは言わない', all.some(x => x.startsWith(`「鬼ハード」は${where(OPEN_LANDS.oni)}、`)) && kami.startsWith('「神ハード」は素因数の森・かけ算の峠・分配の塔だけで、'), kami);
     check('おうちの方へ: 神ハードでつくる数を、国ごとに言う', ['素因数の森では最小公倍数', 'かけ算の峠ではかけ算と同じ数', '分配の塔ではくくり出せるいちばん大きい数'].every(t => kami.includes(t)) && !kami.includes('ことわざの里'), kami);
+    const zkami = all.find(x => x.startsWith('「絶対神ハード」')), KAMI_TAIL = '考え方は、始める前に「ひでんの書」で読めます。いのち（3・2・1こ）とクリアの決まりは、鬼ハードと同じです。';
+    check('おうちの方へ: 神ハードの説明の全文（国の並びのほか）', kami.includes('鬼ハードのステージ2をクリアすると開きます。素数の札を置いて、条件に合う数を「つくる」遊び方です。素因数の森では最小公倍数・最大公約数・平方数・約数の個数などの条件に合う数、かけ算の峠ではかけ算と同じ数や、式の左右がつり合う数、分配の塔ではくくり出せるいちばん大きい数や、まとめて計算した数') && kami.endsWith(`をつくります。${KAMI_TAIL}`), kami);
+    check('おうちの方へ: 絶対神ハードの説明の全文', zkami === '「絶対神ハード」は、神ハードのステージ2をクリアすると開く、その上の段です。問題の種類は神ハードと同じですが、つくった数が「できた！」を押すまで見えないので、暗算で確かめる必要があります。二乗の差のヒントと「おしい」の知らせはなく、「ひでんの書」は始める前にだけ読めます。いのちは2・1こです。クリアできなくて当たり前の難しさにしてあります。', zkami);
+    check('おうちの方へ: 鬼・神・絶対神の説明の並び', all.indexOf(kami) === all.findIndex(x => x.startsWith('「鬼ハード」は')) + 1 && all.indexOf(zkami) === all.indexOf(kami) + 1);
     const source = fs.readFileSync(new URL('../adventure-core.js', import.meta.url), 'utf8'), swap = { 'adventure-core.js': source.replace(/((?:(?:oni|kami|zkami): modeRow\(null|lapOni: modeRow\('oni'), )openLands\(\{[^}]*\}\)/g, "$1['pf']") }, only = await lines({ swap });
     check('おうちの方へ: 遊べる国が森だけなら「神ハードも」・裏（鬼ハード）は森の分だけ', swap['adventure-core.js'] !== source && only.some(x => x.startsWith('「神ハード」も素因数の森だけで、') && !/かけ算の峠|分配の塔/.test(x)) && only.some(x => x.startsWith('「裏（鬼ハード）」は素因数の森だけで、')) && !only.some(x => x.includes('鬼ハードより大きい数の問題')), only.filter(x => x.includes('神ハード')));
   }

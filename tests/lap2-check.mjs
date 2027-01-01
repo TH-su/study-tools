@@ -1123,6 +1123,18 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
   }
 
   /* クラウドの記録との食い違い: 後から足した遊び方（state の TIER_EXTRAS）の全部が、要点の行に出る */
+  {
+    const other = JSON.parse(saved().adv_state_v1), none = { ...other, xp: 1 }, rows = STATE.TIER_EXTRAS.filter(row => row.shape === 'stages');
+    const all = { ...other, tiers: Object.fromEntries(rows.map(row => [row.key, Object.fromEntries(row.lands.map(land => [land, { stages: { 1: { stars: 2, clears: 1, plays: 1 } } }]))])) };
+    const p = await open('', { ...PHONE, reduced: true, storage: { ...saved(), adv_state_v1: JSON.stringify(none) }, init: `(${x => document.addEventListener('DOMContentLoaded', () => {
+      Object.assign(window.ADV_APP.cloud, { configured: () => true, status: () => ({ kind: 'conflict', at: null, conflict: { cloud: x } }), syncNow: () => Promise.resolve() });
+    }, { capture: true, once: true })})(${JSON.stringify(STATE.validateState(all).state)});` });
+    await p.page.evaluate(() => window.ADV_APP.go('parent'));
+    const lines = (await p.page.locator('.adv-sync .adv-swap-kami').allTextContents()).filter(t => !/ まだ$/.test(t));
+    check('食い違い 全部の遊び方: 行の名前・クリアの数・並び', lines.join() === '神ハード クリア 4,絶対神ハード クリア 4,裏（ハード） クリア 4,鬼ハード（森のほか） クリア 3,裏（ふつう） クリア 4,裏（鬼ハード） クリア 4,裏（神ハード） クリア 4,裏（絶対神ハード） クリア 4', lines);
+    noError(p, '食い違い 全部の遊び方');
+    await p.close();
+  }
   for (const row of STATE.TIER_EXTRAS) {
     const other = JSON.parse(saved().adv_state_v1), strength = { speedKami: 'kami', speedZettai: 'zettai' }[row.key];
     // ステージの記録は手で作る（まだ遊べない置き場の分は、出来事では作れない）
