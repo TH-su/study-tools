@@ -9,7 +9,7 @@ import { runChecks, freshTiers, switchTier, tierState } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const CORE = require('../adventure-core.js'), KAMI = require('../adventure-kami.js'), STATE = require('../adventure-state.js'), FAKE = require('./fake-lands.js');
-const { COMMIT: LAST } = require('./before-kami-lands.js');   // 峠・塔に神が無かった、前の版
+const { COMMIT: LAST, skip: noLast } = require('./before-kami-lands.js');   // 峠・塔に神が無かった、前の版
 const DAY = 86400000, NO_XP = { first: 0, retry: 0, bonus: 0, total: 0 };
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const SCENES = ['map-kami', 'intro-kami', 'battle-kami', 'battle-kami-miss', 'result-kami', 'result-kami-out', 'clear-kami-8'];
@@ -494,6 +494,20 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
       noError(p, name);
       await p.close();
     }
+    /* 森の神を遊んだ子でも、この国の神の初回では、この国の頁が自動で出る。2回目は出ない */
+    {
+      const now = Date.now() - DAY;
+      let s = JSON.parse(saved({ kami: 8, zkami: 8 }).adv_state_v1);
+      for (const ev of [...clears('stage', 3, land), ...clears('ura', 3, land), ...clears('oni', 2, land)]) s = STATE.applyEvent(s, { eid: `after:${ev.mode}${ev.stage}`, ...ev }, now).state;
+      const p = await open('', { ...PHONE, reduced: true, storage: { adv_state_v1: JSON.stringify(s), advcfg_howto: JSON.stringify(CORE.LANDS) } });
+      await p.page.evaluate(l => window.ADV_APP.go('play', { mode: 'kami', land: l, stage: 1 }), land);
+      await p.page.locator('dialog .adv-book').waitFor({ timeout: 8000 });
+      const title = await noRuby(p.page.locator('dialog h2'));
+      check(`${land} 初回の書: 森の神を遊んだ後でも、この国の頁が出る`, title === want.book[0], title);
+      await closeBook(p);
+      noError(p, `${land} 初回の書`);
+      await p.close();
+    }
     /* いのちが なくなる（神の4面）・書の一覧（7面） */
     {
       const p = await place(4, {}, r => r, land);
@@ -536,8 +550,8 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
       noError(p, `${land} 登場`);
       await p.close();
     }
-    /* 前の版（峠・塔に神が無い版）の画面が、この国の神のやりかけを開く: やりかけだけが消え、記録は そのまま */
-    {
+    /* 前の版（峠・塔に神が無い版）の画面が、この国の神のやりかけを開く: やりかけだけが消え、記録は そのまま。git の履歴が無い所では飛ばす */
+    if (!noLast) {
       const a = await place(3, {}, r => ({ ...r, play: { ...r.play, built: [2, 3] } }), land), store = await a.page.evaluate(() => ({ ...localStorage }));
       await a.close();
       const swap = {};
