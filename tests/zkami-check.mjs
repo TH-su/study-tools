@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { runChecks, freshTiers, switchTier, tierState } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
-const CORE = require('../adventure-core.js'), KAMI = require('../adventure-kami.js'), STATE = require('../adventure-state.js'), { before, skip } = require('./before-zkami.js'), FAKE = require('./fake-lands.js');
+const CORE = require('../adventure-core.js'), KAMI = require('../adventure-kami.js'), STATE = require('../adventure-state.js'), { before, skip } = require('./before-zkami.js'), FAKE = require('./fake-lands.js'), OPEN_LANDS = require('./open-lands.js');
 const DAY = 86400000, NO_XP = { first: 0, retry: 0, bonus: 0, total: 0 }, NAME = '絶対神ハード', BLIND = 'ちがうよ。もういちど かんがえよう';
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const SCENES = ['map-zkami', 'intro-zkami', 'battle-zkami', 'battle-zkami-how', 'result-zkami', 'result-zkami-out', 'clear-zkami-8'];
@@ -413,7 +413,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const p = await open('#parent', { ...PHONE, reduced: true, storage: saved({ zkami: 2 }) });
     await p.page.evaluate(() => window.ADV_APP.go('parent'));
     const rows = await p.page.locator('.adv-tbl--hard tbody tr').evaluateAll(list => list.map(tr => [...tr.children].map(c => c.textContent).join(' '))), text = await p.page.locator('.adv-parent').textContent();
-    check('おうちの方へ: 記録の行', rows.filter(r => r.startsWith(NAME)).join() === [`${NAME} 素因数の森 2回 2/8 4/24`, `${NAME} かけ算の峠 — — —`, `${NAME} 分配の塔 — — —`].join(), rows);
+    check('おうちの方へ: 記録の行', rows.filter(r => r.startsWith(NAME)).join() === OPEN_LANDS.zkami.map(land => `${NAME} ${CORE.LAND_NAMES[land]} ${land === 'pf' ? '2回 2/8 4/24' : '— — —'}`).join(), rows);
     check('おうちの方へ: 説明', text.includes(`「${NAME}」は、神ハードのステージ2をクリアすると開く`) && text.includes('いのちは2・1こです') && !/undefined|NaN|null/.test(text));
     await checkPage(p, 'おうちの方へ');
     noError(p, 'おうちの方へ');
