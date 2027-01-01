@@ -180,26 +180,44 @@ async function device(c, { old = false, storage = STORE.memoryStorage() } = {}) 
   const store = part('store').create({ tz: 540, ...deps, newId: () => 'save-' + (++ids) });
   store.open({ storage, now: c.now });
   const sync = part('sync').create({
-    store, state: deps.state, core: deps.core, storage, now: () => c.now, fetch: c.fetch, random: () => 0.5, onAdopt() {},
+    store, state: deps.state, core: deps.core, storage, now: () => c.now, fetch: c.fetch, random: () => ((++ids * 7919) % 1000) / 1000, onAdopt() {},
     setTimeout: (f, ms) => { const t = { f, at: c.now + ms }; c.timers.push(t); return t; }, clearTimeout: t => { c.timers = c.timers.filter(x => x !== t); }
   });
   const put = async (...events) => { for (const ev of events) assert.ok(store.commit(ev, c.now).applied, JSON.stringify(ev)); sync.touch(); await c.pass(5000); };
   sync.boot(); await settle();
   return { storage, put, kind: () => sync.status().kind, tiers: () => viaJson(store.get().tiers) };
 }
-test('公開中の版: 裏（ふつう）の記録を読んで、遊んで送り返しても、4つの国の分が欠けない。同じ端末で前の版の窓が保存しても欠けない', { skip }, async () => {
-  const c = makeCloud(), mine = await device(c);
+test('番号 6 の前の版: 裏（ふつう）の入った番号 7 の記録の前では「新しい版」で止まり、書かず、消さない。遊んだ分はその端末に残り、今の版で読み込み直すと戻る。同じ端末で2回保存しても、裏（ふつう）の4つの国の分は欠けない', { skip }, async () => {
+  const c = makeCloud(), other = await device(c, { old: true }), saved = st => JSON.parse(st.getItem('adv_state_v1')), uras = tiers => [1, 2, 3].map(i => tiers.ura.pf.stages[i].clears);
+  await other.put(end({ mode: 'stage' }), ...[1, 2, 3].map(stage => end({ mode: 'ura', stage })));
+  assert.deepEqual([other.kind(), c.cur.shape], ['ok', 6]);
+  const mine = await device(c);   // 今の版は、前の版が送った記録を取り込んでから遊ぶ
   await mine.put(...LANDS.flatMap(land => [end({ land }), end({ land, stage: 2, cleared: false, stars: 0 })]));
-  const want = mine.tiers()[MODE], old = await device(c, { old: true });
-  assert.deepEqual([mine.kind(), old.kind(), old.tiers()[MODE]], ['ok', 'ok', want]);
-  for (let i = 1; i <= 3; i++) await old.put(end({ mode: 'ura', stage: i }));
-  assert.deepEqual([old.kind(), JSON.parse(c.cur.text).tiers[MODE], c.cur.shape], ['ok', want, 6]);
-  const again = await device(c, { storage: mine.storage });
+  const want = mine.tiers()[MODE], cloud = JSON.stringify(c.cur);
+  assert.deepEqual([mine.kind(), c.cur.shape, uras(mine.tiers()), JSON.parse(c.cur.text).tiers[MODE], LANDS.map(land => [want[land].stages[1].clears, want[land].stages[2].plays])], ['ok', 7, [1, 1, 1], want, LANDS.map(() => [1, 1])]);
+  // もう1台の前の版は止まる。遊んだ分は、その端末にだけ残る
+  const idle = STORE.memoryStorage();
+  for (let i = 0; i < other.storage.length; i++) idle.setItem(other.storage.key(i), other.storage.getItem(other.storage.key(i)));
+  const stopped = await device(c, { old: true, storage: other.storage });
+  assert.equal(stopped.kind(), 'newer');
+  for (let i = 1; i <= 3; i++) await stopped.put(end({ mode: 'ura', stage: i }));
   await c.pass(65000);
-  assert.deepEqual([again.kind(), again.tiers()[MODE], again.tiers().ura.pf.stages[3].clears], ['ok', want, 1]);
+  assert.deepEqual([stopped.kind(), JSON.stringify(c.cur), uras(saved(other.storage).tiers)], ['newer', cloud, [2, 2, 2]]);
+  // 今の版で読み込み直す。止まっている間に遊んでいなければ、そのままそろう。遊んでいれば、どちらも消さずに、どちらで続けるかを聞く
+  const reloaded = await device(c, { storage: idle });
+  await c.pass(65000);
+  assert.deepEqual([reloaded.kind(), reloaded.tiers(), JSON.stringify(c.cur)], ['ok', mine.tiers(), cloud]);
+  const asked = await device(c, { storage: other.storage });
+  await c.pass(65000);
+  assert.deepEqual([asked.kind(), uras(asked.tiers()), JSON.stringify(c.cur)], ['conflict', [2, 2, 2], cloud]);
+  // 同じ端末の、前の版の窓
   const window2 = await device(c, { old: true, storage: mine.storage });
   for (let i = 1; i <= 2; i++) await window2.put(end({ mode: 'ura', stage: i }));
-  assert.deepEqual(JSON.parse(mine.storage.getItem('adv_state_v1')).tiers[MODE], want);
+  assert.deepEqual([window2.kind(), JSON.stringify(c.cur), saved(mine.storage).tiers[MODE], uras(saved(mine.storage).tiers)], ['newer', cloud, want, [2, 2, 1]]);
+  const last = await device(c, { storage: mine.storage });
+  await c.pass(65000);
+  const sent = JSON.parse(c.cur.text).tiers;
+  assert.deepEqual([last.kind(), last.tiers()[MODE], sent[MODE], uras(sent)], ['ok', want, want, [2, 2, 1]]);
 });
 
 /* ---------- 難しさの線 ---------- */
