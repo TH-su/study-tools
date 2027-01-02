@@ -1131,7 +1131,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     }, { capture: true, once: true })})(${JSON.stringify(STATE.validateState(all).state)});` });
     await p.page.evaluate(() => window.ADV_APP.go('parent'));
     const lines = (await p.page.locator('.adv-sync .adv-swap-kami').allTextContents()).filter(t => !/ まだ$/.test(t));
-    check('食い違い 全部の遊び方: 行の名前・クリアの数・並び', lines.join() === '神ハード クリア 4,絶対神ハード クリア 4,裏（ハード） クリア 4,鬼ハード（森のほか） クリア 3,裏（ふつう） クリア 4,裏（鬼ハード） クリア 4,裏（神ハード） クリア 4,裏（絶対神ハード） クリア 4', lines);
+    check('食い違い 全部の遊び方: 行の名前・クリアの数・並び', lines.join() === '神ハード クリア 4,絶対神ハード クリア 4,裏（ハード） クリア 4,鬼ハード（森のほか） クリア 3,裏（ふつう） クリア 4,裏（鬼ハード） クリア 4,裏（神ハード） クリア 4,裏（絶対神ハード） クリア 4,悪魔ハード クリア 4,宇宙ハード クリア 4,異次元ハード クリア 4,裏（悪魔ハード） クリア 4,裏（宇宙ハード） クリア 4,裏（異次元ハード） クリア 4', lines);
     noError(p, '食い違い 全部の遊び方');
     await p.close();
   }
