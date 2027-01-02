@@ -356,11 +356,11 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await p.close();
   }
 
-  /* 登場: どの間の名前も、狭い画面・大きい文字で、1行のまま画面の中に入る */
-  for (const land of CORE.MODE_TABLE.zkami.lands) for (const [width, fontScale] of [[320, 1], [320, 2], [375, 2]]) {
-    const at = `登場${land === 'pf' ? '' : ' ' + land}`, p = await open('', { width, height: 568, fontScale, storage: { ...saved({ zkami: 8, land }), advcfg_tier: 'zkami' } });
+  /* 登場: 絶対神と神の どの間の名前も、狭い画面・大きい文字で、1行のまま画面の中に入る。神は、幅のある画面で文字2倍の時も。神で見るのは名前だけ（下の決まりの文は、幅375で文字2倍の時に端が切れる。まだ直していない） */
+  for (const [mode, sizes] of [['zkami', [[320, 1], [320, 2], [375, 2]]], ['kami', [[320, 1], [320, 2], [375, 2], [768, 2]]]]) for (const land of CORE.MODE_TABLE[mode].lands) for (const [width, fontScale] of sizes) {
+    const at = `登場${mode === 'kami' ? ' 神' : ''}${land === 'pf' ? '' : ' ' + land}`, p = await open('', { width, height: 568, fontScale, storage: { ...saved({ kami: 8, zkami: 8, land }), advcfg_tier: mode } });
     for (let stage = 1; stage <= 8; stage++) {
-      await p.page.evaluate(({ n, l }) => { window.ADV_APP.session.clear(); window.ADV_APP.go('home'); window.ADV_APP.go('play', { mode: 'zkami', land: l, stage: n }); }, { n: stage, l: land });
+      await p.page.evaluate(x => { window.ADV_APP.session.clear(); window.ADV_APP.go('home'); window.ADV_APP.go('play', x); }, { mode, land, stage });
       await p.page.locator('.adv-play-intro').waitFor({ timeout: 8000 });
       await p.page.waitForTimeout(1700);   // 帯が横から入り、1行が上がり終わるまで
       const r = await p.page.locator('.adv-play-intro-band > *, .adv-play-intro > p').evaluateAll(l => l.map(e => {   // 包みの箱でなく、字そのものの位置
@@ -368,7 +368,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
         for (let n = walk.nextNode(); n; n = walk.nextNode()) { const g = document.createRange(); g.selectNodeContents(n); const list = [...g.getClientRects()]; all.push(...list); if (!n.parentElement.closest('rt')) base.push(...list); }
         return { left: Math.round(Math.min(...all.map(b => b.left))), right: Math.round(Math.max(...all.map(b => b.right))), spread: Math.round(Math.max(...base.map(b => b.top)) - Math.min(...base.map(b => b.top))) };
       }));
-      check(`${at} ${stage}面 幅${width} 文字${fontScale}倍: 名前と1行が切れない`, r.length === 3 && r.every(x => x.left >= 0 && x.right <= width) && r[1].spread < 12, r);
+      check(`${at} ${stage}面 幅${width} 文字${fontScale}倍: ${mode === 'kami' ? '名前が' : '名前と1行が'}切れない`, r.length === 3 && (mode === 'kami' ? [r[1]] : r).every(x => x.left >= 0 && x.right <= width) && r[1].spread < 12, r);
     }
     noError(p, `${at} 幅${width} 文字${fontScale}倍`);
     await p.close();

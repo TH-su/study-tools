@@ -532,24 +532,6 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
       noError(b, `${land} 書の一覧`);
       await b.close();
     }
-    /* 登場: 峠・塔の神の8つの間の名前が（この繰り返しは峠・塔だけ。森は別で、ここでは見ていない）、幅390で1行のまま画面に入る（絶対神と、もっと狭い画面は zkami-check.mjs） */
-    {
-      const p = await open('', { ...PHONE, storage: { ...saved({ kami: 8, zkami: 8, land }), advcfg_tier: 'kami' } });
-      for (const [mode, stages] of [['kami', [1, 2, 3, 4, 5, 6, 7, 8]], ['zkami', [4, 6, 8]]]) for (const stage of stages) {
-        await p.page.evaluate(x => { window.ADV_APP.session.clear(); window.ADV_APP.go('home'); window.ADV_APP.go('play', x); }, { mode, land, stage });
-        await p.page.locator('.adv-play-intro').waitFor({ timeout: 8000 });
-        await p.page.waitForTimeout(1700);   // 帯が横から入り、1行が上がり終わるまで
-        const text = await noRuby(p.page.locator('.adv-play-intro')), r = await p.page.locator('.adv-play-intro-band > *, .adv-play-intro > p').evaluateAll(l => l.map(e => {   // 包みの箱でなく、字そのものの位置
-          const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), all = [], base = [];
-          for (let n = walk.nextNode(); n; n = walk.nextNode()) { const g = document.createRange(); g.selectNodeContents(n); const list = [...g.getClientRects()]; all.push(...list); if (!n.parentElement.closest('rt')) base.push(...list); }
-          return { left: Math.round(Math.min(...all.map(b => b.left))), right: Math.round(Math.max(...all.map(b => b.right))), spread: Math.round(Math.max(...base.map(b => b.top)) - Math.min(...base.map(b => b.top))) };
-        }));
-        check(`${land} 登場 ${mode} ${stage}面: この国の間の名前が、切れずに1行`, text.includes(flat(KAMI.kamiStage(stage, mode, land).name)) && r.every(x => x.left >= 0 && x.right <= 390) && r[1].spread < 12, [text, r]);
-        if (shotDir && (stage === 4 || stage === 8)) await shot(p, path.join(shotDir, `entrance-${mode}-${stage}-${land}-390.png`));
-      }
-      noError(p, `${land} 登場`);
-      await p.close();
-    }
     /* 前の版（峠・塔に神が無い版）の画面が、この国の神のやりかけを開く: やりかけだけが消え、記録は そのまま。git の履歴が無い所では飛ばす */
     if (!noLast) {
       const a = await place(3, {}, r => ({ ...r, play: { ...r.play, built: [2, 3] } }), land), store = await a.page.evaluate(() => ({ ...localStorage }));
@@ -565,6 +547,25 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
       noError(p, name);
       await p.close();
     }
+  }
+
+  /* 登場: どの国の神・絶対神の間の名前も、幅390で1行のまま画面に入る（狭い画面・大きい文字は zkami-check.mjs） */
+  for (const land of LANDS) {
+    const p = await open('', { ...PHONE, storage: { ...saved({ kami: 8, zkami: 8, land }), advcfg_tier: 'kami' } });
+    for (const mode of ['kami', 'zkami']) for (const stage of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      await p.page.evaluate(x => { window.ADV_APP.session.clear(); window.ADV_APP.go('home'); window.ADV_APP.go('play', x); }, { mode, land, stage });
+      await p.page.locator('.adv-play-intro').waitFor({ timeout: 8000 });
+      await p.page.waitForTimeout(1700);   // 帯が横から入り、1行が上がり終わるまで
+      const text = await noRuby(p.page.locator('.adv-play-intro')), r = await p.page.locator('.adv-play-intro-band > *, .adv-play-intro > p').evaluateAll(l => l.map(e => {   // 包みの箱でなく、字そのものの位置
+        const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), all = [], base = [];
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) { const g = document.createRange(); g.selectNodeContents(n); const list = [...g.getClientRects()]; all.push(...list); if (!n.parentElement.closest('rt')) base.push(...list); }
+        return { left: Math.round(Math.min(...all.map(b => b.left))), right: Math.round(Math.max(...all.map(b => b.right))), spread: Math.round(Math.max(...base.map(b => b.top)) - Math.min(...base.map(b => b.top))) };
+      }));
+      check(`${land} 登場 ${mode} ${stage}面: この国の間の名前が、切れずに1行`, text.includes(flat(KAMI.kamiStage(stage, mode, land).name)) && r.every(x => x.left >= 0 && x.right <= 390) && r[1].spread < 12, [text, r]);
+      if (shotDir && (stage === 4 || stage === 8)) await shot(p, path.join(shotDir, `entrance-${mode}-${stage}-${land}-390.png`));
+    }
+    noError(p, `${land} 登場`);
+    await p.close();
   }
 
   /* 種類と形ごとに、置いて解ける・解き方が出る */

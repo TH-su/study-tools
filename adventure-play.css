@@ -311,7 +311,8 @@ html[data-keys] .adv-play-key::after { display: block; }
 .adv-play-intro-boss { width: min(78vw, 46vh, 460px); transform-origin: 50% 96%; }
 .adv-play-intro-band { width: 110vw; padding: 10px 0 12px; border-block: 4px solid var(--adv-edge); background: var(--adv-land); color: var(--adv-on-land); transform: skewX(-8deg); }
 .adv-play-intro-band span { display: block; font-weight: 700; }
-.adv-play-intro-band b { font-size: min(3.5rem, 13vw); line-height: 1.2; }
+.adv-play-intro-band b { font-size: min(3.5rem, 13vw, (89.6vw + 29.6px) / var(--adv-chars)); line-height: 1.2; }   /* --adv-chars は名前の字数。3つめは、8字の名前の右端が画面の端に届く大きさ（帯は左端 -14px・幅 110vw で、広い画面ほど名前が右へ寄る分も入れて、測って決めた）。7字までは効かない */
+@media (max-width: 466px) { .adv-play-intro-band b { font-size: min(3.5rem, 13vw, 92vw / var(--adv-chars)); } }   /* スマホでは、8字から（ふたつの素数の間）も、7字の名前と同じくらい左右をあける */
 
 /* ---------- 結果 ---------- */
 .adv-play-finish { flex: 1; display: flex; flex-direction: column; }
