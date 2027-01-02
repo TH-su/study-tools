@@ -14,7 +14,7 @@ const STATE = require('../adventure-state.js');
 const STORE = require('../adventure-store.js');
 const SYNC = require('../adventure-sync.js');
 const KOTOWAZA = require('../kotowaza-data.js');
-const { before, skip, COMMIT } = require('./before-kami.js');
+const { before, skip, COMMIT } = require('./before-kami.js'), FAKE = require('./fake-lands.js'), OPEN_LANDS = require('./open-lands.js');
 
 const STAGES = [1, 2, 3, 4, 5, 6, 7, 8], KINDS = ['lcm', 'gcd', 'square', 'divisors', 'pair', 'fermat'];
 const N = 5000;   // 種類ごとの問題の数
@@ -352,7 +352,7 @@ test('回: 問題数・いのち・★・クリア・いのち切れ・残り。
     assert.deepEqual([out.done, out.cleared, out.stars, out.toGo.questions, out.items.missed], [true, false, 0, total, []]);
   }
   assert.equal(play(5, [0, 0, 0, 0, 0, 0, 0]).results.map(r => r.q.form).join(), 'any,any,max,min,max,triple,triple');
-  for (const bad of [{ land: 'kj', stage: 1 }, { land: 'pf', stage: 9 }, { land: 'pf', stage: 0 }]) { assert.equal(CORE.stageRule({ mode: 'kami', ...bad }), null); assert.throws(() => CORE.startRun({ mode: 'kami', ...bad })); }
+  for (const [core, bad] of [[FAKE.shutParts().CORE, { land: FAKE.SHUT, stage: 1 }], [CORE, { land: 'pf', stage: 9 }], [CORE, { land: 'pf', stage: 0 }]]) { assert.equal(core.stageRule({ mode: 'kami', ...bad }), null); assert.throws(() => core.startRun({ mode: 'kami', ...bad })); }
 });
 
 test('回: 前の回に出た問題（recent）も出さない。全部出た後は、いちばん前に出た物', () => {
@@ -426,6 +426,11 @@ const eid = () => 'k' + (++no);
 const fresh = () => STATE.newState(at(T0), 'x', D);
 const apply = (s, ev, day = T0) => STATE.applyEvent(s, ev, at(day), D);
 const runAll = (s, events) => events.reduce((x, ev) => { const r = apply(x, ev); assert.ok(r.applied, JSON.stringify(ev)); return r.state; }, s);
+// 遊べない国（里を閉じた部品。fake-lands.js）の出来事は断る。同じ部品で、遊べる国の同じ出来事は受ける（出来事の形が悪くて断られたのではない事）
+function shutOut(s, make) {
+  const { STATE: state } = FAKE.shutParts(), take = land => { const ev = make({ land }); return state.applyEvent(s, ev.q ? { ...ev, q: { ...ev.q, land } } : ev, at(T0), D).applied; };
+  assert.deepEqual([take(FAKE.SHUT), take('mul')], [false, true]);
+}
 const end = over => ({ type: 'runEnd', eid: eid(), mode: 'kami', land: 'pf', stage: 1, cleared: true, stars: 2, xp: { total: 10 }, firstCount: 6, comboMax: 6, ms: 1000, ...over });
 const missed = over => end({ cleared: false, stars: 0, xp: { total: 0 }, ...over });
 const gain = () => end({ mode: 'tower', land: undefined, stage: undefined, floor: 1 });
@@ -434,7 +439,8 @@ const toKami = () => [...toOni(), end({ mode: 'oni', stage: 1 }), end({ mode: 'o
 const unlocks = r => r.rewards.filter(x => x.type === 'unlock' && /oni|kami/i.test(x.what)).map(({ what, stage }) => (stage ? `${what}${stage}` : what));
 
 test('記録: 開く条件・知らせ・★・回数・summary。最初の神の終わりで初めて項目ができる', () => {
-  const SHUT = { open: 0, stars: 0, starsMax: 24, cleared: 0, clears: 0, plays: 0 };   // 峠と塔の行。森を遊んでも開かない
+  const SHUT = { open: 0, stars: 0, starsMax: 24, cleared: 0, clears: 0, plays: 0 };   // 森のほかの国の行。森を遊んでも開かない
+  const rowsOf = pf => Object.fromEntries(OPEN_LANDS.kami.map(land => [land, land === 'pf' ? pf : SHUT]));
   let s = runAll(fresh(), toOni());
   assert.deepEqual([STATE.KAMI_OPEN_AT, STATE.tierOpen(fresh(), 'kami', 'pf'), STATE.tierOpen(s, 'kami', 'pf'), STATE.tierOpen(s, 'kami', 'mul')], [2, 0, 0, 0]);
   const step = ev => { const r = apply(s, ev); assert.ok(r.applied); s = r.state; return r; };
@@ -443,16 +449,17 @@ test('記録: 開く条件・知らせ・★・回数・summary。最初の神�
   assert.deepEqual(unlocks(step(end({ mode: 'oni', stage: 2 }))), ['oniStage3', 'kami']);
   assert.deepEqual(unlocks(step(end({ mode: 'oni', stage: 2 }))), [], '知らせは1度だけ');
   assert.deepEqual([STATE.tierOpen(s, 'kami', 'pf'), 'kami' in s.tiers, STATE.tierStage(s, 'kami', 'pf', 1)], [1, false, { stars: 0, clears: 0, plays: 0 }]);
-  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.kami, { pf: { ...SHUT, open: 1 }, mul: SHUT, dl: SHUT });
+  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.kami, rowsOf({ ...SHUT, open: 1 }));
   assert.deepEqual(unlocks(step(missed())), []);
   assert.deepEqual([Object.keys(s.tiers), STATE.tierStage(s, 'kami', 'pf', 1)], [['ura', 'oni', 'speedOni', 'kami'], { stars: 0, clears: 0, plays: 1 }]);
   const r = step(end({ stars: 3 }));
   assert.deepEqual([unlocks(r), r.rewards.find(x => x.type === 'stars')], [['kamiStage2'], { type: 'stars', tier: 'kami', land: 'pf', stage: 1, stars: 3, best: 3 }]);
   step(end({ stage: 2 }));
-  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.kami, { pf: { open: 3, stars: 5, starsMax: 24, cleared: 2, clears: 2, plays: 3 }, mul: SHUT, dl: SHUT });
+  assert.deepEqual(STATE.summary(s, at(T0), D).tiers.kami, rowsOf({ open: 3, stars: 5, starsMax: 24, cleared: 2, clears: 2, plays: 3 }));
   const again = STATE.validateState(viaJson(s), D);
   assert.deepEqual([again.fixed, JSON.stringify(again.state)], [[], JSON.stringify(s)]);
-  for (const bad of [end({ land: 'kj' }), end({ stage: 9 }), end({ stage: undefined })]) assert.equal(apply(s, bad).applied, false);
+  for (const bad of [end({ stage: 9 }), end({ stage: undefined })]) assert.equal(apply(s, bad).applied, false);
+  shutOut(s, end);
   // 鬼を全部クリアした後で、神の付いた版を初めて開いた子
   assert.equal(STATE.tierOpen(runAll(fresh(), [...toOni(), ...STAGES.map(stage => end({ mode: 'oni', stage }))]), 'kami', 'pf'), 1);
 });
@@ -462,7 +469,8 @@ test('記録: 神の答えは日の問題数だけに入る（いっぱつ・お
   const done = runAll(s, [answer(), answer({ solvedBy: 'retry', q: find(1, 'lcm') }), answer({ solvedBy: 'shown', q: undefined })]);
   assert.deepEqual([done.days[T0].solved, done.days[T0].first], [s.days[T0].solved + 3, s.days[T0].first + 1]);
   for (const k of ['stats', 'rating', 'review', 'primes', 'marks', 'cards', 'xp']) assert.deepEqual(done[k], s[k], k);
-  for (const bad of [answer({ land: 'kj' }), answer({ d: 13 }), answer({ solvedBy: 'x' })]) assert.equal(apply(s, bad).applied, false);
+  for (const bad of [answer({ d: 13 }), answer({ solvedBy: 'x' })]) assert.equal(apply(s, bad).applied, false);
+  shutOut(s, answer);
   const end3 = apply(done, end()), day = end3.state.days[T0], was = done.days[T0];
   assert.deepEqual([day.plays, end3.state.last, end3.state.tower, end3.state.lands], [was.plays + 1, done.last, done.tower, done.lands]);
 });

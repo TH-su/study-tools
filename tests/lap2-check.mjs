@@ -1094,7 +1094,7 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
     check('おうちの方へ: 裏の文は、森・ほかの国・チャンス1回・記録の4つの段落', await p.page.locator('.adv-parent p').evaluateAll((list, head) => { const at = list.findIndex(x => x.textContent.startsWith(head)); return [1, 2, 3].map(i => list[at + i].textContent.slice(0, 5)); }, `「${NAME}」は`).then(heads => heads.join('|') === 'かけ算の峠|ステージ7|まちがえた'));
     check('おうちの方へ: 裏が開く条件・開いたら全部選べる事・前から遊んでいた国の事を言い、「はじめから」とは言わない', rules.includes(`「${NAME}」は、4つの国をもう1周する遊び方で、その国のハードのボスをクリアすると開きます。開いたら、8つのステージを全部選べます。前から裏を遊んでいた国では、今まで開いていたステージは、そのまま遊べます。`) && !/はじめから選べ|裏モード/.test(rules), rules.slice(rules.indexOf(`「${NAME}」は`), rules.indexOf(`「${NAME}」は`) + 200));
     check('おうちの方へ: 遊び方の決まりの見出し', await p.page.getByRole('heading', { name: `ハード・鬼ハード・${NAME}・${PLAIN_NAME}・${LAP_ONI_NAME}`, exact: true }).isVisible());
-    check('おうちの方へ: 鬼ハードの いのちを言う。神ハードは「も」と言わない（鬼が森だけでは ないので）', rules.includes('（ステージの番号が進むほど少なく、3・2・1こ）') && rules.includes('「神ハード」は素因数の森・かけ算の峠・分配の塔だけで、'), rules.slice(rules.indexOf('「鬼ハード」は'), rules.indexOf('「鬼ハード」は') + 200));
+    check('おうちの方へ: 鬼ハードの いのちを言う。神ハードは、遊べる国が鬼と同じ時だけ「も」と言う', rules.includes('（ステージの番号が進むほど少なく、3・2・1こ）') && rules.includes(OPEN_LANDS.kami.join() === OPEN_LANDS.oni.join() ? '「神ハード」も4つの国で遊べ、' : `「神ハード」は${OPEN_LANDS.kami.map(land => LAND_NAMES[land]).join('・')}だけで、`), rules.slice(rules.indexOf('「鬼ハード」は'), rules.indexOf('「鬼ハード」は') + 200));
     check('おうちの方へ: 裏（鬼ハード）の里の違いを言う', rules.includes('ことわざの里では、問題の数は7〜12問、「いのち」は2・1こです。選ぶ答えが、4つから6つに増えます。鬼ハードと同じく、まちがえてもヒントは出ません。ことわざを見て意味の文を選ぶ問題は、出ません。正解しても、図鑑・札には入りません。'), rules.slice(rules.indexOf(`「${LAP_ONI_NAME}」は`), rules.indexOf(`「${LAP_ONI_NAME}」は`) + 700));
     check('おうちの方へ: 森の終わり方を言う', rules.includes('最後に残った素数は、押しても割れません。「素数だ！」で答えます。'), rules.slice(rules.indexOf(`「${NAME}」は`), rules.indexOf(`「${NAME}」は`) + 200));
     check('おうちの方へ: 森の問題の大きさを、どの面がハードより大きいかで言う', rules.includes('ステージ1・2・7とボスは、ハードより大きい数も出ます。ほかのステージは、ハードと同じ大きさです。'), rules.slice(rules.indexOf(`「${NAME}」は`), rules.indexOf(`「${NAME}」は`) + 260));
@@ -1123,6 +1123,18 @@ await runChecks(async ({ open, check, checkPage, shot }) => {
   }
 
   /* クラウドの記録との食い違い: 後から足した遊び方（state の TIER_EXTRAS）の全部が、要点の行に出る */
+  {
+    const other = JSON.parse(saved().adv_state_v1), none = { ...other, xp: 1 }, rows = STATE.TIER_EXTRAS.filter(row => row.shape === 'stages');
+    const all = { ...other, tiers: Object.fromEntries(rows.map(row => [row.key, Object.fromEntries(row.lands.map(land => [land, { stages: { 1: { stars: 2, clears: 1, plays: 1 } } }]))])) };
+    const p = await open('', { ...PHONE, reduced: true, storage: { ...saved(), adv_state_v1: JSON.stringify(none) }, init: `(${x => document.addEventListener('DOMContentLoaded', () => {
+      Object.assign(window.ADV_APP.cloud, { configured: () => true, status: () => ({ kind: 'conflict', at: null, conflict: { cloud: x } }), syncNow: () => Promise.resolve() });
+    }, { capture: true, once: true })})(${JSON.stringify(STATE.validateState(all).state)});` });
+    await p.page.evaluate(() => window.ADV_APP.go('parent'));
+    const lines = (await p.page.locator('.adv-sync .adv-swap-kami').allTextContents()).filter(t => !/ まだ$/.test(t));
+    check('食い違い 全部の遊び方: 行の名前・クリアの数・並び', lines.join() === '神ハード クリア 4,絶対神ハード クリア 4,裏（ハード） クリア 4,鬼ハード（森のほか） クリア 3,裏（ふつう） クリア 4,裏（鬼ハード） クリア 4,裏（神ハード） クリア 4,裏（絶対神ハード） クリア 4,悪魔ハード クリア 4,宇宙ハード クリア 4,異次元ハード クリア 4,裏（悪魔ハード） クリア 4,裏（宇宙ハード） クリア 4,裏（異次元ハード） クリア 4', lines);
+    noError(p, '食い違い 全部の遊び方');
+    await p.close();
+  }
   for (const row of STATE.TIER_EXTRAS) {
     const other = JSON.parse(saved().adv_state_v1), strength = { speedKami: 'kami', speedZettai: 'zettai' }[row.key];
     // ステージの記録は手で作る（まだ遊べない置き場の分は、出来事では作れない）

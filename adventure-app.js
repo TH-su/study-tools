@@ -128,7 +128,7 @@
   };
   // 国の地図の遊び方。遊び方で変わる所は、全部この表から読む（戦いの画面も tierOf で読む）。並びは「あそびかた」の窓の順・鍵は play の mode と同じ
   //   lands・lives・make（遊べる国・いのちで戦うか・「つくる」問題か）は、持ち主の core の MODE_TABLE から、下で足す ／ who いのちで戦う相手の名前
-  //   late 前の遊び方が開くまで、地図の1行（つぎに開く物の鍵の文）に数えない。窓には、はじめから鍵つきで出る（前の遊び方は state の openRule、鍵の文は、どの遊び方も lockLine・lockTap が state の openNeed から作る） ／ about 地図の上の1行（国で変わる物は 国を渡すと文を返す関数） ／ sky 空（省くと時刻の空）
+  //   late 前の遊び方が開くまで、地図の1行（つぎに開く物の鍵の文）に数えない。窓には、はじめから鍵つきで出る（前の遊び方は state の openRule、鍵の文は、どの遊び方も lockLine・lockTap が state の openNeed から作る） ／ about 地図の上の1行（国で変わる物は 国を渡すと文を返す関数） ／ sky 空（省くと時刻の空） ／ step 「つくる」遊び方の段（base 神・over その上の段。見た目の印 data-make になる）
   //   fresh 初めて開くまで「あたらしい」の印を国ごとに出す物の、端末の鍵 ／ freshSkip その印を出さない国（印を足す前から遊べた国。省くと無し） ／ freshFrom 国ごとの印になる前の版で遊べた国（前の版の鍵の 'seen' を「見た」と読むのは、この国だけ。省くと全部。あとから足す遊び方は、写した行から受け継がないように undefined へ戻す） ／ mark() ボタンの印 ／ cry 開いた時の音 ／ beast(気持ち) 相手の絵（省くと国のボス） ／ beatenMood クリアした後のボスの気持ち ／ lookTitle 結果の、解き方の見出し（省くと「とき方を 見た 問題」）
   const TIER_TABLE = {
     stage: { name: 'ふつう' },
@@ -143,22 +143,24 @@
   // 神ハード。問題の部品（adventure-kami.js）が読めない時は、行ごと無い（ほかの遊び方は そのまま遊べる）
   // MAKE_NAMES は、その部品を使う遊び方（「つくる」問題）の全部の名前。部品が読めない回の知らせも、ここから読む
   const KAMI = root.ADV_KAMI, MAKE_NAMES = Object.freeze({ kami: '神ハード', zkami: '絶対神ハード' });
-  // 「つくる」問題の、国ごとの言い方（地図の上の1行と、神が開いた知らせ）
-  const MAKE_ABOUT = {
-    pf: '素数を おいて、ぴったりの 数を つくろう',
+  // 「つくる」問題の、国ごとの言い方。国を足す時は、ここに1行。ほかの画面は A.makeText から読む（行の無い国は undefined）
+  //   about 地図の上の1行と、神が開いた知らせ ／ of ボスに かった時の「きみは 〇〇 神だ！」 ／ what おうちの方へ の説明の「〇〇では…をつくります」
+  const MAKE_TEXTS = {
+    pf: { about: '素数を おいて、ぴったりの 数を つくろう', of: '数を つくる', what: '最小公倍数・最大公約数・平方数・約数の個数などの条件に合う数' },
     // かけ算の峠
-    mul: '素数を おいて、かけ算を 組みなおそう',
+    mul: { about: '素数を おいて、かけ算を 組みなおそう', of: 'かけ算の', what: 'かけ算と同じ数や、式の左右がつり合う数' },
     // 分配の塔
-    dl: '素数を おいて、くくった 数を つくろう'
+    dl: { about: '素数を おいて、くくった 数を つくろう', of: '分配の', what: 'くくり出せるいちばん大きい数や、まとめて計算した数' }
   };
+  const makeText = (land, key) => (own(MAKE_TEXTS, land) ? MAKE_TEXTS[land][key] : undefined);
   if (KAMI) {
     TIER_TABLE.kami = {
-      name: MAKE_NAMES.kami, who: '神', late: true, about: land => MAKE_ABOUT[land], sky: 'kami', mark: () => ART.kamiMark(), cry: 'kira', beast: mood => ART.kami({ mood }), beatenMood: 'happy',
+      name: MAKE_NAMES.kami, who: '神', late: true, about: land => makeText(land, 'about'), step: 'base', sky: 'kami', mark: () => ART.kamiMark(), cry: 'kira', beast: mood => ART.kami({ mood }), beatenMood: 'happy',
       fresh: 'advcfg_kami_new', freshFrom: ['pf'], lookTitle: 'さいごの 問題の つくり方'
     };
-    // 絶対神ハード。神と同じ問題・同じ絵の、上の段。見分けは 夜の空と 金の輪（CSS の data-tier）
+    // 絶対神ハード。神と同じ問題・同じ絵の、上の段。見分けは 夜の空（CSS の data-tier）と 金の輪（data-make）
     TIER_TABLE.zkami = {
-      ...TIER_TABLE.kami, name: MAKE_NAMES.zkami, who: '絶対神', about: 'できあがるまで、つくった 数は 見えないよ', sky: 'zkami',
+      ...TIER_TABLE.kami, name: MAKE_NAMES.zkami, who: '絶対神', about: 'できあがるまで、つくった 数は 見えないよ', step: 'over', sky: 'zkami',
       fresh: 'advcfg_zkami_new'
     };
   }
@@ -169,6 +171,9 @@
   // 裏（鬼ハード）。相手・開いた時の音・いのちの見せ方は鬼の物、空と色は裏の物
   TIER_TABLE.lapOni = { ...TIER_TABLE.oni, name: '裏（鬼ハード）', about: lapAbout('lapOni'), sky: 'lap2', fresh: 'advcfg_laponi_new', freshSkip: [] };
   const tierOf = mode => (own(TIER_TABLE, mode) ? TIER_TABLE[mode] : null);
+  // 見た目の印。data-tier は遊び方ごとの色、data-make は「つくる」遊び方に共通の形（base・over。段を足しても、形の CSS は書き足さない）。「ふつう」と地図に無い遊び方には、どちらも付けない
+  const tierMarks = mode => ({ 'data-tier': mode !== 'stage' && tierOf(mode) ? mode : null, 'data-make': (tierOf(mode) || {}).step || null });
+  const markTier = (node, mode) => { for (const [name, value] of Object.entries(tierMarks(mode))) if (value === null) node.removeAttribute(name); else node.setAttribute(name, value); };
   // 遊べる国・いのちで戦うか・「つくる」問題かを、core の表から写す。足すのは今ある行だけ（表にあっても、まだ遊べない遊び方や部品の無い遊び方の行は作らない）
   if (CORE) for (const mode of Object.keys(TIER_TABLE)) { const { lands, lives, make } = CORE.MODE_TABLE[mode]; Object.assign(TIER_TABLE[mode], { lands, lives, make }); }
   const modeOf = mode => (own(CORE.MODE_TABLE, mode) ? CORE.MODE_TABLE[mode] : {});   // core の表の行（無ければ空）。画面の行と違い、部品が読めない回でも同じ
@@ -1083,7 +1088,7 @@
   // ふつうの ほかの遊び方の★。1回でも終えた国だけ、国の行の下に小さく出す
   function tierStars(tiers, land) {
     const list = Object.keys(TIERS).filter(tier => tier !== 'stage' && tierOf(tier).lands.includes(land) && tiers[tier][land].plays > 0);
-    return list.length ? h('span', { class: 'adv-land-tiers' }, list.map(tier => h('span', { 'data-tier': tier }, h('b', {}, rt(TIERS[tier])), h('span', {}, art(ART.star(starsOf(tiers, tier, land) > 0, 'ほし'), 'adv-inline'), `${starsOf(tiers, tier, land)}`)))) : null;
+    return list.length ? h('span', { class: 'adv-land-tiers' }, list.map(tier => h('span', tierMarks(tier), h('b', {}, rt(TIERS[tier])), h('span', {}, art(ART.star(starsOf(tiers, tier, land) > 0, 'ほし'), 'adv-inline'), `${starsOf(tiers, tier, land)}`)))) : null;
   }
 
   // クエストの中身ができる画面へ。どの遊びかは、ADV_STATE のクエストの表（cost）から読む
@@ -1300,7 +1305,7 @@
   }
   const newMark = () => h('span', { class: 'adv-tier-new' }, 'あたらしい');
   const tierMark = (tier, shut) => (shut ? art(ART.lockIcon(), 'adv-tier-mark') : tierOf(tier).mark ? art(tierOf(tier).mark(), 'adv-tier-mark') : null);
-  const tierColor = (tier, land) => ({ 'data-tier': tier === 'stage' ? null : tier, 'data-land': tier === 'stage' ? land : null });
+  const tierColor = (tier, land) => ({ ...tierMarks(tier), 'data-land': tier === 'stage' ? land : null });
   // えらぶ窓。今の側（表か裏）の、その国にある遊び方の全部。閉じている物は、開く条件を行の中に出し、押した時の文も窓の中に出す（知らせは窓の幕の下に かくれる）
   function pickSheet(land, now) {
     const { tiers } = summary();
@@ -1506,7 +1511,7 @@
     const locked = stage > STATE.tierOpen(state(), tier, land), mine = STATE.tierStage(state(), tier, land, stage);
     const rule = CORE.stageRule({ mode: tier, land, stage, level: summary().level });
     const room = tierOf(tier).make ? CORE.kamiRoom(tier, land, stage).name : '', limits = room && rule.binds ? makeLines(rule.binds, (({ kinds }) => kinds.length > 1 && kinds.includes('fermat'))(KAMI.kamiStage(stage, CORE.makeName(tier), land))) : [];
-    return openDialog(`adv-dialog--stage adv-dialog--${tier}`, (close, box) => {
+    return openDialog(`adv-dialog--stage adv-dialog--${tier}${tierOf(tier).step === 'over' ? ' adv-dialog--over' : ''}`, (close, box) => {
       if (room) bookBack(box);
       if (rule.binds && !locked) moreBelow(box);
       const begin = e => { const from = centerOf(e.currentTarget); close(null); enterPlay({ mode: tier, land, stage }, from); };
@@ -1557,7 +1562,7 @@
       const nextStage = target ? target.stage : normal ? 0 : (wide && STAGES.find(i => i <= open && isLeft(i))) || (isLeft(open) ? open : 0);
       const standing = nextStage || open;
       box.dataset.land = land;
-      if (!normal) box.dataset.tier = tier;
+      if (!normal) markTier(box, tier);
       box.append(
         h('header', { class: 'adv-head' },
           h('button', { class: 'adv-btn adv-btn--back', onclick: () => { sfx('tap'); go('home'); } }, 'ホーム'),
@@ -1940,7 +1945,7 @@
     rival: r => ({ name: ART.RIVALS[r.rival].name, line: `${ART.RIVALS[r.rival].tagline}と きょうそう できるよ`, picture: rivalArt(r.rival, 'happy') }),
     ura: r => ({ name: `${LANDS[r.land].name}の ハード`, line: '地図の「あそびかた」から えらべるよ', picture: ART.boss(r.land, 'idle') }),
     oni: r => ({ name: `${LANDS[r.land].name}の 鬼ハード`, line: 'いのちが なくなったら おしまい。きみに ときぬけるかな？', picture: ART.oni({ mood: 'happy' }) }),
-    kami: r => ({ name: `${LANDS[r.land].name}の ${MAKE_NAMES.kami}`, line: [MAKE_ABOUT[r.land], 'きみに できるかな？'].filter(Boolean).join('。'), picture: ART.kami({ mood: 'happy' }) }),
+    kami: r => ({ name: `${LANDS[r.land].name}の ${MAKE_NAMES.kami}`, line: [makeText(r.land, 'about'), 'きみに できるかな？'].filter(Boolean).join('。'), picture: ART.kami({ mood: 'happy' }) }),
     zkami: r => ({ name: `${LANDS[r.land].name}の ${MAKE_NAMES.zkami}`, line: '数を つくっても、できあがるまで 見えないよ。きみに できるかな？', picture: ART.kami({ mood: 'happy' }) }),
     lap2: r => ({ name: TIERS.lap2, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
     lapPlain: r => ({ name: TIERS.lapPlain, line: 'うらの 地図が ひらいた！', picture: ART.landEmblem(r.land) }),
@@ -2446,7 +2451,7 @@
 
   root.ADV_APP = {
     view, go, state, summary, hasKotowaza, commit, session: STORE ? STORE.session : null, h, art, rivalArt, rt, fx, sfx, say, toast, ask, prompt, after, every, keys, onCover, covered,
-    nextStop, tiers: TIERS, tierOf, makeNames: MAKE_NAMES, bindLines, makeBlind: MAKE_BLIND, paceLine: PACE_LINE, endLine: END_LINE, bookPage, sumLine, showTier, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, quitFor, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, cloud, onAdopt, clock, demo, demoScene, demoState, motion, celebrate
+    nextStop, tiers: TIERS, tierOf, tierMarks, markTier, makeNames: MAKE_NAMES, makeText, bindLines, makeBlind: MAKE_BLIND, paceLine: PACE_LINE, endLine: END_LINE, bookPage, sumLine, showTier, milestone, milestoneText, guardSize, guardLeave, leave, enterPlay, showLimit, limitText: LIMIT_TEXT, quitText: QUIT_TEXT, quitFor, lands: LANDS, stageName, secrets: SECRETS, whenText, onStartOver, startOver, cloud, onAdopt, clock, demo, demoScene, demoState, motion, celebrate
   };
   // ほかの画面のファイルが全部読まれてから始める
   if (doc.readyState === 'complete') boot();
