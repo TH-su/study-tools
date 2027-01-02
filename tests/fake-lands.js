@@ -2,7 +2,7 @@
 // 試験ではない。森のほかの国の神・絶対神の、仮の面の表（RULES。里には表が無い）と仮の種類（kari）を、試験の中だけで製品の部品に差した本文を作る。
 // 国の表が本物になる前でも、間・問題・書が その国の物を返す事と、国を渡し忘れて森の物が出ない事を見るため。製品の表には入れない。
 // もう1つは、里（kj）を「まだ遊べない国」に閉じた部品。本物の里が遊べるようになっても、遊べない国の断り方を同じ場面で見続けるため（製品の遊べる国を借りると、全部の国が開いた時に、見る場面が無くなる）。
-//   SHUT＝閉じた国 ／ SHUT_LANDS＝残りの3つ（閉じた部品で 鬼・神・絶対神を遊べる国） ／ shutSource() → 閉じた adventure-core.js の文字 ／ shutParts() → 閉じた core と、それを読む state {CORE, STATE}
+//   SHUT＝閉じた国 ／ SHUT_LANDS＝残りの3つ（閉じた部品で 鬼・神・絶対神を遊べる国） ／ shutSource(遊び方…) → 閉じた adventure-core.js の文字（省くと 鬼・神・絶対神） ／ shutParts() → 閉じた core と、それを読む state {CORE, STATE}
 //   kamiSource()・coreSource() → 差した後の adventure-kami.js・adventure-core.js の文字（core は、神・絶対神の遊べる国を4つに広げた物）
 // 仮の数は、森の同じ面と わざと変えてある（種類・名前・数の範囲・立方数と「つぎの平方数」の行の有無）
 const fs = require('node:fs');
@@ -35,7 +35,7 @@ const landsTo = (modes, lands) => modes.reduce((text, mode) => put(text, new Reg
 const coreSource = () => landsTo(['kami', 'zkami'], 'LANDS');
 
 const SHUT = 'kj', SHUT_LANDS = ['pf', 'mul', 'dl'];
-const shutSource = () => landsTo(['oni', 'kami', 'zkami'], JSON.stringify(SHUT_LANDS).replaceAll('"', "'"));
+const shutSource = (modes = ['oni', 'kami', 'zkami']) => landsTo(modes, JSON.stringify(SHUT_LANDS).replaceAll('"', "'"));
 let parts = null;
 function shutParts() {
   if (parts) return parts;
