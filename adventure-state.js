@@ -87,6 +87,7 @@
 //   鬼ハードの、森のほかの3つの国の記録は tiers.oniRest、裏（鬼ハード）の記録は tiers.lapOni（4つの国）。形も、作る時も、裏（ハード）と同じ。遊べる国（core の MODE_TABLE の lands）でない国の分は、置き場だけ
 //   神ハードの、森のほかの3つの国の記録は tiers.kamiRest。形も、作る時も、tiers.kami と同じ
 //   lapKami・lapZkami（裏の 神・絶対神。4つの国）は、置き場だけ。まだ遊べないので、この版が作る事は無く、ある時は中身を変えずに持ち続ける
+//   tiers.akuma・uchu・ijigen（絶対神の上の段の 悪魔ハード・宇宙ハード・異次元ハード）と、lapAkuma・lapUchu・lapIjigen（その裏）も、置き場だけ（どれも4つの国。中の形は神と同じ）。遊び方の表（core の MODE_TABLE）にも、まだ行が無い
 //   こういう「ある時だけの項目」は、下の TIER_EXTRAS の表に1行ずつ書く。作る・読む・控える・戻す・クラウドから取り込む所は、全部この表を読む（store・sync も）
 // slotOf(mode, land) → その遊び方の、その国の記録を置く鍵（tiers の中の名前）か null。鍵があっても、遊べるとは限らない（遊べる国は core の MODE_TABLE の lands）
 // tierStage(state, tier, land, stage) → {stars, clears, plays} ／ speedTierOf(state, 'oni'|'kami'|'zettai', i) → {open, wins, losses}（表 SPEED_TIERS に無い強さは、開いていない・0勝0敗。speedOniOf(state, i) は鬼の分）
@@ -164,6 +165,7 @@
   //   shape  中の形。stages は国ごとのステージ（鬼と同じ）、duels は相手ごとの勝ち負け（speedOni と同じ）
   //   lands  stages の形の時の、記録を置く国。公開した後は広げられない（前の版の端末が、知らない国の分を捨てて保存する）ので、先に置いておく
   //          いま遊べる国は core の MODE_TABLE の lands。そこに無い国の置き場は、閉じていて、地図・まとめにも出ず、出来事も受けない
+  //   公開した後は、置き場の面・国・置き場の下にも項目を足せない（この版が読む時に stars・clears・plays だけで作り直すため）。足す時は別の鍵と新しい番号
   const TIER_EXTRAS = Object.freeze([
     { key: KAMI, since: 2, copy: 'adv_tiers_v2', shape: 'stages', lands: ['pf'] },
     { key: 'speedKami', since: 3, copy: 'adv_tiers_v3', shape: 'duels' },
@@ -176,7 +178,14 @@
     { key: 'lapPlain', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },
     { key: 'lapOni', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },
     { key: 'lapKami', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },
-    { key: 'lapZkami', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS }
+    { key: 'lapZkami', since: 6, copy: 'adv_tiers_v6', shape: 'stages', lands: LANDS },
+    // 悪魔・宇宙・異次元と、その裏。6つとも置き場だけ（まだ遊べない。core の MODE_TABLE にも行が無い）
+    { key: 'akuma', since: 7, copy: 'adv_tiers_v7', shape: 'stages', lands: LANDS },
+    { key: 'uchu', since: 7, copy: 'adv_tiers_v7', shape: 'stages', lands: LANDS },
+    { key: 'ijigen', since: 7, copy: 'adv_tiers_v7', shape: 'stages', lands: LANDS },
+    { key: 'lapAkuma', since: 7, copy: 'adv_tiers_v7', shape: 'stages', lands: LANDS },
+    { key: 'lapUchu', since: 7, copy: 'adv_tiers_v7', shape: 'stages', lands: LANDS },
+    { key: 'lapIjigen', since: 7, copy: 'adv_tiers_v7', shape: 'stages', lands: LANDS }
   ].map(Object.freeze));
   const TIER_ORDER = ['ura', 'oni', 'speedOni', ...TIER_EXTRAS.map(x => x.key)];   // tiers の鍵の並び
   // 地図の遊び方が、その国で はじめて開く条件（画面の鍵の文も、ここから作る）。開いた後は、クリアした次のステージまで（tierOpen）。行の無い遊び方は、閉じている
