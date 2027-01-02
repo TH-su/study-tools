@@ -1148,7 +1148,7 @@
       if (calm()) { teachOnce(); return; }
       phase = 'intro';
       clipSparks(null);
-      const band = h('div', { class: 'adv-play-intro-band' }, h('span', {}, rt(kicker)), h('b', {}, rt(name)));
+      const band = h('div', { class: 'adv-play-intro-band' }, h('span', {}, rt(kicker)), h('b', { vars: { '--adv-chars': [...name].length } }, rt(name)));
       const comer = beast ? art(beast('idle')) : chiefArt('idle'), rule = h('p', {}, rt(line)), extra = bind ? h('p', { class: 'adv-play-intro-bind' }, rt(bind)) : null;
       comer.classList.add('adv-play-intro-boss');
       const box2 = h('div', { class: 'adv-play-intro', 'data-land': land, ...A.tierMarks(mode), onclick: () => finish() }, comer, band, rule, extra);
