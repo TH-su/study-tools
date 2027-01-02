@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { runChecks, openPicker, switchTier, tierState, SIZES, SHORT, TINY, TIER_PARTS } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
-const CORE = require('../adventure-core.js'), STATE = require('../adventure-state.js'), OPEN_LANDS = require('./open-lands.js');
+const CORE = require('../adventure-core.js'), STATE = require('../adventure-state.js'), OPEN_LANDS = require('./open-lands.js'), FAKE = require('./fake-lands.js');
 const SCENES = ['home-new', 'home-rich', 'map', 'onboard', 'levelup', 'evolve', 'save-error', 'corrupt', 'assist', 'detour', 'milestone', 'perk'];
 const OTHER_APPS = { pf_history: '[1,2]', mul_best: '9', dl_x: '{"a":1}', kj_seen: 'はい' };
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
@@ -1152,9 +1152,15 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
     await p.page.keyboard.press('Escape');
     await reload(p);
     check('切り替え: 再読み込みで残る', await viewOf(p) === 'map' && await tierOf(p) === 'oni');
-    for (const land of CORE.LANDS.filter(l => !CORE.MODE_TABLE.oni.lands.includes(l))) {
-      await openMap(p, land);
-      check(`切り替え: 鬼ハードの無い国では ふつう ${land}`, await tierOf(p) === 'stage');
+    {   // 鬼ハードの無い国は、里を閉じた部品で見る（fake-lands.js。製品では全部の国で遊べる）
+      const shut = await open('', { storage: { adv_state_v1: hardRecord(...ONI), advcfg_tier: 'oni' }, reduced: true, swap: { 'adventure-core.js': FAKE.shutSource() } });
+      await openMap(shut, 'pf');
+      const before = await tierOf(shut);
+      await openMap(shut, FAKE.SHUT);
+      check(`切り替え: 鬼ハードの無い国では ふつう ${FAKE.SHUT}`, before === 'oni' && await tierOf(shut) === 'stage', before);
+      await openMap(shut, 'pf');
+      check('切り替え: 鬼ハードの無い国から 森へ戻ると 鬼ハード', await tierOf(shut) === 'oni');
+      await shut.close();
     }
     await openMap(p, 'pf');
     check('切り替え: 森へ戻ると 鬼ハード', await tierOf(p) === 'oni');
@@ -1543,13 +1549,12 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
   {
     const SCREENS = [320, 337, 360, 375, 390, 430, 431, 500, 559].flatMap(width => [454, 568, 640, 800].map(height => [width, height])), follow = 'ステージ1を クリアすると 裏（鬼ハード）が ひらくよ';
     const seen = Object.fromEntries(Object.keys(OPEN_LANDS).map(mode => [mode, CORE.LANDS])), marked = JSON.stringify(seen);   // 印の有無で高さが変わらないように、どちらの記録でも「見た」にする
-    const visit = async (land, next, oni, width) => {
-      const p = await open('', { width, height: 800, storage: { adv_state_v1: hardRecord(...upTo('stage', land, 8), ...upTo('ura', land, 8), ...upTo('oni', land, oni), ...upTo('lap2', land, next - 1)), advcfg_tier: 'lap2', advcfg_new_lands: marked }, reduced: true });
+    const visit = async (land, next, oni, width, swap = {}) => {
+      const p = await open('', { swap, width, height: 800, storage: { adv_state_v1: hardRecord(...upTo('stage', land, 8), ...upTo('ura', land, 8), ...upTo('oni', land, oni), ...upTo('lap2', land, next - 1)), advcfg_tier: 'lap2', advcfg_new_lands: marked }, reduced: true });
       await openMap(p, land);
       return p;
     };
     for (const land of OPEN_LANDS.lapOni) {
-      const own = !OPEN_LANDS.kami.includes(land);   // 神ハードの無い国では、裏（鬼ハード）が 閉じている最初の1つ
       for (const next of [1, 4, 7, 8]) {
         const bottoms = [];
         for (const oni of [0, 1]) {   // 窓どうしで保存を分け合うので、1つずつ開く
@@ -1562,17 +1567,19 @@ await runChecks(async ({ open, check, checkPage, shot, inView, settled }) => {
         const moved = SCREENS.map(([w, h], i) => [`${w}×${h}`, Math.round(with1[i]), Math.round(without[i])]).filter((x, i) => Math.abs(with1[i] - without[i]) > 1);
         check(`鍵の1行と次のマス ${land} ${next}面: 1行がある記録でも、マスが下がらない`, moved.length === 0, moved);
       }
-      if (!own) continue;
+    }
+    {   // 神ハードの無い国では、裏（鬼ハード）が 閉じている最初の1つ。里の神ハードを閉じた部品で見る（fake-lands.js）
+      const land = FAKE.SHUT, swap = { 'adventure-core.js': FAKE.shutSource(['kami', 'zkami']) };
       for (const width of [560, 820]) {
-        const p = await visit(land, 4, 0, width), line = await p.page.locator('.adv-tiers-lock').evaluate(e => ({ shown: e.checkVisibility(), text: e.textContent, lines: e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight) }));
+        const p = await visit(land, 4, 0, width, swap), line = await p.page.locator('.adv-tiers-lock').evaluate(e => ({ shown: e.checkVisibility(), text: e.textContent, lines: e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight) }));
         check(`鍵の1行 ${land} 幅${width}: 出ていて、1行に収まる`, line.shown && line.text.includes(follow) && line.lines < 2, line);
         await p.close();
       }
-      const p = await visit(land, 4, 0, 390), sheet = await tierState(p.page), row = sheet.list.find(x => x.mode === 'lapOni');
+      const p = await visit(land, 4, 0, 390, swap), sheet = await tierState(p.page), row = sheet.list.find(x => x.mode === 'lapOni');
       check(`鍵の1行 ${land} 幅390: 地図には出ず、窓の行に開く条件が出る`, !await p.page.locator('.adv-tiers-lock').isVisible() && row.locked && row.lock.includes(follow), row);
       await p.close();
       // ハードのボスがまだの時の1行は、細い画面でも今までどおり出る
-      const early = await open('', { width: 390, height: 800, storage: { adv_state_v1: hardRecord(...upTo('stage', land, 8), ...upTo('ura', land, 2), ...upTo('lap2', land, 1)) }, reduced: true });
+      const early = await open('', { swap, width: 390, height: 800, storage: { adv_state_v1: hardRecord(...upTo('stage', land, 8), ...upTo('ura', land, 2), ...upTo('lap2', land, 1)) }, reduced: true });
       await openMap(early, land);
       check(`鍵の1行 ${land} 幅390: ハードのボスの前の1行は出る`, await early.page.locator('.adv-tiers-lock').isVisible());
       await early.close();

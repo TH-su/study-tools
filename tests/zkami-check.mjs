@@ -7,11 +7,12 @@ import { createRequire } from 'node:module';
 import { runChecks, freshTiers, switchTier, tierState } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
-const CORE = require('../adventure-core.js'), KAMI = require('../adventure-kami.js'), STATE = require('../adventure-state.js'), { before, skip } = require('./before-zkami.js');
+const CORE = require('../adventure-core.js'), KAMI = require('../adventure-kami.js'), STATE = require('../adventure-state.js'), { before, skip } = require('./before-zkami.js'), FAKE = require('./fake-lands.js'), OPEN_LANDS = require('./open-lands.js');
 const DAY = 86400000, NO_XP = { first: 0, retry: 0, bonus: 0, total: 0 }, NAME = '絶対神ハード', BLIND = 'ちがうよ。もういちど かんがえよう';
 const shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const SCENES = ['map-zkami', 'intro-zkami', 'battle-zkami', 'battle-zkami-how', 'result-zkami', 'result-zkami-out', 'clear-zkami-8'];
 const PHONE = { width: 390, height: 844 };
+const SHUT_CORE = { 'adventure-core.js': FAKE.shutSource() };   // 里を「まだ遊べない国」に閉じた部品（製品で全部の国が開いても、断る場面が残る）
 
 /* ---------- 記録の用意 ---------- */
 const clears = (mode, top, land = 'pf') => Array.from({ length: top }, (_, i) => ({ type: 'runEnd', mode, land, stage: i + 1, cleared: true, stars: 2, xp: NO_XP, firstCount: 0, comboMax: 0, ms: 1000 }));
@@ -136,7 +137,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     noError(p, '閉じている');
     await p.close();
   }
-  // 森のほかの国: 森で全部クリアしていても、ボタンも★も出ない（記録の置き場だけがある）。じかに開いても閉じている
+  // 森のほかの国: 森で全部クリアしていても、その国の行は鍵つきで、★も出ない
   {
     const p = await open('', { ...PHONE, reduced: true, storage: { ...saved({ zkami: 8 }), advcfg_tier: 'zkami' } });
     for (const land of ['mul', 'dl']) {   // 遊べる国でも、その国の神を クリアするまでは鍵つき
@@ -144,15 +145,19 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
       const seen = await tierState(p.page);
       check(`${land}: 森で全部クリアしていても、絶対神の行は鍵つき`, seen.list.some(x => x.mode === 'zkami' && x.locked) && await p.page.locator('.adv-view[data-tier]').count() === 0, seen);
     }
-    for (const land of ['kj']) {
-      await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
-      check(`${land}: 窓に行は出ず、ふつうの地図が開く`, !(await tierState(p.page)).list.some(x => x.mode === 'zkami') && await p.page.locator('.adv-view[data-tier]').count() === 0 && await p.page.locator('.adv-square').count() === 8);
-      await p.page.evaluate(l => window.ADV_APP.go('play', { mode: 'zkami', land: l, stage: 1 }), land);
-      check(`${land}: じかに開いても始まらない（鬼と同じ断り）`, /この ぼうけんは 見つからなかったよ/.test(await p.page.locator('.adv-view').innerText()) && !(await session(p)));
-    }
     await p.page.evaluate(() => window.ADV_APP.go('home'));
     check('ホーム: ★は森の行だけ', (await p.page.locator('[data-tier="zkami"]').evaluateAll(l => l.map(e => e.closest('[data-land]').dataset.land))).join() === 'pf');
     noError(p, '森のほかの国');
+    await p.close();
+  }
+  // まだ遊べない国（里を閉じた部品。fake-lands.js）: ボタンも出ない（記録の置き場だけがある）。じかに開いても閉じている
+  {
+    const land = FAKE.SHUT, p = await open('', { ...PHONE, reduced: true, storage: { ...saved({ zkami: 8 }), advcfg_tier: 'zkami' }, swap: SHUT_CORE });
+    await p.page.evaluate(l => window.ADV_APP.go('map', { land: l }), land);
+    check(`${land}: 窓に行は出ず、ふつうの地図が開く`, !(await tierState(p.page)).list.some(x => x.mode === 'zkami') && await p.page.locator('.adv-view[data-tier]').count() === 0 && await p.page.locator('.adv-square').count() === 8);
+    await p.page.evaluate(l => window.ADV_APP.go('play', { mode: 'zkami', land: l, stage: 1 }), land);
+    check(`${land}: じかに開いても始まらない（鬼と同じ断り）`, /この ぼうけんは 見つからなかったよ/.test(await p.page.locator('.adv-view').innerText()) && !(await session(p)));
+    noError(p, 'まだ遊べない国');
     await p.close();
   }
   // 前の版（絶対神を知らない版）が書いた記録で開く。画面を回っても、記録は書きかわらない
@@ -178,6 +183,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     await checkPage(p, '開いた地図');
     await switchTier(p.page, 'zkami');
     check('開くと 絶対神の地図・印が消える', await p.page.locator('.adv-view[data-tier="zkami"] .adv-vista[data-sky="zkami"]').count() === 1 && freshTiers(await tierState(p.page)).length === 0 && await mark() === 'seen');
+    check('見た目の印: 「つくる」遊び方だけに data-make が付く（神 base・絶対神 over）', await p.page.evaluate(() => [window.ADV_APP.tierMarks('stage'), ...['oni', 'kami', 'zkami', 'lap2', 'nazo'].map(window.ADV_APP.tierMarks)].map(x => `${x['data-tier']}:${x['data-make']}`).join()) === 'null:null,oni:null,kami:base,zkami:over,lap2:null,null:null' && await p.page.locator('.adv-view[data-tier="zkami"][data-make="over"]').count() === 1);
     await p.page.reload();
     await toMap(p);
     check('読み直しても 絶対神の地図のまま', await p.page.locator('.adv-view[data-tier="zkami"]').count() === 1 && await p.page.locator('.adv-square button[data-state="open"]').count() === 1);
@@ -204,14 +210,13 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
   {
     const a = await place(3), store = await a.page.evaluate(() => ({ ...localStorage }));
     await a.close();
-    const noOni = CORE.LANDS.find(land => !CORE.MODE_TABLE.oni.lands.includes(land));   // 鬼ハードを まだ遊べない国（全部の国で遊べるようになったら、その場面は無い）
-    for (const [name, over, ended] of [['里の絶対神', { land: 'kj' }], ['里の絶対神（終わった回）', { land: 'kj' }, true], ...(noOni ? [['遊べない国の鬼', { mode: 'oni', land: noOni }]] : []), ['9面のハード', { mode: 'ura', stage: 9 }], ['9面のふつう', { mode: 'stage', stage: 9 }]]) {
+    for (const [name, over, ended] of [['遊べない国の絶対神', { land: FAKE.SHUT }], ['遊べない国の絶対神（終わった回）', { land: FAKE.SHUT }, true], ['遊べない国の鬼', { mode: 'oni', land: FAKE.SHUT }], ['9面のハード', { mode: 'ura', stage: 9 }], ['9面のふつう', { mode: 'stage', stage: 9 }]]) {
       const kept = JSON.parse(store.adv_session_v1), { data } = kept;
       Object.assign(data.run, over);
       for (const k of ['land', 'stage']) if (k in over) data.params[k] = over[k];
       if (over.mode) data.mode = data.params.mode = over.mode;
       if (ended) data.tally.ended = true;
-      const p = await open('', { ...PHONE, reduced: true, storage: { ...store, adv_session_v1: JSON.stringify(kept) } });
+      const p = await open('', { ...PHONE, reduced: true, storage: { ...store, adv_session_v1: JSON.stringify(kept) }, swap: over.land ? SHUT_CORE : {} });   // 遊べない国の回は、里を閉じた部品で
       await p.page.locator('.adv-view').waitFor({ timeout: 8000 });
       const words = flat(await p.page.locator('#adv-main').innerText()), at = `決まりの無いやりかけ ${name}`;
       check(`${at}: 知らせだけが出る`, words.includes('このぼうけんは見つからなかったよ') && await p.page.locator('.adv-view[data-phase]').count() === 0, words.slice(0, 120));
@@ -408,7 +413,7 @@ await runChecks(async ({ open, check, checkPage, shot, measure, inView }) => {
     const p = await open('#parent', { ...PHONE, reduced: true, storage: saved({ zkami: 2 }) });
     await p.page.evaluate(() => window.ADV_APP.go('parent'));
     const rows = await p.page.locator('.adv-tbl--hard tbody tr').evaluateAll(list => list.map(tr => [...tr.children].map(c => c.textContent).join(' '))), text = await p.page.locator('.adv-parent').textContent();
-    check('おうちの方へ: 記録の行', rows.filter(r => r.startsWith(NAME)).join() === [`${NAME} 素因数の森 2回 2/8 4/24`, `${NAME} かけ算の峠 — — —`, `${NAME} 分配の塔 — — —`].join(), rows);
+    check('おうちの方へ: 記録の行', rows.filter(r => r.startsWith(NAME)).join() === OPEN_LANDS.zkami.map(land => `${NAME} ${CORE.LAND_NAMES[land]} ${land === 'pf' ? '2回 2/8 4/24' : '— — —'}`).join(), rows);
     check('おうちの方へ: 説明', text.includes(`「${NAME}」は、神ハードのステージ2をクリアすると開く`) && text.includes('いのちは2・1こです') && !/undefined|NaN|null/.test(text));
     await checkPage(p, 'おうちの方へ');
     noError(p, 'おうちの方へ');

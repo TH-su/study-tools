@@ -135,15 +135,15 @@ test('「？」の書: 森の神の全部の面で、行は前の版（7c03de9�
 });
 
 /* ---------- 神が開いた知らせ ---------- */
-// 画面の2つの表（adventure-app.js の MAKE_ABOUT と UNLOCKS）を、ファイルから切り出して動かす。文は手で書いた物
+// 画面の2つの表（adventure-app.js の MAKE_TEXTS と UNLOCKS）を、ファイルから切り出して動かす。文は手で書いた物
 test('知らせ: 神ハードが開いた時の文は、その国の言い方。「つくる」問題で遊べる国の全部に言い方の行があり、行の無い国でも undefined や空の文にならない', () => {
   const text = fs.readFileSync(path.join(__dirname, '..', 'adventure-app.js'), 'utf8'), cut = name => text.match(new RegExp(`const ${name} = (\\{[\\s\\S]*?\\n  \\});`));
-  const about = cut('MAKE_ABOUT'), unlocks = cut('UNLOCKS');
-  assert.ok(about && unlocks, 'adventure-app.js の MAKE_ABOUT か UNLOCKS の書き方が変わった');
+  const texts = cut('MAKE_TEXTS'), unlocks = cut('UNLOCKS'), makeText = text.match(/\n  (const makeText = [^\n]+)/), own = text.match(/\n  (const own = [^\n]+)/);
+  assert.ok(texts && unlocks && makeText && own, 'adventure-app.js の MAKE_TEXTS・makeText・own か UNLOCKS の書き方が変わった');
   const LANDS = Object.fromEntries([...CORE.LANDS, 'nazo'].map(land => [land, { name: land }]));   // nazo は、言い方の行が まだ無い国
-  const { MAKE_ABOUT, UNLOCKS } = new Function('LANDS', 'MAKE_NAMES', 'ART', `const MAKE_ABOUT = ${about[1]}; return { MAKE_ABOUT, UNLOCKS: ${unlocks[1]} };`)(LANDS, { kami: '神ハード' }, { kami: () => '' });
+  const { MAKE_TEXTS, UNLOCKS } = new Function('LANDS', 'MAKE_NAMES', 'ART', `${own[1]}\nconst MAKE_TEXTS = ${texts[1]};\n${makeText[1]}\nreturn { MAKE_TEXTS, UNLOCKS: ${unlocks[1]} };`)(LANDS, { kami: '神ハード' }, { kami: () => '' });
   const lands = [...new Set(Object.values(CORE.MODE_TABLE).filter(m => m.make).flatMap(m => m.lands))], line = land => UNLOCKS.kami({ what: 'kami', land }).line;
-  assert.ok(lands.length >= 3 && lands.every(land => MAKE_ABOUT[land]), lands.join());
+  assert.ok(lands.length >= 3 && lands.every(land => MAKE_TEXTS[land].about), lands.join());
   assert.deepEqual(['pf', 'mul', 'dl'].map(line), [
     '素数を おいて、ぴったりの 数を つくろう。きみに できるかな？',
     '素数を おいて、かけ算を 組みなおそう。きみに できるかな？',

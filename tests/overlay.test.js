@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const CORE = require('../adventure-core.js');
 const KAMI = require('../adventure-kami.js');
 const KOTOWAZA = require('../kotowaza-data.js');
@@ -89,8 +90,13 @@ test('つなぎ: 遊べる国のある裏には、必ず重ねる決まりがあ
 test('つなぎ: 遊び方ごとの決まりの表（core の PLANS）に、裏の遊び方を名前で書かない（裏は、元の遊び方に重ねて作る）', () => {
   const plans = read('adventure-core.js').match(/\n  const PLANS = \{\n([\s\S]*?)\n  \};/);
   assert.ok(plans, 'adventure-core.js の PLANS の書き方が変わった');
-  const names = [...plans[1].matchAll(/(?:^ {4}|, )(\w+)(?:\(|:)/gm)].map(m => m[1]);
+  // 「つくる」遊び方の行は MODE_TABLE から作るので、文字でなく、出来上がった表の鍵で見る
+  const source = read('adventure-core.js'), box = vm.createContext({ window: {} }), opened = source.replace('\n  function lapPlan(', '\n  window.PLAN_NAMES = Object.keys(PLANS);\n  function lapPlan(');
+  assert.notEqual(opened, source, 'adventure-core.js の lapPlan の書き方が変わった');
+  vm.runInContext(opened, box);
+  const names = [...box.window.PLAN_NAMES];
   assert.ok(['stage', 'ura', 'oni', 'kami', 'zkami'].every(mode => names.includes(mode)), names.join());
+  assert.deepEqual(names.sort(), [...MODES.filter(mode => !LAPS.includes(mode)), 'trial', 'tower', 'chest', 'review'].sort(), '裏のほかの全部の遊び方に行があり、裏の行は無い');
   assert.deepEqual(LAPS.filter(mode => new RegExp(`\\b${mode}\\b`).test(plans[1])), []);
 });
 test('つなぎ: 神の部品へ渡す名前（makeName）は、裏なら元の遊び方。「つくる」問題の遊び方の全部で、部品の表に行がある', () => {

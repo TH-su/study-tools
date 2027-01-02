@@ -772,7 +772,7 @@
   const PLAIN_HAND = { key: plainKey, start: q => (q.land === 'pf' ? pfStart(q) : { mistakes: 0 }), result: () => ({}), kira: q => q.land === 'pf' };
   const MAKE_HAND = {
     key: q => kamiPart().kamiKey(q), start: q => kamiPart().kamiStart(q),
-    result: play => ({ built: play.built.slice().sort((a, b) => a - b) }), kira: () => false
+    result: (play, q) => ({ built: kamiPart().kamiOrder(q, play.built) }), kira: () => false
   };
   const handOf = q => (q.kami ? MAKE_HAND : PLAIN_HAND);
   const questionKey = q => handOf(q).key(q);
@@ -1132,7 +1132,7 @@
         stars: lifeStars, plainArt: true
       };
     },
-    kami: makePlan, zkami: makePlan,
+    ...Object.fromEntries(STAGE_MODES.filter(mode => isMake(mode) && !MODE_TABLE[mode].lap).map(mode => [mode, makePlan])),   // 「つくる」遊び方の全部（裏は lapPlan）
     trial: ({ stage }) => ({ total: TRIAL_QUESTIONS, needFirst: TRIAL_QUESTIONS, ds: [stage] }),
     tower: ({ floor }) => ({ total: TOWER_QUESTIONS, needFirst: towerPass(floor) }),
     chest: ({ stage }) => ({ total: 1, needFirst: 1, ds: [stage + 2] }),
@@ -1257,7 +1257,7 @@
     const xp = xpForAnswer({ d: q.d, attempt: solvedBy, combo, comboMul: perksOf(run).comboMul, review: run.mode === 'review', replayHalf: run.replayHalf, kira });
     return Object.assign({}, run, {
       q: null, play: null, kira: false, eased: false, lowered: false,
-      results: run.results.concat({ q, d: q.d, solvedBy, combo, xp, held: true, kira, eased, lowered: !!lowered, ...(withLives ? { mistakes: run.play.mistakes } : {}), ...handOf(q).result(run.play) })
+      results: run.results.concat({ q, d: q.d, solvedBy, combo, xp, held: true, kira, eased, lowered: !!lowered, ...(withLives ? { mistakes: run.play.mistakes } : {}), ...handOf(q).result(run.play, q) })
     });
   }
 

@@ -360,7 +360,7 @@
     const h1 = h('h1', { 'data-long': lastTower }, title.flatMap((t, i) => [i ? ' ' : null, h('span', {}, rt(t))]));
     const steps = h('p', { class: 'adv-play-steps' });
     const scene = h('div', { class: 'adv-play-scene', 'data-sky': skyOf(mode) });
-    if (isTier(mode)) root.dataset.tier = mode; else delete root.dataset.tier;
+    A.markTier(root, mode);
     const panel = h('div', { class: 'adv-play-panel' });
     root.append(
       h('header', { class: 'adv-play-head' }, h('button', { class: 'adv-btn adv-btn--back', onclick: quit }, 'やめる'), h1,
@@ -1151,7 +1151,7 @@
       const band = h('div', { class: 'adv-play-intro-band' }, h('span', {}, rt(kicker)), h('b', {}, rt(name)));
       const comer = beast ? art(beast('idle')) : chiefArt('idle'), rule = h('p', {}, rt(line)), extra = bind ? h('p', { class: 'adv-play-intro-bind' }, rt(bind)) : null;
       comer.classList.add('adv-play-intro-boss');
-      const box2 = h('div', { class: 'adv-play-intro', 'data-land': land, 'data-tier': isTier(mode) ? mode : null, onclick: () => finish() }, comer, band, rule, extra);
+      const box2 = h('div', { class: 'adv-play-intro', 'data-land': land, ...A.tierMarks(mode), onclick: () => finish() }, comer, band, rule, extra);
       let over = false;
       const finish = () => {
         if (over) return;
@@ -1233,14 +1233,6 @@
     if (run.questions.length < REVIEW_QUESTIONS) return true;
     return tally.ended && C.runSummary(run).cleared ? !tally.gain : A.summary().reviewXpLeft === 0;
   }
-  // 「つくる」問題の ボスに かった時の、国ごとの言い方
-  const MAKE_OF = {
-    pf: '数を つくる',
-    // かけ算の峠
-    mul: 'かけ算の',
-    // 分配の塔
-    dl: '分配の'
-  };
   function headline(mode, params, sum, drill, away) {
     const lack = sum.needFirst - sum.firstCount;
     const name = params.stage ? stageName(params.stage) : '', boss = params.stage === BOSS_STAGE;
@@ -1260,7 +1252,7 @@
       },
       make: () => {
         const left = sum.toGo.questions, { who } = A.tierOf(mode);
-        if (sum.cleared) return boss ? [`${C.kamiRoom(mode, params.land, params.stage).name}を クリア！！`, sum.stars === 3 ? `いのちを まもりきった！ きみは ${MAKE_OF[params.land]} ${who}だ！` : `${who}も おどろく 力だ！ きみは ${MAKE_OF[params.land]} ${who}だ！`] : [`${A.tiers[mode]} ${name} クリア！`, sum.stars === 3 ? `おてつき 0！ ${who}も にっこり！` : `いのちを ${sum.livesLeft}こ のこして つくりきった！ すごい！`];
+        if (sum.cleared) return boss ? [`${C.kamiRoom(mode, params.land, params.stage).name}を クリア！！`, sum.stars === 3 ? `いのちを まもりきった！ きみは ${A.makeText(params.land, 'of')} ${who}だ！` : `${who}も おどろく 力だ！ きみは ${A.makeText(params.land, 'of')} ${who}だ！`] : [`${A.tiers[mode]} ${name} クリア！`, sum.stars === 3 ? `おてつき 0！ ${who}も にっこり！` : `いのちを ${sum.livesLeft}こ のこして つくりきった！ すごい！`];
         return [`あと ${left}問だった！`, left === sum.total ? (C.stageRule({ mode, land: params.land, stage: params.stage }).binds ? 'ちずに もどって、ひでんの書を よもう' : 'ひでんの書を よんで、もういちど いこう！') : `${sum.total}問中 ${sum.total - left}問 つくれたよ。${who}も 見ていたよ`];
       },
       stage: () => (sum.escaped ? ['ボスは にげていった', 'とき方は 見たね。もう一度 ちょうせんしよう']
@@ -1483,7 +1475,7 @@
     root.dataset.land = land;
     root.dataset.phase = 'result';
     const h1 = h('h1', { tabindex: -1 }, rt(title));
-    if (tier) root.dataset.tier = mode;
+    if (tier) A.markTier(root, mode);
     const slots = (mode === 'stage' || tier) && sum.cleared ? [1, 2, 3].map(() => art(ART.star(false))) : [];
     const stars = slots.length ? h('div', { class: 'adv-play-stars', role: 'img', 'aria-label': `ほし ${sum.stars}こ` }, slots) : null;
     // 進化はごほうびの演出で見せるので、それまでは遊ぶ前の姿で立つ
